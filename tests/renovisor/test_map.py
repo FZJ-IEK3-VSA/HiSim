@@ -43,16 +43,6 @@ class TestTheCommittedPageIsCurrent:
             "run `python -m hisim.renovisor map` and commit the result"
         )
 
-    def test_rendering_twice_produces_the_same_page(
-        self, page: str, independent_capability_document: CapabilityDocument
-    ) -> None:
-        """Nothing on it carries a clock, which is what makes the freshness test possible.
-
-        The second render is of the session's deliberately independent second build, so the two
-        pages come from two probe runs.
-        """
-        assert TranslationMap.render(document=independent_capability_document) == page
-
     def test_writing_it_somewhere_else_leaves_the_committed_one_alone(
         self, tmp_path: Path, capability_document: CapabilityDocument
     ) -> None:

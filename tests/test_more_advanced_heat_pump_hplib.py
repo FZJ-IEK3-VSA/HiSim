@@ -1,10 +1,16 @@
 """Test for the advanced heat pump component."""
 
+import importlib
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 from tests import functions_for_testing as fft
+from tests.test_heat_pump_flow_booking import SingleStep
 from hisim import component as cp
+from hisim.components import weather
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     PositionHotWaterStorageInSystemSetup,
@@ -14,6 +20,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump import (
 )
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpRunTimers
 from hisim import loadtypes as lt
+from hisim.simulator import Simulator
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import ComponentID, SizingContext
 
@@ -107,6 +114,17 @@ def test_a_heat_pump_is_built_at_its_stated_power(thermal_power_in_watt: float, 
         config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 60)
     )
     assert heat_pump.heatpump.rated_thermal_power_in_watt == set_power_in_watt
+
+
+@pytest.mark.base
+def test_the_initial_secondary_side_temperature_lift_is_a_float() -> None:
+    """Catches an initial state whose secondary-side lift is an int while later steps write a float."""
+    heat_pump = MoreAdvancedHeatPumpHPLib(
+        config=_eight_kilowatt_heat_pump_config(),
+        my_simulation_parameters=SimulationParameters.one_day_only(2021, 60),
+    )
+    assert isinstance(heat_pump.state.delta_t_secondary_side, float)
+    assert isinstance(heat_pump.previous_state.delta_t_secondary_side, float)
 
 
 @pytest.mark.base
@@ -253,6 +271,7 @@ def test_heat_pump_new() -> None:
     heatpump.t_in_secondary_space_heating.source_output = t_in_secondary_space_heating
     heatpump.t_in_secondary_dhw.source_output = t_in_secondary_dhw
     heatpump.t_amb.source_output = t_amb
+    heatpump.temperature_outside_channel.source_output = t_in_primary
     heatpump.set_temperature_hp_space_heating.source_output = set_point_space_heating
     # no energy manager's raise: each unraised set point reads the same fake as its raised one
     heatpump.set_temperature_without_raise_hp_space_heating.source_output = set_point_space_heating
@@ -469,3 +488,192 @@ def test_a_machine_asked_to_start_rests_until_the_default_minimum_idle_time_of_6
         minimum_idle_time_in_seconds=minimum_idle_time_in_seconds,
     )
     assert mode == expected_mode
+
+
+class _ReachedSimulationRun(Exception):
+    """Signal that a setup built and wired its system, stopping before the simulation loop."""
+
+
+def _assert_heat_pump_reads_hourly_outdoor_temperature(simulator: Simulator, source: str) -> None:
+    """Assert a wired simulator connects the heat pump's three outdoor-air inputs to Weather.TemperatureOutside."""
+    pumps = [
+        wrapped.my_component
+        for wrapped in simulator.wrapped_components
+        if isinstance(wrapped.my_component, MoreAdvancedHeatPumpHPLib)
+    ]
+    assert len(pumps) == 1, source
+    weathers = [
+        wrapped.my_component for wrapped in simulator.wrapped_components if isinstance(wrapped.my_component, weather.Weather)
+    ]
+    assert len(weathers) == 1, source
+    pump = pumps[0]
+    weather_component_name = weathers[0].component_name
+    for input_name in (
+        pump.TemperatureInputPrimary,
+        pump.TemperatureAmbient,
+        pump.TemperatureOutsideInCelsius,
+    ):
+        component_input = next(item for item in pump.inputs if item.field_name == input_name)
+        assert component_input.source_output is not None, (source, input_name)
+        assert component_input.source_output.component_name == weather_component_name, (source, input_name)
+        assert component_input.source_output.field_name == weather.Weather.TemperatureOutside, (
+            source,
+            input_name,
+            component_input.source_output.field_name,
+        )
+
+
+@pytest.mark.base
+def test_the_cop_and_capacity_inputs_read_the_hourly_outdoor_temperature() -> None:
+    """Catches a heat pump whose COP or capacity input is wired to the daily mean instead of the hour's temperature.
+
+    The defrost already reads Weather.TemperatureOutside; the COP and capacity laws read TemperatureInputPrimary and
+    TemperatureAmbient, which must carry the same hourly outdoor air in every twin, grouped twin, air-source assembly
+    and the class's default weather connections. The space-heating controller and heating curve keep the daily mean on
+    purpose, so only the heat pump's own inputs are checked.
+    """
+    heat_pump = MoreAdvancedHeatPumpHPLib(
+        config=_eight_kilowatt_heat_pump_config(),
+        my_simulation_parameters=SimulationParameters.one_day_only(2021, 60),
+    )
+    weather_class = weather.Weather.get_classname()
+    expected = {
+        (MoreAdvancedHeatPumpHPLib.TemperatureAmbient, weather.Weather.TemperatureOutside),
+        (MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius, weather.Weather.TemperatureOutside),
+    }
+    connections = {
+        (connection.target_input_name, connection.source_output_name)
+        for connection in heat_pump.default_connections[weather_class]
+    }
+    assert expected <= connections
+    assert not any(
+        connection.source_output_name == weather.Weather.DailyAverageOutsideTemperatures
+        for connection in heat_pump.default_connections[weather_class]
+    )
+
+    root = Path(__file__).resolve().parents[1]
+    energy_system_files = sorted(
+        path for path in (root / "energy_systems").glob("*heatpump*.energy_system.yaml") if ".composed." not in path.name
+    ) + [root / "energy_systems" / "automatic_default_connections.energy_system.yaml"]
+    assembly_files = sorted((root / "energy_systems" / "assemblies" / "heating").glob("*heat_pump*.assembly.yaml"))
+    partner_file = root / "energy_systems" / "assemblies" / "test_partners.yaml"
+    assert len(energy_system_files) == 7
+    assert len(assembly_files) == 2
+
+    def check_mapping(path: Path, mapping: dict[str, str]) -> None:
+        """Assert the heat pump's source and ambient inputs map to the hourly outdoor temperature."""
+        assert mapping.get("TemperatureAmbient") in ("TemperatureOutside", "Weather.TemperatureOutside"), path
+        assert mapping.get("TemperatureInputPrimary") in ("TemperatureOutside", "Weather.TemperatureOutside"), path
+        assert mapping.get("TemperatureOutsideInCelsius") in ("TemperatureOutside", "Weather.TemperatureOutside"), path
+
+    for path in energy_system_files:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        pumps = [
+            component
+            for component in data["components"].values()
+            if component.get("class", "").endswith("MoreAdvancedHeatPumpHPLib")
+        ]
+        assert len(pumps) == 1, path
+        mapping = {
+            item["input"]: item["from"]
+            for item in pumps[0].get("inputs", [])
+            if isinstance(item, dict) and "input" in item
+        }
+        check_mapping(path, mapping)
+
+    for path in assembly_files:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        check_mapping(path, data["interface"]["needs"]["ambient"]["wires"])
+
+    partners = yaml.safe_load(partner_file.read_text(encoding="utf-8"))["partners"]
+    partner_mapping = {
+        item["input"]: item["from"]
+        for item in partners["HeatPump"]["component"]["inputs"]
+        if isinstance(item, dict) and "input" in item
+    }
+    check_mapping(partner_file, partner_mapping)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "module_name",
+    [
+        "automatic_default_connections",
+        "household_heatpump_building_sizer",
+        "household_heatpump_solar_thermal_building_sizer",
+        "household_heatpump_car_building_sizer",
+    ],
+)
+def test_every_heat_pump_setup_wires_the_hourly_outdoor_temperature(module_name: str, tmp_path: Path) -> None:
+    """Exercises each shipped setup and checks the resolved primary, ambient and defrost source output."""
+    module = importlib.import_module(f"system_setups.{module_name}")
+    parameters = SimulationParameters.one_day_only(2021, 60 * 15)
+    parameters.result_directory = str(tmp_path / "result")
+    simulator = Simulator(
+        module_directory=str(tmp_path),
+        module_filename=module_name,
+        my_simulation_parameters=parameters,
+    )
+    module.setup_function(simulator, parameters)
+    simulator.prepare_calculation()
+    simulator.connect_all_components()
+    _assert_heat_pump_reads_hourly_outdoor_temperature(simulator, module_name)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "module_name, test_name",
+    [
+        ("tests.test_heating_meter", "test_house"),
+        ("tests.test_time_resolution", "run_cluster_house"),
+        ("tests.test_controller_l2_energy_management_system", "test_house"),
+    ],
+)
+def test_integration_setups_wire_the_hourly_outdoor_temperature(
+    module_name: str, test_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercises the integration tests' own setups and checks their resolved heat pump wiring before the loop."""
+    module = importlib.import_module(module_name)
+    parameters = SimulationParameters.one_day_only(2021, 60 * 15)
+    parameters.result_directory = str(tmp_path / "result")
+    reached: list[bool] = []
+
+    def stop_after_wiring(simulator: Simulator) -> None:
+        """Wire the system, assert its heat pump inputs, and stop before running any time step."""
+        simulator.prepare_calculation()
+        simulator.connect_all_components()
+        _assert_heat_pump_reads_hourly_outdoor_temperature(simulator, module_name)
+        reached.append(True)
+        raise _ReachedSimulationRun
+
+    with monkeypatch.context() as context:
+        context.setattr(Simulator, "run_all_timesteps", stop_after_wiring)
+        if test_name == "run_cluster_house":
+            context.setattr(module.TestingUtils, "get_result_directory", lambda test_name=None: str(tmp_path / "result"))
+            with pytest.raises(_ReachedSimulationRun):
+                module.run_cluster_house(
+                    seconds_per_timestep=60 * 15,
+                    yearly_result_dict={},
+                    opex_consumptions_dict={},
+                    run_id="wiring",
+                )
+        else:
+            with pytest.raises(_ReachedSimulationRun):
+                getattr(module, test_name)(my_simulation_parameters=parameters)
+    assert reached == [True]
+
+
+@pytest.mark.base
+def test_an_air_source_heat_pump_refuses_different_source_ambient_and_defrost_temperatures() -> None:
+    """Catches an air-source machine silently running COP and defrost at different outdoor air temperatures."""
+    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    values = {
+        MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,
+        MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 2.0,
+        MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 2.0,
+        MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius: 3.0,
+        MoreAdvancedHeatPumpHPLib.TemperatureInputSecondarySH: 30.0,
+        MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 35.0,
+    }
+    with pytest.raises(ValueError, match="must all be the same hourly outdoor air"):
+        SingleStep.step(heat_pump, values)

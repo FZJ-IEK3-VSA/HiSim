@@ -10,7 +10,9 @@ euro amount this catalogue produces is a plausible figure, not a promise.
 The marking is in the data itself, in three places, so that no consumer can miss it:
 
 * every scheme's `display_name` ends with `[AI draft — needs examination]`, which is the string
-  the report and `economics_result.json`'s `subsidies[]` rows show a user;
+  the report and `economics_result.json`'s `subsidies[]` rows show a user. `short_name` is the same
+  name without the amount and the marking; it labels an input, whose record carries the draft status
+  as `evidence_class: judgement` and `author: ai`;
 * every scheme's `legal_basis` starts with
   `AI-GENERATED PLACEHOLDER (2026-09-19), NEEDS TO BE EXAMINED —`;
 * every source entry in `sources.json` (ids `src_seai_*_2026`) carries `retrieved: "2026-09-19"`

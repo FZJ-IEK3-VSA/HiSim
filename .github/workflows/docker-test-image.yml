@@ -6,7 +6,7 @@ on:
     branches: [ main ]
     paths:
       - Dockerfile.test
-      - requirements.txt
+      - requirements*.txt
       - setup.py
       - setup.cfg
       - pyproject.toml
@@ -20,7 +20,7 @@ permissions:
   packages: write
 
 env:
-  TEST_IMAGE: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+  TEST_IMAGE: ghcr.io/fzj-iek3-vsa/hisim-test:py312
 
 jobs:
   build:

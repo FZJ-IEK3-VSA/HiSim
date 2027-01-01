@@ -2,24 +2,28 @@
 """Vet the setups listed in ``golden_config.json`` for golden-reference use.
 
 For each setup it runs a short simulation (``one_day_only`` by default) **twice**
-with ``COMPUTE_KPIS`` + ``WRITE_KPIS_TO_JSON`` and **UTSP unset**, then reports
+with ``COMPUTE_KPIS`` + ``WRITE_KPIS_TO_JSON``, then reports
 whether the setup:
 
-  * runs offline (no UTSP credentials / network),
+  * runs offline (no network),
   * produces ``all_kpis.json`` (i.e. KPI computation is implemented for all of
     its components), and
   * is deterministic (identical golden KPI leaves across the two runs: every value, unit and
     address field equal, ``scripts.golden_kpis.golden_leaves``).
 
 This does **not** pick setups — the authoritative list is the one you maintain in
-``golden_config.json`` (``--scan-all`` additionally probes every
-``system_setups/*.py`` to *suggest* candidates). Prints a PASS/FAIL table and
-exits non-zero if any checked setup fails, so it doubles as a pre-bless gate.
+``golden_config.json``; pass ``--setup <id>`` to probe a single listed setup. The
+flag is required: probing several setups in one interpreter and cache session is
+not deterministic.
+``scripts/golden_check.py`` is the authoritative golden gate: it runs pairs in
+child processes when ``--jobs`` is above 1 (as CI does), sequentially in this
+process at the default ``--jobs 1``, and compares against committed goldens with
+tolerance. Prints a PASS/FAIL result and exits non-zero if the setup fails, for
+use as a per-setup pre-bless probe.
 """
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 import tempfile
 from pathlib import Path
@@ -67,7 +71,7 @@ def validate_setup(
 
     first = run_one(setup, param, str(dir_a), repo_root)
     if first.error is not None:
-        # A UTSP requirement or a missing KPI implementation surfaces here.
+        # A network requirement or a missing KPI implementation surfaces here.
         short = first.error.strip().splitlines()[-1]
         return False, f"run failed (offline?/KPIs?): {short}"
     if not first.kpis:
@@ -84,43 +88,31 @@ def validate_setup(
     return True, f"offline, KPI-complete, deterministic ({len(first.kpis)} KPIs)"
 
 
-def _scan_all_setups(repo_root: Path) -> list[SetupConfig]:
-    return [
-        SetupConfig(id=path.stem, path=f"system_setups/{path.name}")
-        for path in sorted((repo_root / "system_setups").glob("*.py"))
-        if not path.name.startswith("_")
-    ]
-
-
 def main(argv: Optional[list[str]] = None) -> int:
+    """Validate the configured setups from the command line and return the exit code."""
     parser = argparse.ArgumentParser(description="Vet setups for golden-reference use.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--repo-root", type=Path, default=DEFAULT_REPO_ROOT)
     parser.add_argument("--factory", default="one_day_only", help="Short horizon factory for probing.")
     parser.add_argument("--year", type=int, default=2021)
     parser.add_argument("--seconds", type=int, default=60)
-    parser.add_argument("--setup", dest="setup_id", default=None, help="Only validate this setup id.")
-    parser.add_argument("--scan-all", action="store_true", help="Probe every system_setups/*.py.")
+    parser.add_argument("--setup", dest="setup_id", default=None, help="Validate this setup id (required).")
     args = parser.parse_args(argv)
+    if args.setup_id is None:
+        parser.error(
+            "--setup <id> is required: probe one listed setup at a time "
+            "(probing all setups in one interpreter and cache session is not deterministic)"
+        )
 
-    # Make the offline requirement explicit: hide any ambient UTSP credentials.
-    os.environ.pop("UTSP_URL", None)
-    os.environ.pop("UTSP_API_KEY", None)
-
-    if args.scan_all:
-        setups = _scan_all_setups(args.repo_root)
-    else:
-        setups = load_config(args.config).setups
-    if args.setup_id is not None:
-        setups = [s for s in setups if s.id == args.setup_id]
-        if not setups:
-            print(f"No setup with id {args.setup_id!r}.")
-            return 2
+    setups = [s for s in load_config(args.config).setups if s.id == args.setup_id]
+    if not setups:
+        print(f"No setup with id {args.setup_id!r}.")
+        return 2
 
     all_ok = True
     with tempfile.TemporaryDirectory(prefix="golden-validate-") as tmp:
         scratch = Path(tmp)
-        print(f"Validating {len(setups)} setup(s) with factory={args.factory} @ {args.seconds}s (UTSP unset)\n")
+        print(f"Validating {len(setups)} setup(s) with factory={args.factory} @ {args.seconds}s\n")
         for setup in setups:
             ok, reason = validate_setup(
                 setup, args.repo_root, args.year, args.seconds, args.factory, scratch

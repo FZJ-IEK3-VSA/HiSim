@@ -1,0 +1,726 @@
+{
+  "batch": "2026-12-22_nl_escalation_and_co2",
+  "date": "2026-12-22",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost data brief: the Netherlands, price level 2026\n\nYou collect and estimate the cost data that a building renovation tool needs for the Netherlands, and two values for Ireland. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/nl-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/nl-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/nl/`. Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it** with\n   `~/pwenv/bin/python <estimates folder>/nl/fetch.py <your output directory> <url> [<url> ...]`\n   It opens pages and PDFs in headless Firefox and saves their text as `pages/p001.txt` and so on in your output directory. Run one call at a time. It also converts `.xlsx` spreadsheets, one row per line. Look at what was saved: an error or consent page is not a read page.\n2. **Official Dutch sources first**: CBS, RVO, Milieu Centraal, Belastingdienst, Rijksoverheid, ACM, PBL, TNO, CO2emissiefactoren.nl. Then other Dutch pages, then Belgian or German ones, then others.\n3. **Each price rests on at least two opened pages, where they exist.** One official statistic or cost study is enough on its own. One page may serve many items. If you found fewer, say so in the reasoning and say what the price rests on instead.\n4. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n5. **A search result is not a source.** List a page you saw only in search results under `sources_seen_in_search`, never under `sources_read`.\n6. **If a site refuses automated access, move on** to another source.\n7. **Exchange rates are looked up**: open a page that states the rate and its date.\n8. State what you find. If pages disagree or no price exists, say so.\n\n## Published, derived or estimated\n\nEvery value states its `origin`:\n\n- `published`: an opened page states this value for this thing, in this unit. Give it unchanged.\n- `derived`: arithmetic on published values only, for example adding VAT, dividing by a size, moving a price of an earlier year to 2026 with a published CBS price index. Show the arithmetic in the reasoning.\n- `estimated`: anything else.\n\nPart 1 is to be **looked up**: estimate a value there only if no page states it or its parts. Parts 2 to 4 are **estimated** from the best evidence, unless a cost study publishes the item.\n\nIf an official source gives a price of an earlier year, use it with the CBS index rather than replacing it by a sales page.\n\n## The RVO cost figures come first in parts 2 and 3\n\nThe Dutch enterprise agency RVO publishes investment costs of energy measures in existing dwellings (kostenkentallen), as a report and, for dwellings at the price level of June 2026, as a spreadsheet: <https://regelhulpenvoorbedrijven.nl/kostenkentallen/kostenkentallen/woningbouw.xlsx>. The platform is <https://kostenkentallen.rvo.nl>. Read how the figures are defined before you use them.\n\nUse them like this, so that both estimators do the same arithmetic:\n\n- Look for the item there first. If one or more of its measures are this item, the price is `derived` from them; other pages only check it.\n- Take a single-family house (`egw`), a single dwelling (`enk`) and the middle size (`mid`), and the total building cost including the surcharges, not the direct cost.\n- `best_estimate`: the measure closest to the item, or the mean of several that fit equally well. The band comes from the cheapest and the dearest variant that is still this item, over sizes and materials, widened if other pages show that households pay clearly less or more.\n- The figures are without VAT. Add it by the VAT rule below; the spreadsheet states labour and material separately.\n- If the measure contains less or more than the item (for example no removal, or a second device), correct it and say how.\n- Name the measure's code in the reasoning.\n\nIf the item is not there, use the other sources.\n\n## Numbers and bands\n\nEvery value has `min`, `best_estimate` and `max`. For prices the band is the spread between households, houses and providers (cheap and expensive cases), not how unsure you are. For a published single number, all three are equal. For an estimated factor or rate, the band covers the values you would call reasonable.\n\n## Part 1: country data\n\n### 1a. Values to look up\n\n| key | what |\n|---|---|\n| `vat_standard_rate` | standard VAT rate, as a fraction |\n| `vat_reduced_rate` | reduced VAT rate that applies to some work on dwellings, as a fraction, and to which work it applies in 2026 |\n| `vat_solar_panels` | VAT rate on solar panels for a dwelling, as a fraction |\n| `energy_tax_electricity_in_euro_per_kwh` | energy tax on electricity in 2026, first band, state with or without VAT |\n| `energy_tax_gas_in_euro_per_m3` | energy tax on natural gas in 2026, first band, state with or without VAT |\n| `energy_tax_credit_in_euro_per_year` | the yearly energy tax credit per connection in 2026, state with or without VAT |\n| `gas_gross_calorific_value_in_kwh_per_m3` | gross calorific value of Dutch household gas |\n| `net_metering_end_year` | first year without net metering of solar electricity |\n| `ets2_start_year` | first year in which ETS2 puts a price on household heating and road fuels |\n| `euro_per_pound` | exchange rate, with its date; only if a price in pounds is used, else null |\n\n### 1b. 9 energy carriers, year 2026, for a household\n\n| carrier | what the price is for | what the emission factor covers |\n|---|---|---|\n| `ELECTRICITY` | electricity bought by a household, one tariff, about 2,500 to 3,500 kWh a year | generation for the Dutch grid, without the supply chain of the fuels |\n| `ELECTRICITY_FEED_IN` | payment for solar electricity fed into the grid, after net metering has ended | 0 by definition |\n| `NATURAL_GAS` | natural gas, per kWh of gross calorific value, about 1,000 m3 a year | combustion only, per kWh of gross calorific value |\n| `HEATING_OIL` | heating oil (huisbrandolie) delivered to a household, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `DIESEL` | diesel at the pump, per kWh of net calorific value | combustion only, per kWh of net calorific value |\n| `PELLETS` | wood pellets in bags or blown in, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `WOOD_CHIPS` | wood chips delivered to a household or small user, per kWh of net calorific value | supply chain only; the carbon of the wood counts 0 |\n| `DISTRICT_HEATING` | heat from a district heating network, small user, per kWh of heat | average of the Dutch networks, per kWh of heat delivered: emissions at the heat sources, without the supply chain of their fuels |\n| `HYDROGEN` | hydrogen for heating a house, per kWh of gross calorific value, if it were sold today | 0 at the point of use by definition |\n\nFields per carrier:\n\n- `working_price_in_euro_per_kwh`: what one more kWh costs, including VAT and energy tax, without fixed amounts. Any carbon price that ETS2 will add later is not in it. For fuels sold by litre, m3 or tonne, name the heating value you divide by. For `ELECTRICITY_FEED_IN` it is what the household receives per kWh, net of any fee the supplier charges per kWh fed in.\n- `standing_charge_in_euro_per_year`: the fixed yearly amounts, supply and network and meter rent together, including VAT. **Do not deduct the energy tax credit**; it is looked up separately in 1a.\n- `grid_exit_fee_in_euro`: what a household pays once to have the connection removed. 0 for a carrier without a connection.\n- `emission_factor_in_kg_per_kwh`: kg CO2 equivalent per kWh, with the scope of the table. If the official list has several scopes, take the one the table names and mention the others.\n- `tax_and_levy_share`: the part of the working price that is VAT, energy tax and other levies, as a fraction of the working price.\n\n### 1c. Price escalation, one rate per carrier\n\n`rate_per_year`: the average nominal yearly change of the working price from 2026 to 2045, as a fraction, general inflation included, **without** the carbon price of ETS2. Look for official projections first (PBL Klimaat- en Energieverkenning, CPB, European Commission).\n\n### 1d. CO2 price paths for household heating and road fuels\n\nEUR per tonne of CO2, nominal, for 2026, 2028, 2030, 2035, 2040, 2045, in three paths: `low`, `central` and `high`. A year before any carbon price applies to households is 0. The band of each point is the range you would call reasonable for that path. Look up when ETS2 starts and what official projections and the price-stability rules say.\n\n## Parts 2 to 4: what a price is\n\n- **Final price a private household pays in 2026, including VAT, before any subsidy** (such as ISDE), in euro.\n- **The job boundary.** The price contains everything without which the job cannot be finished properly and lawfully: material, small parts, labour, travel, scaffolding or other access, removing and disposing of what the job replaces, making good, commissioning, certificates, and also the structural engineer, design calculation, permit and inspection fees where such a job usually needs them. **Nothing stands beside the price.** If your sources state an engineer or permit separately, add the usual amount to the price and say how much.\n- What the job may lead to later, or what the household may choose to do on the same occasion, is not in the price.\n- The unit is the one named at the item. A price per kW, kWh, litre or m2 is the whole job's price divided by its size, for the reference size given.\n\n**Reference house**: RVO's middle single-family house: 125 m2 floor area on two storeys and an attic, a ground floor of 55 m2, cavity walls, 91 m2 of external wall without openings, a pitched roof of 75 m2, 10 windows with 22 m2 in all, 2 outside doors, 3 wet rooms, 10 radiators, a crawl space, a gas boiler, a design heat load of 10 kW. **For heat generators, one kW is one kW of this design heat load**: divide the whole job by 10 kW, even if the device on sale is larger.\n\n## Part 2: 66 items for the Netherlands, five fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined above |\n| `service_life_in_years` | a | years until the part is typically renewed. For an assessment: the years its result stays valid |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance as a fraction of the price; see the rule |\n| `embodied_co2` | kg CO2e per item unit | see the method |\n| `vat_rate` | 1 | the VAT contained, as a fraction of the price without VAT; see the rule |\n\n**Rule for maintenance.** It is money paid to someone else, or for spare parts, while the part stays in place: servicing, inspections that are required or customary, repairs. Cleaning and small care by the household cost nothing. Renewing the part is not maintenance.\n- It is **exactly 0** for a service that leaves no part behind (`HYGROTHERMAL_ASSESSMENT`, `MOULD_GROWTH_ASSESSMENT`, `VENTILATION_CONCEPT`, `AIRTIGHTNESS_TEST`, `OVERHEATING_RISK_ASSESSMENT`, `ELECTRICAL_GRID_CAPACITY_CHECK`) and for a part that is passive, protected from the weather and has no moving, electrical or water-carrying piece (`WALL_EXTERNAL_INSULATION`, `WALL_INTERNAL_INSULATION`, `ROOF_INSULATION_BETWEEN_JOISTS`, `TOP_CEILING_UPPER_INSULATION`, `BASEMENT_CEILING_BOTTOM_INSULATION`, `BASEMENT_WALLS_INTERNAL_INSULATION`, `GROUND_EXTERNAL_INSULATION`, `AIR_SEALING`, `RADIATOR_REFLECTOR_PANELS`).\n- For **every other item** it is a band whose `best_estimate` is above 0, because the part moves, carries electricity or water, or stands in the weather.\n\n**Method for embodied CO2** (production of the installed materials, life-cycle stages A1 to A3):\n- List the materials with their weights, multiply by published factors, and name the factor source. Use a manufacturer's declaration (EPD, or TM65 for the A1 to A3 lines only) where one exists.\n- Count everything the job installs: device, indoor units, pipes, cables, fixings, support, protective layers. Do not count refrigerant leakage, transport to the site, or what is removed. Count the CO2 stored in wood and other plants as 0, not as negative.\n- The band covers light and heavy versions of the job.\n- It is exactly 0 for a service that leaves no part behind.\n\n**Rule for VAT.** Look up which rate applies to material and which to labour for this kind of work on a dwelling older than two years. If both rates apply, give the effective rate: the VAT contained in your typical price divided by that price without VAT, and state the labour share you used.\n\n### Heat generators, unit: kW\n\n1. `HEAT_PUMP`: an air-to-water heat pump, fully electric, outdoor and indoor unit, connected to the existing heating system; no storage, no new radiators\n2. `GAS_HEATER`: a condensing gas boiler (HR-ketel) with flue and thermostat connection\n3. `OIL_HEATER`: a condensing oil boiler with flue; the tank stays\n4. `PELLET_HEATER`: an automatic pellet boiler with feed and a small pellet store\n5. `WOOD_CHIP_HEATER`: an automatic wood chip boiler with feed\n6. `DISTRICT_HEATING`: the heat exchanger set (afleverset) and the connection of the dwelling to an existing district heating network, as the household pays it\n7. `ELECTRIC_HEATER`: direct electric heating of the whole house with electric panels or an electric boiler\n8. `HYDROGEN_HEATER`: a condensing boiler for pure hydrogen, as far as it is sold or announced\n\n### Solar, battery and storage, unit: kW of peak power, kWh, litre or m2, named at the item\n\n9. `PV`: unit **kW of peak power**: a roof-mounted solar system of 4 kW with inverter, mounting and connection\n10. `BATTERY`: unit **kWh of usable capacity**: a home battery of 8 kWh with inverter or connection to an existing one\n11. `THERMAL_ENERGY_STORAGE`: unit **litre**: a hot-water store of 500 litres for heating and hot water together\n12. `SPACE_HEATING_STORAGE`: unit **litre**: a buffer tank of 500 litres in the heating circuit\n13. `DOMESTIC_HOT_WATER_STORAGE`: unit **litre**: a hot-water cylinder of 250 litres with a heat exchanger\n14. `SOLAR_THERMAL_SYSTEM`: unit **m2 of collector**: a solar water heater with 5 m2 of collector, pump and control; without the store\n\n### Heat distribution, meters and control, unit: m2 of floor area, or one unit, named at the item\n\n15. `HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING`: unit **m2 of floor area of the house**: water-based floor heating in all rooms, laid into or onto the existing floors, with manifold; the floor covering is not in the price\n16. `HEAT_DISTRIBUTION_SYSTEM_RADIATOR`: unit **m2 of floor area of the house**: radiators in all rooms with valves and pipes, replacing the old ones\n17. `ELECTRICITY_METER`: unit **one**: what the household pays once when the network operator changes its electricity meter at its request; not a private sub-meter\n18. `GAS_METER`: unit **one**: what the household pays once when the network operator changes its gas meter at its request; not a private sub-meter\n19. `ENERGY_MANAGEMENT_SYSTEM`: unit **one**: a home energy management system that controls heat pump, battery and car charger by solar output and price\n\n### Building envelope, unit: m2 of the element\n\n20. `WALL_EXTERNAL_INSULATION`: insulation on the outside of the walls with render\n21. `WALL_INTERNAL_INSULATION`: insulation on the inside of the outer walls with plasterboard\n22. `ROOF_INSULATION_BETWEEN_JOISTS`: insulation between the rafters from inside with membrane and plasterboard\n23. `ROOF_INSULATION_OVER_JOISTS`: insulation above the rafters with taking off and renewing the roof covering\n24. `WARM_ROOF_INSULATION`: insulation above the rafters; the covering is taken off and laid again\n25. `TOP_CEILING_UPPER_INSULATION`: insulation laid on the floor of the unheated attic, not walked on\n26. `BASEMENT_CEILING_BOTTOM_INSULATION`: insulation fixed to the underside of the floor over an unheated basement or crawl space\n27. `BASEMENT_WALLS_INTERNAL_INSULATION`: insulation on the inside of basement walls with lining\n28. `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; m2 of insulated strip\n29. `WINDOWS_TRIPLE_GLAZED`: new windows with frame and triple glazing, the old ones removed; m2 of window\n30. `EXTERIOR_DOOR`: a new insulated outside door with frame; m2 of door\n31. `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; **m2 of floor area of the house**\n\n### Whole-house ventilation, unit: one system for the reference house\n\n32. `VENTILATION_SYSTEM`: balanced mechanical ventilation with heat recovery, ducts to all rooms\n33. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms by one central fan with ducts; replacement air through vents or leaks\n34. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan controlled by CO2 or humidity sensors, with self-regulating inlets in the living rooms and bedrooms\n35. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with vents in the living rooms and bedrooms\n36. `WINDOW_TRICKLE_VENTS`: vents fitted into the 10 existing windows\n\n### Assessments, a report each, unit: one job\n\n37. `HYGROTHERMAL_ASSESSMENT`: moisture-protection proof of one wall with internal insulation: calculation or simulation, site visit, written report\n38. `MOULD_GROWTH_ASSESSMENT`: the extra amount for also assessing the risk of mould inside that wall, on its surface and at junctions\n39. `VENTILATION_CONCEPT`: a written concept that decides whether infiltration suffices or ventilation measures are needed\n40. `AIRTIGHTNESS_TEST`: a blower-door test of the whole house after the works, with leak detection where the target is missed, and the certificate\n41. `OVERHEATING_RISK_ASSESSMENT`: an assessment of the summer overheating risk of the house, written report\n42. `ELECTRICAL_GRID_CAPACITY_CHECK`: an electrician checks what a heat pump, electric water heater or car charger requires of the connection and the consumer unit, written result, no works\n\n### Facade finishes, unit: m2 of external wall\n\n43. `FACADE_RENDER`: renewing the render: remove or repair the old one, new render, painted where needed; no insulation\n44. `FACADE_IMPERVIOUS_CLADDING`: renewing a cladding of tiles, slates, fibre-cement, wood or plastic boards on battens; no insulation\n45. `FACADE_FACING_MASONRY`: renewing the face of a brick wall: rake out and repoint all joints, replace damaged bricks, clean; not a new brick skin\n46. `VENTILATED_FACADE`: panels hung on a metal or timber substructure with a ventilated gap; no insulation\n\n### Roof coverings, unit: m2 of roof covering\n\n47. `ROOF_COVERING_CONCRETE_TILES`: concrete tiles\n48. `ROOF_COVERING_CLAY_TILES`: clay tiles\n49. `ROOF_COVERING_SLATE`: natural slate\n50. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet\n51. `ROOF_COVERING_BITUMEN_MEMBRANE`: bitumen membrane on a flat roof\n52. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof with new waterproofing, root barrier, drainage and substrate\n\n### Window shading, unit: m2 of window, all 10 windows in one job\n\n53. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter whose box is built into the wall\n54. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: the same with an insulated box\n55. `SHADING_OUTSIDE_MANUAL_IN_WALL`: a roller shutter worked by hand whose box is built into the wall\n56. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: the same with an insulated box\n57. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand\n58. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control\n\n### Heating controls, appliances and charger, unit: one job, set or unit for the reference house\n\n59. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind 7 radiators, fitted by the household\n60. `TRADITIONAL_THERMOSTATS`: conventional controls: a programmable room thermostat for each of two heating zones, zone valves and thermostatic valves on 10 radiators\n61. `SMART_HEATING_CONTROLS`: two smart room thermostats for two heating zones with zone valves; no smart radiator valves\n62. `WHITE_APPLIANCES`: an energy-efficient fridge-freezer, washing machine, dishwasher and heat-pump dryer, delivered and connected\n63. `HOME_CHARGER`: a car charger of 7 to 11 kW, installed outside the house with cable, protection and any extra group in the consumer unit; never the car\n\n### Cooling and small hydro power, unit: kW, of rated cooling capacity or of electrical power\n\n64. `AIR_CONDITIONER_SPLIT`: one outdoor and one indoor unit, 3.5 kW of cooling\n65. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit without refrigerant, 5 kW of cooling\n66. `SMALL_HYDRO_TURBINE`: a micro hydro plant of 5 kW with intake, pipe, turbine, generator, control and grid connection\n\n\nThe renewal of a roof covering is the whole covering: strip the old one, underlay, battens where needed, the covering, flashings and gutters, without insulation or new roof structure.\n\n## Part 3: 55 envelope prices for the Netherlands\n\nOne field, `price_in_euro_per_m2`: EUR per m2 of insulated surface, or of window or door, as defined above, including the lining, membrane or protective layer the measure needs to be finished. Assume the thickness usual in a Dutch retrofit (the level the ISDE subsidy asks for) and **state it in the reasoning**. If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials |\n|---|---|---|\n| `external_insulation.mineral_wool` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | stone wool, glass wool |\n| `external_insulation.foam_board` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | EPS, XPS, PIR, phenolic boards |\n| `external_insulation.bio_based` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | wood-fibre, wood-wool or cork boards; hemp, flax or sheep's wool mats behind cladding |\n| `external_insulation.hemp_lime_block` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | hemp-lime blocks |\n| `external_insulation.straw_bale` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | straw bales |\n| `external_insulation.insulating_plaster` | insulation on the outside of the walls, with render or another weatherproof finish and scaffolding | insulating plaster of lime, cork and clay |\n| `internal_dry_lining_insulation.mineral_wool` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | stone wool, glass wool |\n| `internal_dry_lining_insulation.foam_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | EPS, XPS, PIR, phenolic boards |\n| `internal_dry_lining_insulation.spray_foam` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | open-cell and closed-cell spray foam |\n| `internal_dry_lining_insulation.wood_board` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | wood-fibre boards, wood-wool boards |\n| `internal_dry_lining_insulation.natural_flexible` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `internal_dry_lining_insulation.hemp_lime_block` | insulation on the inside of the outer walls, with membrane where needed and plasterboard | hemp-lime blocks |\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the outer walls, with finishing coat | insulating plaster of lime, cork and clay |\n| `cavity_wall_insulation.mineral_wool` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown stone wool, glass wool |\n| `cavity_wall_insulation.eps_beads` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | EPS beads |\n| `cavity_wall_insulation.bio_based` | filling the empty cavity of the outer walls by blowing or injecting through holes in the joints | blown cellulose, wood fibre, hemp-lime, straw or textile |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | stone wool, glass wool |\n| `basement_ceiling_insulation.foam_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | EPS, XPS, PIR, phenolic boards |\n| `basement_ceiling_insulation.wood_board` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | wood-fibre boards, wood-wool boards |\n| `basement_ceiling_insulation.cellular_glass` | insulation fixed to the underside of the ground floor over an unheated basement or a crawl space that can be entered | cellular glass boards |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool |\n| `basement_internal_insulation.foam_board` | insulation on the inside of basement walls and floor, with lining | XPS, PIR, phenolic boards |\n| `basement_internal_insulation.spray_foam` | insulation on the inside of basement walls and floor, with lining | open-cell and closed-cell spray foam |\n| `basement_internal_insulation.bio_based` | insulation on the inside of basement walls and floor, with lining | wood-fibre boards, wood-wool boards, hemp mats, cork boards |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards |\n| `basement_external_insulation.cellular_glass` | insulation on the outside of basement walls, with digging, waterproofing, protection layer and backfill | cellular glass boards |\n| `solid_ground_floor_insulation.foam_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | XPS, PIR, phenolic boards |\n| `solid_ground_floor_insulation.wood_board` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | wood-fibre boards, wood-wool boards |\n| `solid_ground_floor_insulation.cellular_glass` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | cellular glass boards |\n| `solid_ground_floor_insulation.insulating_screed` | insulation on top of a solid ground floor, with a new screed or dry floor above it; the floor covering is not in the price | insulating screed with perlite, EPS or vermiculite |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | stone wool, glass wool |\n| `suspended_ground_floor_insulation.wood_board` | insulation between the joists of a timber ground floor, from the crawl space or with the boards lifted and relaid | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | stone wool, glass wool |\n| `room_in_roof_insulation.foam_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | EPS, XPS, PIR, phenolic boards |\n| `room_in_roof_insulation.spray_foam` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | open-cell and closed-cell spray foam |\n| `room_in_roof_insulation.wood_board` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.natural_flexible` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `room_in_roof_insulation.hemp_lime_block` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard | hemp-lime blocks |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | EPS, PIR boards |\n| `warm_roof_insulation.bio_based` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | wood-fibre boards, wood-wool boards, cork boards |\n| `warm_roof_insulation.cellular_glass` | insulation above the rafters of a pitched roof; the covering is taken off and laid again on new battens and underlay | cellular glass boards |\n| `rafter_insulation.mineral_wool` | insulation between the rafters from inside, with membrane and plasterboard | stone wool, glass wool |\n| `rafter_insulation.foam_board` | insulation between the rafters from inside, with membrane and plasterboard | PIR, phenolic boards |\n| `rafter_insulation.spray_foam` | insulation between the rafters from inside, with membrane and plasterboard | open-cell and closed-cell spray foam |\n| `rafter_insulation.wood_board` | insulation between the rafters from inside, with membrane and plasterboard | wood-fibre boards, wood-wool boards, cork boards |\n| `rafter_insulation.natural_flexible` | insulation between the rafters from inside, with membrane and plasterboard | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `rolled_out_attic_insulation.mineral_wool` | insulation rolled out on the attic floor, attic not walked on | stone wool, glass wool |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling, laid on the attic floor | stone wool, glass wool |\n| `top_floor_ceiling_insulation.foam_board` | insulation of the top-floor ceiling, laid on the attic floor | EPS, XPS, PIR, phenolic boards |\n| `top_floor_ceiling_insulation.wood_board` | insulation of the top-floor ceiling, laid on the attic floor | wood-fibre boards, wood-wool boards, cork boards |\n| `top_floor_ceiling_insulation.natural_flexible` | insulation of the top-floor ceiling, laid on the attic floor | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `top_floor_ceiling_insulation.blown_in` | insulation of the top-floor ceiling, laid on the attic floor | blown cellulose, wood fibre, straw |\n| `top_floor_ceiling_insulation.straw_bale` | insulation of the top-floor ceiling, laid on the attic floor | straw bales |\n| `windows.double_glazed` | new windows with frame, the old ones removed; m2 of window | high-efficiency double glazing (HR++) |\n| `external_doors.any` | new insulated outside doors with frame, the old ones removed; m2 of door | any material |\n\n## Part 4: two items for Ireland\n\nThe same five fields and rules as part 2, but for a private household in **Ireland**, with Irish prices, Irish VAT and Irish pages first (SEAI, Revenue):\n\n- `AIR_SEALING`: sealing the gaps of the house by a contractor: joints of frames, walls, floors, roof and pipes; unit **m2 of floor area of the house**\n- `GROUND_EXTERNAL_INSULATION`: insulation around the edge of the ground floor and the foundation, from outside, 1 m high, with digging, protection and backfill; unit **m2 of insulated strip**\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory. The numbers here only show the format:\n\n```json\n{\n  \"lookups\": {\"vat_standard_rate\": {\"value\": 0, \"origin\": \"published\", \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"carriers\": {\"ELECTRICITY\": {\n      \"fields\": {\"working_price_in_euro_per_kwh\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"derived\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"working_price_in_euro_per_kwh\": \"...\", \"...\": \"one per field\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"escalation\": {\"ELECTRICITY\": {\"rate_per_year\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"co2_paths\": {\"central\": {\"points\": {\"2026\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"published\"}, \"...\": \"all years\"}, \"reasoning\": \"...\", \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"items\": {\"HEAT_PUMP\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0, \"origin\": \"estimated\"}, \"...\": \"all five\"},\n      \"reasoning\": {\"specific_investment\": \"which page says what, conversions, what the band spans\", \"...\": \"one per field\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"envelope\": {\"windows.double_glazed\": {\"fields\": {\"price_in_euro_per_m2\": {\"...\": \"...\"}}, \"reasoning\": {\"price_in_euro_per_m2\": \"with the thickness\", \"vat_rate\": \"the effective rate contained and why\"}, \"sources_read\": [], \"sources_seen_in_search\": []}},\n  \"ireland\": {\"AIR_SEALING\": {\"...\": \"as in items\"}}\n}\n```\n\nAn entry of `sources_read` is\n`{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}`,\nand one of `sources_seen_in_search` is `{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}`. A lookup's sources support `value`, an escalation's `rate_per_year`, a path's `points`.\n\nWork part by part and save the file after each part. At the end run\n`python3 <estimates folder>/nl/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band, the exact zeros and every excerpt; it knows no other values.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, and which items have fewer than two pages behind the price. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "escalation_defaults_NL.carriers.ELECTRICITY",
+      "unit": "1/a",
+      "value": {
+        "min": -0.003,
+        "best_estimate": 0.009,
+        "max": 0.022
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+      ],
+      "reasoning": "KEV 2026 (PBL), prices of 2025; its price index is 111.0 in 2030 and 135.2 in 2040 (2025 = 100), about 2 % a year. The variable price of a household falls from 0.26 in 2025 to 0.20 in 2030; wholesale then rises from 70 to 78 EUR per MWh by 2040. Real 0.215 in 2045 is 0.32 nominal, against 0.26 now.",
+      "second_estimate": {
+        "value": {
+          "min": -0.002,
+          "best_estimate": 0.012,
+          "max": 0.028
+        },
+        "sources_read": [
+          "src_web_officielebekendmakingen_blg_1270687_pdf",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "TNO (prices of 2026, without VAT): supply 0.12 in 2026 to 0.09 in 2031, energy tax 0.09 to 0.08, so the bare price falls from 0.21 to 0.17. PBL (KEV 2026) then has the wholesale price rising from 70 to 78 EUR/MWh between 2030 and 2040. In real terms about -0.8% a year until 2045. General inflation is taken as 2.0% a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "escalation_defaults_NL.carriers.ELECTRICITY_FEED_IN",
+      "unit": "1/a",
+      "value": {
+        "min": -0.03,
+        "best_estimate": 0.005,
+        "max": 0.03
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_rijksoverheid_onderwerpen_energie_thuis_salderingsregeling"
+      ],
+      "reasoning": "KEV 2026 (PBL), prices of 2025; its price index is 111.0 in 2030 and 135.2 in 2040 (2025 = 100), about 2 % a year. More sun depresses the value at noon while inflation and storage lift it; the floor of half the supply tariff ends in 2030.",
+      "second_estimate": {
+        "value": {
+          "min": -0.03,
+          "best_estimate": 0.0,
+          "max": 0.04
+        },
+        "sources_read": [
+          "src_web_officielebekendmakingen_blg_1270687_pdf"
+        ],
+        "reasoning": "TNO keeps compensation (0.05) and fee (0.04) constant in real terms until 2031. The legal floor ends in 2030 and more solar output lowers the market value at noon, so no nominal growth is taken. General inflation is taken as 2.0% a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "escalation_defaults_NL.carriers.NATURAL_GAS",
+      "unit": "1/a",
+      "value": {
+        "min": 0.005,
+        "best_estimate": 0.016,
+        "max": 0.03
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+      ],
+      "reasoning": "KEV 2026 (PBL), prices of 2025; its price index is 111.0 in 2030 and 135.2 in 2040 (2025 = 100), about 2 % a year. The variable price rises from 1.23 to 1.39 EUR per m3 in 2030, of which 0.15 is ETS2 and is left out: 1.24. Later green gas adds, the wholesale price stays near 0.23. Real 1.27 in 2045 is 1.89 nominal, against 1.34 to 1.40 now.",
+      "second_estimate": {
+        "value": {
+          "min": 0.008,
+          "best_estimate": 0.019,
+          "max": 0.032
+        },
+        "sources_read": [
+          "src_web_officielebekendmakingen_blg_1270687_pdf",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "TNO (prices of 2026): supply 0.48 EUR/m3 in 2026 to 0.35 in 2031, energy tax constant at 0.60, blending of green gas adds 0.09 by 2031. PBL: wholesale 21 to 23 cent in 2035 to 2040. The sum stays almost constant in real terms (about -0.1% a year); ETS2 is excluded. General inflation is taken as 2.0% a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "escalation_defaults_NL.carriers.HEATING_OIL",
+      "unit": "1/a",
+      "value": {
+        "min": -0.01,
+        "best_estimate": 0.01,
+        "max": 0.025
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+      ],
+      "reasoning": "KEV 2026 (PBL), prices of 2025; its price index is 111.0 in 2030 and 135.2 in 2040 (2025 = 100), about 2 % a year. Crude oil 60 EUR per barrel in 2025, 64 in 2030, 75 in 2040. 2026 is a year of high prices, so the real price falls first; excise follows inflation.",
+      "second_estimate": {
+        "value": {
+          "min": -0.005,
+          "best_estimate": 0.01,
+          "max": 0.025
+        },
+        "sources_read": [
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "2026 prices are raised by the Gulf crisis. PBL has crude oil at 64 EUR per barrel in 2030 and 75 in 2040 (prices of 2025); excise is indexed. From the high starting point real prices fall by about 1% a year. General inflation is taken as 2.0% a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "escalation_defaults_NL.carriers.DIESEL",
+      "unit": "1/a",
+      "value": {
+        "min": -0.01,
+        "best_estimate": 0.01,
+        "max": 0.025
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "KEV 2026 (PBL), prices of 2025; its price index is 111.0 in 2030 and 135.2 in 2040 (2025 = 100), about 2 % a year. As heating oil: crude oil 60 EUR per barrel in 2025, 64 in 2030, 75 in 2040, from a high starting year; the excise cut ends.",
+      "second_estimate": {
+        "value": {
+          "min": -0.003,
+          "best_estimate": 0.011,
+          "max": 0.025
+        },
+        "sources_read": [
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "As heating oil; the larger share of indexed excise dampens the fall. General inflation is taken as 2.0% a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "escalation_defaults_NL.carriers.PELLETS",
+      "unit": "1/a",
+      "value": {
+        "min": 0.005,
+        "best_estimate": 0.02,
+        "max": 0.035
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_carmen_ev_wp_content_uploads_2026_02_infoschrift_heizkostenv"
+      ],
+      "reasoning": "No official projection for wood. With general inflation of about 2 % a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.02,
+          "max": 0.035
+        },
+        "sources_read": [
+          "src_web_ode_nl_artikel_download_1817"
+        ],
+        "reasoning": "No official projection found. Prices are assumed to follow general inflation; the high end reflects scarcer wood, the low end a return to the level before 2026. General inflation is taken as 2.0% a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "escalation_defaults_NL.carriers.WOOD_CHIPS",
+      "unit": "1/a",
+      "value": {
+        "min": 0.005,
+        "best_estimate": 0.02,
+        "max": 0.035
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+      ],
+      "reasoning": "No official projection for wood. With general inflation of about 2 % a year.",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.02,
+          "max": 0.035
+        },
+        "sources_read": [
+          "src_web_ode_nl_artikel_download_1817"
+        ],
+        "reasoning": "No official projection found. A small local market; prices are assumed to follow general inflation. General inflation is taken as 2.0% a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "escalation_defaults_NL.carriers.DISTRICT_HEATING",
+      "unit": "1/a",
+      "value": {
+        "min": 0.012,
+        "best_estimate": 0.03,
+        "max": 0.045
+      },
+      "sources_read": [
+        "src_web_acm_nl_warmtetarieven",
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+      ],
+      "reasoning": "ACM's maximum rises from 40.97 to 59.31 EUR per GJ in 2027 with the end of the link to the gas price it had. From there with costs, about 1.5 % a year: 77 EUR in 2045, 3.4 % a year from 2026. A little less because suppliers may stay below.",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.018,
+          "max": 0.035
+        },
+        "sources_read": [
+          "src_web_officielebekendmakingen_blg_1270687_pdf"
+        ],
+        "reasoning": "TNO (prices of 2026, without ETS2): 33.86 EUR/GJ in 2026, 34.62 in 2027, 30.50 in 2031. ACM will move to cost-based tariffs, for which constant real prices are assumed after 2031. General inflation is taken as 2.0% a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "escalation_defaults_NL.carriers.HYDROGEN",
+      "unit": "1/a",
+      "value": {
+        "min": -0.03,
+        "best_estimate": -0.005,
+        "max": 0.015
+      },
+      "sources_read": [
+        "src_web_ce_wp_content_uploads_2025_03_ce_delft_240365_overzicht_elek",
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+      ],
+      "reasoning": "CE Delft expects production costs to fall by about 15 % when investment costs halve; inflation offsets most of it.",
+      "second_estimate": {
+        "value": {
+          "min": -0.04,
+          "best_estimate": -0.01,
+          "max": 0.02
+        },
+        "sources_read": [
+          "src_web_autoblog_nieuws_is_deze_brandstof_interessant_nu_die_bijna_d"
+        ],
+        "reasoning": "No projection for households exists. Production and distribution are expected to become cheaper; the station price already fell by 42% in 2026. A real fall of 3% a year is assumed. General inflation is taken as 2.0% a year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.low@2026",
+      "unit": "EUR/t",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Lower end 57 EUR per tonne in all years, the price at which the stability mechanism releases allowances. 2045 is held at that level.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-laag and the lower end of the KEV 2026 band: 57 EUR/t (prices of 2025), the level at which the price-stability mechanism releases allowances, held constant after 2030. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.low@2028",
+      "unit": "EUR/t",
+      "value": {
+        "min": 0,
+        "best_estimate": 50,
+        "max": 65
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Lower end 57 EUR per tonne in all years, the price at which the stability mechanism releases allowances. 2045 is held at that level.",
+      "second_estimate": {
+        "value": {
+          "min": 40,
+          "best_estimate": 60,
+          "max": 66
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-laag and the lower end of the KEV 2026 band: 57 EUR/t (prices of 2025), the level at which the price-stability mechanism releases allowances, held constant after 2030. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.low@2030",
+      "unit": "EUR/t",
+      "value": {
+        "min": 45,
+        "best_estimate": 63,
+        "max": 75
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Lower end 57 EUR per tonne in all years, the price at which the stability mechanism releases allowances. 2045 is held at that level.",
+      "second_estimate": {
+        "value": {
+          "min": 45,
+          "best_estimate": 63,
+          "max": 75
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-laag and the lower end of the KEV 2026 band: 57 EUR/t (prices of 2025), the level at which the price-stability mechanism releases allowances, held constant after 2030. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.low@2035",
+      "unit": "EUR/t",
+      "value": {
+        "min": 55,
+        "best_estimate": 70,
+        "max": 110
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Lower end 57 EUR per tonne in all years, the price at which the stability mechanism releases allowances. 2045 is held at that level.",
+      "second_estimate": {
+        "value": {
+          "min": 50,
+          "best_estimate": 69,
+          "max": 95
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-laag and the lower end of the KEV 2026 band: 57 EUR/t (prices of 2025), the level at which the price-stability mechanism releases allowances, held constant after 2030. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.low@2040",
+      "unit": "EUR/t",
+      "value": {
+        "min": 60,
+        "best_estimate": 77,
+        "max": 150
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Lower end 57 EUR per tonne in all years, the price at which the stability mechanism releases allowances. 2045 is held at that level.",
+      "second_estimate": {
+        "value": {
+          "min": 55,
+          "best_estimate": 77,
+          "max": 120
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-laag and the lower end of the KEV 2026 band: 57 EUR/t (prices of 2025), the level at which the price-stability mechanism releases allowances, held constant after 2030. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.low@2045",
+      "unit": "EUR/t",
+      "value": {
+        "min": 65,
+        "best_estimate": 85,
+        "max": 200
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Lower end 57 EUR per tonne in all years, the price at which the stability mechanism releases allowances. 2045 is held at that level.",
+      "second_estimate": {
+        "value": {
+          "min": 60,
+          "best_estimate": 85,
+          "max": 150
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-laag and the lower end of the KEV 2026 band: 57 EUR/t (prices of 2025), the level at which the price-stability mechanism releases allowances, held constant after 2030. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.central@2026",
+      "unit": "EUR/t",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. 86, 139 and 223 EUR per tonne in 2030, 2035 and 2040. 2028: the futures price of 71 EUR for December 2028. 2045: growing at half the speed of the years before.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "2028: futures price for delivery in December 2028, 71 EUR/t (PBL). KEV 2026 base path: 86 EUR/t in 2030, 139 in 2035 and 223 in 2040 (prices of 2025), i.e. 10% growth a year from the futures price. After 2040 no projection exists; growth is slowed to about 5% a year because prices above 300 EUR/t would trigger intervention. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.central@2028",
+      "unit": "EUR/t",
+      "value": {
+        "min": 50,
+        "best_estimate": 71,
+        "max": 95
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. 86, 139 and 223 EUR per tonne in 2030, 2035 and 2040. 2028: the futures price of 71 EUR for December 2028. 2045: growing at half the speed of the years before.",
+      "second_estimate": {
+        "value": {
+          "min": 55,
+          "best_estimate": 71,
+          "max": 85
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "2028: futures price for delivery in December 2028, 71 EUR/t (PBL). KEV 2026 base path: 86 EUR/t in 2030, 139 in 2035 and 223 in 2040 (prices of 2025), i.e. 10% growth a year from the futures price. After 2040 no projection exists; growth is slowed to about 5% a year because prices above 300 EUR/t would trigger intervention. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.central@2030",
+      "unit": "EUR/t",
+      "value": {
+        "min": 63,
+        "best_estimate": 95,
+        "max": 150
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. 86, 139 and 223 EUR per tonne in 2030, 2035 and 2040. 2028: the futures price of 71 EUR for December 2028. 2045: growing at half the speed of the years before.",
+      "second_estimate": {
+        "value": {
+          "min": 70,
+          "best_estimate": 95,
+          "max": 125
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "2028: futures price for delivery in December 2028, 71 EUR/t (PBL). KEV 2026 base path: 86 EUR/t in 2030, 139 in 2035 and 223 in 2040 (prices of 2025), i.e. 10% growth a year from the futures price. After 2040 no projection exists; growth is slowed to about 5% a year because prices above 300 EUR/t would trigger intervention. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.central@2035",
+      "unit": "EUR/t",
+      "value": {
+        "min": 90,
+        "best_estimate": 170,
+        "max": 247
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. 86, 139 and 223 EUR per tonne in 2030, 2035 and 2040. 2028: the futures price of 71 EUR for December 2028. 2045: growing at half the speed of the years before.",
+      "second_estimate": {
+        "value": {
+          "min": 110,
+          "best_estimate": 169,
+          "max": 215
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "2028: futures price for delivery in December 2028, 71 EUR/t (PBL). KEV 2026 base path: 86 EUR/t in 2030, 139 in 2035 and 223 in 2040 (prices of 2025), i.e. 10% growth a year from the futures price. After 2040 no projection exists; growth is slowed to about 5% a year because prices above 300 EUR/t would trigger intervention. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.central@2040",
+      "unit": "EUR/t",
+      "value": {
+        "min": 110,
+        "best_estimate": 300,
+        "max": 410
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. 86, 139 and 223 EUR per tonne in 2030, 2035 and 2040. 2028: the futures price of 71 EUR for December 2028. 2045: growing at half the speed of the years before.",
+      "second_estimate": {
+        "value": {
+          "min": 160,
+          "best_estimate": 300,
+          "max": 380
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "2028: futures price for delivery in December 2028, 71 EUR/t (PBL). KEV 2026 base path: 86 EUR/t in 2030, 139 in 2035 and 223 in 2040 (prices of 2025), i.e. 10% growth a year from the futures price. After 2040 no projection exists; growth is slowed to about 5% a year because prices above 300 EUR/t would trigger intervention. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.central@2045",
+      "unit": "EUR/t",
+      "value": {
+        "min": 130,
+        "best_estimate": 390,
+        "max": 560
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. 86, 139 and 223 EUR per tonne in 2030, 2035 and 2040. 2028: the futures price of 71 EUR for December 2028. 2045: growing at half the speed of the years before.",
+      "second_estimate": {
+        "value": {
+          "min": 180,
+          "best_estimate": 380,
+          "max": 530
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "2028: futures price for delivery in December 2028, 71 EUR/t (PBL). KEV 2026 base path: 86 EUR/t in 2030, 139 in 2035 and 223 in 2040 (prices of 2025), i.e. 10% growth a year from the futures price. After 2040 no projection exists; growth is slowed to about 5% a year because prices above 300 EUR/t would trigger intervention. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.high@2026",
+      "unit": "EUR/t",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Upper end 135, 202 and 303 EUR per tonne in 2030, 2035 and 2040, the last in line with climate neutrality in 2050. 2028 discounted from 2030 at about 15 % a year, 2045 grown at about 5.5 %.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-hoog: twice the price of the low variant, growing 10% a year, 135 EUR/t in 2030; upper end of the KEV 2026 band 202 in 2035 and 303 in 2040 (prices of 2025). The European Commission needs 290 EUR/t (2023) in 2040 without accompanying policy; studies without such policy reach 300 already in 2030. 2045 is extrapolated at 4% a year. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.high@2028",
+      "unit": "EUR/t",
+      "value": {
+        "min": 70,
+        "best_estimate": 110,
+        "max": 150
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Upper end 135, 202 and 303 EUR per tonne in 2030, 2035 and 2040, the last in line with climate neutrality in 2050. 2028 discounted from 2030 at about 15 % a year, 2045 grown at about 5.5 %.",
+      "second_estimate": {
+        "value": {
+          "min": 85,
+          "best_estimate": 118,
+          "max": 150
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-hoog: twice the price of the low variant, growing 10% a year, 135 EUR/t in 2030; upper end of the KEV 2026 band 202 in 2035 and 303 in 2040 (prices of 2025). The European Commission needs 290 EUR/t (2023) in 2040 without accompanying policy; studies without such policy reach 300 already in 2030. 2045 is extrapolated at 4% a year. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.high@2030",
+      "unit": "EUR/t",
+      "value": {
+        "min": 110,
+        "best_estimate": 150,
+        "max": 190
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Upper end 135, 202 and 303 EUR per tonne in 2030, 2035 and 2040, the last in line with climate neutrality in 2050. 2028 discounted from 2030 at about 15 % a year, 2045 grown at about 5.5 %.",
+      "second_estimate": {
+        "value": {
+          "min": 115,
+          "best_estimate": 149,
+          "max": 250
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-hoog: twice the price of the low variant, growing 10% a year, 135 EUR/t in 2030; upper end of the KEV 2026 band 202 in 2035 and 303 in 2040 (prices of 2025). The European Commission needs 290 EUR/t (2023) in 2040 without accompanying policy; studies without such policy reach 300 already in 2030. 2045 is extrapolated at 4% a year. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.high@2035",
+      "unit": "EUR/t",
+      "value": {
+        "min": 180,
+        "best_estimate": 247,
+        "max": 310
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Upper end 135, 202 and 303 EUR per tonne in 2030, 2035 and 2040, the last in line with climate neutrality in 2050. 2028 discounted from 2030 at about 15 % a year, 2045 grown at about 5.5 %.",
+      "second_estimate": {
+        "value": {
+          "min": 180,
+          "best_estimate": 246,
+          "max": 380
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-hoog: twice the price of the low variant, growing 10% a year, 135 EUR/t in 2030; upper end of the KEV 2026 band 202 in 2035 and 303 in 2040 (prices of 2025). The European Commission needs 290 EUR/t (2023) in 2040 without accompanying policy; studies without such policy reach 300 already in 2030. 2045 is extrapolated at 4% a year. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.high@2040",
+      "unit": "EUR/t",
+      "value": {
+        "min": 300,
+        "best_estimate": 410,
+        "max": 500
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Upper end 135, 202 and 303 EUR per tonne in 2030, 2035 and 2040, the last in line with climate neutrality in 2050. 2028 discounted from 2030 at about 15 % a year, 2045 grown at about 5.5 %.",
+      "second_estimate": {
+        "value": {
+          "min": 280,
+          "best_estimate": 408,
+          "max": 560
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-hoog: twice the price of the low variant, growing 10% a year, 135 EUR/t in 2030; upper end of the KEV 2026 band 202 in 2035 and 303 in 2040 (prices of 2025). The European Commission needs 290 EUR/t (2023) in 2040 without accompanying policy; studies without such policy reach 300 already in 2030. 2045 is extrapolated at 4% a year. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "co2_price_paths.NL.high@2045",
+      "unit": "EUR/t",
+      "value": {
+        "min": 380,
+        "best_estimate": 540,
+        "max": 700
+      },
+      "sources_read": [
+        "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en",
+        "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens"
+      ],
+      "reasoning": "Prices of 2025 in PBL's KEV 2026, turned into nominal values with its price index: 1.110 in 2030, about 1.225 in 2035, 1.352 in 2040 and 1.49 in 2045. Upper end 135, 202 and 303 EUR per tonne in 2030, 2035 and 2040, the last in line with climate neutrality in 2050. 2028 discounted from 2030 at about 15 % a year, 2045 grown at about 5.5 %.",
+      "second_estimate": {
+        "value": {
+          "min": 320,
+          "best_estimate": 500,
+          "max": 750
+        },
+        "sources_read": [
+          "src_web_pbl_downloads_pbl_2026_ets2_en_de_gevolgen_voor_huishoudens",
+          "src_web_omgevingsweb_wp_content_uploads_2026_09_pbl_2026_klimaat_en"
+        ],
+        "reasoning": "PBL ETS2-hoog: twice the price of the low variant, growing 10% a year, 135 EUR/t in 2030; upper end of the KEV 2026 band 202 in 2035 and 303 in 2040 (prices of 2025). The European Commission needs 290 EUR/t (2023) in 2040 without accompanying policy; studies without such policy reach 300 already in 2030. 2045 is extrapolated at 4% a year. Published prices are in euro of 2025; they are made nominal with 2% inflation a year. ETS2 starts in 2028, so 2026 is 0.",
+        "agrees": true
+      }
+    }
+  ]
+}

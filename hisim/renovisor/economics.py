@@ -17,14 +17,14 @@ Four things go into it, and each answers a question the run cannot:
   removal cost and its written-off book value, and an improvement that the building would partly
   have paid for anyway is credited with that share (``roadmap/cost_spec.md`` §4.1);
 * **the envelope cost subjects** — one per envelope measure, sized in square metres of the element
-  it covers. HiSim prices no envelope measure of its own here: the price comes from the request's
-  ``cost`` block, written there by the frontend out of the contract's material table, and a
-  measure that arrives without one is added to the plan **unpriced** rather than silently left
+  it covers. The price comes from the request's ``cost`` block, written there by the frontend out
+  of the contract's material table, else from the row of HiSim's envelope cost overlay for the
+  measure's country and material; a measure with neither is added to the plan **unpriced** rather than silently left
   out, so the result says what it does not know; its embodied CO2 is as unknown as its price and
   booked as zero, as a kept element's renewal is (hisim-hq4z). Beside them, every element the package keeps is
   a subject of its own, ``envelope_<element>``, which the engine renews like-for-like at the end
   of its service life: the do-nothing reference renews the fabric too (hisim-ryw1). Its renewals
-  are unpriced -- no cost band reaches a kept element -- but their years are stated;
+  are unpriced -- a cost band and an overlay row price measures only -- but their years are stated;
 * **the technical attributes** — the achieved U-value of each envelope element, the build-up
   position a layer goes to, and the peak power of the array where the request pins it. Subsidy
   conditions read them and nothing else can supply them: Ireland's cavity-fill and dry-lining
@@ -45,16 +45,14 @@ from typing import Any, ClassVar, Dict, FrozenSet, Iterable, List, Mapping, Opti
 from hisim.economics.adapter import FactsExtractors
 from hisim.economics.bridge import CostlessPart, EconomicContext
 from hisim.economics.calculators.context_resolution import ContextResolutionConstants
-from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.database import CostDatabase
-from hisim.economics.evaluator import SubjectCostFacts, effective_price_basis_year
+from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.facts import (
     ComponentCostFacts,
     ExistingAsset,
     ExistingAssetRegister,
     InstallationYearOrigin,
 )
-from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import StatedProvenance
 from hisim.economics.staged_record import (
     EconomicsStageRecord,
     MainSubjectRule,
@@ -71,337 +69,18 @@ from hisim.economics.subsidies import (
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 from hisim.renovisor.apply import GeneratorRatings, MeasureRegistry
-from hisim.renovisor.constants import AnywayShareByPlacement, Placement
+from hisim.renovisor.asset_age import UnknownAge
+from hisim.renovisor.constants import AnywayShareByPlacement
+from hisim.renovisor.cost_origins import InstallationYearStatement, RequestCostBand, RequestCostOrigins
+from hisim.renovisor.economics_assets import DeviceAssets, EnvelopeAssets, GeneratorAssets, TwinEquipment
+from hisim.renovisor.economics_only_costs import EconomicsOnlyCosts
+from hisim.renovisor.envelope_cost_overlay import EnvelopeCostOverlay, EnvelopePrice
 from hisim.renovisor.layers import SimulatedEnvelope, positive_number
 from hisim.renovisor.report import MappingReport
-from hisim.renovisor.request import CatalogueTable, House, Measure, Request, SemanticChecks
-from hisim.renovisor.simulation import SimulationSetup
+from hisim.renovisor.request import CatalogueTable, House, Request
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.vocabulary import HeatGenerator, ReportStatus, TabulaBuildingType, ThermalElement
-from hisim.renovisor.whitelist import TranslatorError
-
-
-class GeneratorAssets:
-    """Which cost-database asset class and energy carrier each heat generator is.
-
-    The request names a generator in the measure catalogue's vocabulary
-    (:class:`~hisim.renovisor.vocabulary.HeatGenerator`); the engine prices one by
-    :class:`~hisim.loadtypes.ComponentType` and asks subsidy conditions about its
-    :class:`~hisim.economics.carriers.EnergyCarrier`. This is the whole translation between the
-    two, as one table, so a catalogue rename is a change here and nowhere else.
-
-    Nothing in the table is a number: it is a naming correspondence, and where HiSim has no class
-    of its own for a generator the closest one it does have is used, which is recorded in the
-    comment beside that row rather than hidden.
-    """
-
-    #: Generator -> (asset class the cost database prices it under, carrier it burns).
-    BY_GENERATOR: ClassVar[Dict[HeatGenerator, Tuple[ComponentType, EnergyCarrier]]] = {
-        HeatGenerator.AIR_SOURCE_HEAT_PUMP: (ComponentType.HEAT_PUMP, EnergyCarrier.ELECTRICITY),
-        HeatGenerator.GROUND_SOURCE_HEAT_PUMP: (ComponentType.HEAT_PUMP, EnergyCarrier.ELECTRICITY),
-        # A hybrid is a heat pump with a boiler beside it; the register entry is the heat pump,
-        # which is the asset a later measure replaces.
-        HeatGenerator.HYBRID_HEAT_PUMP: (ComponentType.HEAT_PUMP, EnergyCarrier.ELECTRICITY),
-        HeatGenerator.ELECTRIC_HEATING: (ComponentType.ELECTRIC_HEATER, EnergyCarrier.ELECTRICITY),
-        # HiSim prices solid biomass as a pellet heater; woodchip and generic biomass share it.
-        HeatGenerator.BIOMASS_HEATING: (ComponentType.PELLET_HEATER, EnergyCarrier.PELLETS),
-        HeatGenerator.PELLET_HEATING: (ComponentType.PELLET_HEATER, EnergyCarrier.PELLETS),
-        HeatGenerator.WOODCHIP_HEATING: (ComponentType.WOOD_CHIP_HEATER, EnergyCarrier.WOOD_CHIPS),
-        HeatGenerator.DISTRICT_HEATING: (ComponentType.DISTRICT_HEATING, EnergyCarrier.DISTRICT_HEATING),
-        # HVO is a drop-in replacement burned in an oil boiler, so the asset is an oil heater.
-        HeatGenerator.HVO_HEATING: (ComponentType.OIL_HEATER, EnergyCarrier.HEATING_OIL),
-        HeatGenerator.HYDROGEN_HEATING: (ComponentType.HYDROGEN_HEATER, EnergyCarrier.HYDROGEN),
-        HeatGenerator.CONVENTIONAL_GAS_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
-        HeatGenerator.CONVENTIONAL_OIL_HEATING: (ComponentType.OIL_HEATER, EnergyCarrier.HEATING_OIL),
-        # The engine has no LPG carrier; LPG is billed as the gas it is, which is the closest
-        # priced carrier HiSim ships.
-        HeatGenerator.CONVENTIONAL_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
-        HeatGenerator.CONDENSING_GAS_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
-        HeatGenerator.CONDENSING_OIL_HEATING: (ComponentType.OIL_HEATER, EnergyCarrier.HEATING_OIL),
-        HeatGenerator.CONDENSING_LPG_HEATING: (ComponentType.GAS_HEATER, EnergyCarrier.NATURAL_GAS),
-        # solid_fuel_heating has no row: HiSim has no coal or peat carrier, so the request
-        # validation refuses it by name (SemanticChecks.UNSUPPORTED_GENERATORS).
-    }
-
-    @classmethod
-    def of(cls, generator: HeatGenerator) -> Tuple[ComponentType, EnergyCarrier]:
-        """The asset class and carrier of one generator.
-
-        Args:
-            generator: The generator the request named.
-
-        Returns:
-            ``(asset class, energy carrier)``.
-
-        Raises:
-            TranslatorError: If the generator has no row, naming it. Either the request validation
-                refuses it (``SemanticChecks.UNSUPPORTED_GENERATORS``) and the request reached the
-                translator without :meth:`Request.parse`, or the vocabulary has grown a generator
-                this table does not know; both are translator bugs and not a bad request.
-        """
-        if generator not in cls.BY_GENERATOR:
-            raise TranslatorError(SemanticChecks.missing_row_message(generator, "no asset class and carrier"))
-        return cls.BY_GENERATOR[generator]
-
-
-class EnvelopeAssets:
-    """Which asset class each envelope element and each envelope measure is priced under.
-
-    Two tables, because the register and the cost subjects ask different questions. The register
-    needs a class for the *element that is already there* — a facade, a roof, a window — and the
-    cost subjects need a class for the *measure* that improves it, which is finer: an external
-    insulation layer and an internal dry lining are two different rows of the cost database.
-
-    As in :class:`GeneratorAssets` nothing here is a number; it is the correspondence between the
-    measure catalogue's build-up positions and HiSim's own envelope asset classes.
-    """
-
-    #: The element that is already there -> the class its register entry carries.
-    BY_ELEMENT: ClassVar[Dict[ThermalElement, ComponentType]] = {
-        ThermalElement.FACADE: ComponentType.WALL_EXTERNAL_INSULATION,
-        ThermalElement.ROOF: ComponentType.WARM_ROOF_INSULATION,
-        ThermalElement.FLOOR: ComponentType.BASEMENT_CEILING_BOTTOM_INSULATION,
-        ThermalElement.WINDOW: ComponentType.WINDOWS_TRIPLE_GLAZED,
-        ThermalElement.DOOR: ComponentType.EXTERIOR_DOOR,
-    }
-
-    #: The build-up position a measure writes to -> the class the new layer is priced under.
-    BY_PLACEMENT: ClassVar[Dict[str, ComponentType]] = {
-        Placement.EXTERNAL_WALL_EXTERNAL.value: ComponentType.WALL_EXTERNAL_INSULATION,
-        Placement.EXTERNAL_WALL_INTERNAL.value: ComponentType.WALL_INTERNAL_INSULATION,
-        Placement.EXTERNAL_WALL_CAVITY.value: ComponentType.WALL_INTERNAL_INSULATION,
-        Placement.BASEMENT_CEILING.value: ComponentType.BASEMENT_CEILING_BOTTOM_INSULATION,
-        Placement.BASEMENT_FLOOR_AND_WALLS_INSIDE.value: (
-            ComponentType.BASEMENT_WALLS_INTERNAL_INSULATION
-        ),
-        Placement.BASEMENT_FLOOR_AND_WALLS_OUTSIDE.value: ComponentType.GROUND_EXTERNAL_INSULATION,
-        Placement.FLOOR_AND_CEILING.value: ComponentType.BASEMENT_CEILING_BOTTOM_INSULATION,
-        Placement.ROOF_EXTERNAL_RAFTER.value: ComponentType.ROOF_INSULATION_OVER_JOISTS,
-        Placement.ROOF_BETWEEN_RAFTER.value: ComponentType.ROOF_INSULATION_BETWEEN_JOISTS,
-        Placement.TOP_FLOOR_CEILING.value: ComponentType.TOP_CEILING_UPPER_INSULATION,
-    }
-
-    #: What the build refuses with when a layer names a build-up position this table has no row
-    #: for. It is a translator bug and not a bad request: the placement comes from
-    #: ``apply.MeasureBinding.INSULATION``, never from the request.
-    UNKNOWN_PLACEMENT_MESSAGE: ClassVar[str] = (
-        "no cost-database asset class for build-up position {placement!r}. "
-        "EnvelopeAssets.BY_PLACEMENT knows {known}; a placement the measure catalogue added has "
-        "to be given a row there, because pricing a layer at the wrong class is a plausible "
-        "number for a different build-up."
-    )
-
-    #: The two measures that replace a whole unit rather than adding a layer -> its element.
-    UNIT_REPLACEMENTS: ClassVar[Dict[str, ThermalElement]] = {
-        "windows": ThermalElement.WINDOW,
-        "external_doors": ThermalElement.DOOR,
-    }
-
-    #: The cost subject an existing element the package keeps is filed under (hisim-ryw1): the
-    #: do-nothing reference, and every stage that leaves the element alone, renews it like-for-like
-    #: at the end of its service life. A measure's own subject is named by the measure id instead.
-    SUBJECT_PREFIX: ClassVar[str] = "envelope_"
-
-    @classmethod
-    def of_element(cls, element: ThermalElement) -> ComponentType:
-        """The class the register entry of one existing element carries."""
-        return cls.BY_ELEMENT[element]
-
-    @classmethod
-    def subject_of(cls, element: ThermalElement) -> str:
-        """The cost subject of one existing element, e.g. ``envelope_facade``."""
-        return f"{cls.SUBJECT_PREFIX}{element.value}"
-
-    @classmethod
-    def of_placement(cls, placement: str) -> ComponentType:
-        """The class a new layer at one build-up position is priced under.
-
-        Args:
-            placement: The ``materials.yaml`` build-up position the applied layer records.
-
-        Returns:
-            The cost-database asset class the layer is priced under.
-
-        Raises:
-            TranslatorError: If the table has no row for the placement. Like
-                :meth:`GeneratorAssets.of`, an unmapped key is a build failure (exit 3) and not a
-                bad request: every catalogue placement is exercised by the capability probe set,
-                so a gap here is a table that was not extended with the catalogue. The earlier
-                fallback to the external-wall class published a plausible price for a different
-                build-up with nothing in the mapping report to say so.
-        """
-        if placement not in cls.BY_PLACEMENT:
-            raise TranslatorError(
-                cls.UNKNOWN_PLACEMENT_MESSAGE.format(
-                    placement=placement, known=", ".join(sorted(cls.BY_PLACEMENT))
-                )
-            )
-        return cls.BY_PLACEMENT[placement]
-
-
-class DeviceAssets:
-    """The three non-heating devices a request's inventory can carry, and what replaces them.
-
-    Keeping the component name, the asset class and the measure that supersedes each device in
-    one row is what lets the register be built by iterating a table rather than by three
-    near-identical blocks, and is where a reader looks to see whether a device is in the register
-    at all.
-    """
-
-    @dataclass(frozen=True)
-    class Device:
-        """One inventory device: where it lives in the request and what it is to the engine.
-
-        Args:
-            house_block: The ``house`` key the request carries it under.
-            component: The HiSim component name the engine files its cost flows under, which is
-                the same name the energy-system file gives the component. It must stay equal to
-                the corresponding ``translate.Targets`` constant, which
-                ``tests/renovisor/test_economics_context.py`` pins, because the two spell the same
-                identifier on either side of an import cycle.
-            asset_class: What the cost database prices it as.
-            measure_id: The catalogue measure that replaces it, so the register can say so.
-            size_key: The request field holding its size, when it has one.
-            size_unit: The unit the register records the size in, which is the unit the cost
-                database prices that asset class per.
-            to_register_size: What the request's field has to be multiplied by to become
-                ``size_unit``. One where the request already states the register's unit, and
-                ``1/1000`` for the array, whose request field is in watts while the database
-                prices photovoltaics per kilowatt.
-        """
-
-        house_block: str
-        component: str
-        asset_class: ComponentType
-        measure_id: str
-        size_key: Optional[str]
-        size_unit: Units
-        to_register_size: float = 1.0
-
-    #: Watts per kilowatt: the array's request field is ``power_in_watt`` and the register's unit
-    #: is the kilowatt the cost database prices photovoltaics per.
-    WATT_PER_KILOWATT: ClassVar[float] = 1000.0
-
-    #: The devices the register carries besides the generator and the envelope.
-    ALL: ClassVar[Tuple["DeviceAssets.Device", ...]] = (
-        Device(
-            house_block="pv_system",
-            component="PVSystem",
-            asset_class=ComponentType.PV,
-            measure_id="photovoltaic_system",
-            size_key="power_in_watt",
-            size_unit=Units.KILOWATT,
-            to_register_size=1.0 / WATT_PER_KILOWATT,
-        ),
-        Device(
-            house_block="battery",
-            component="Battery",
-            asset_class=ComponentType.BATTERY,
-            measure_id="battery_system",
-            size_key="custom_battery_capacity_generic_in_kilowatt_hour",
-            size_unit=Units.KWH,
-        ),
-        Device(
-            house_block="solar_thermal_system",
-            component="SolarThermalSystem",
-            asset_class=ComponentType.SOLAR_THERMAL_SYSTEM,
-            measure_id="solar_thermal_system",
-            size_key="area_m2",
-            size_unit=Units.SQUARE_METER,
-        ),
-    )
-
-    @classmethod
-    def of_measure(cls, measure_id: str) -> "DeviceAssets.Device":
-        """The device one catalogue measure installs.
-
-        Raises:
-            KeyError: If no device of the table is installed by the measure.
-        """
-        for device in cls.ALL:
-            if device.measure_id == measure_id:
-                return device
-        raise KeyError(f"no device of DeviceAssets is installed by the measure {measure_id!r}")
-
-
-class TwinEquipment:
-    """The equipment every twin carries that the request never describes, and what replaces it.
-
-    Every recorded twin has a hot-water cylinder and an electricity meter, and — unless its
-    generator heats the rooms directly — a space-heating buffer and the radiators or floor circuits
-    the heat is carried through; a gas twin has a gas meter and a twin with a battery an energy
-    management system. The request says nothing about them because they are simply there, and
-    that is exactly why they must be in the register: under brownfield accounting a component
-    whose class the register does not hold is bought new, so the do-nothing reference used to buy
-    the house's own cylinder, buffer, radiators and meter in year 0 (renovisorissues #48).
-
-    Each row names the component class, the catalogue measure that replaces it and the request
-    block whose ``installation_year`` dates it. The size and the asset class are not in the table:
-    they are what the twin realizes (:class:`RealizedTwin`), read through the cost adapter's own
-    extractor so the register and the engine can never describe one vessel two ways.
-
-    Owner decisions of 2026-09-26: ``heating_system`` replaces the buffer like-for-like as part of
-    the new heating and keeps the cylinder, the emitters and the meters; ``heat_distribution_system``
-    replaces the emitters and ``hot_water_system`` the cylinder, each the same way. The buffer,
-    the cylinder and the emitters take ``house.heating.installation_year`` and the controller
-    ``house.battery.installation_year`` (it goes with the battery it runs) when the request states
-    it. The meters have no block that dates them. Every row without a stated year is at mid-life
-    (:class:`UnknownAge`, for its own asset class), never before the construction year.
-
-    Owner decision of 2026-09-28 (renovisorissues #77): the energy-management controller is part
-    of the battery system (``part_of``). It stays a cost subject of its own, but a costless one --
-    no investment, maintenance or renewal cost of its own
-    (:attr:`~hisim.economics.bridge.EconomicContext.costless_subjects`), for a kept battery as for
-    a new one -- and it carries the battery's measure where the package installs the battery. It
-    follows the battery's life: dated with the battery's installation year, renewed on the
-    battery's service life and replaced when the battery is, so it has no due years of its own.
-    """
-
-    @dataclass(frozen=True)
-    class Equipment:
-        """One component class of the twins, the measure that replaces it and what dates it.
-
-        Args:
-            component_class: The HiSim component class name, which is also the key of
-                :attr:`~hisim.economics.adapter.FactsExtractors.BY_CLASS_NAME` its facts come from.
-            measure_id: The catalogue measure that replaces it, or ``None`` when no measure does.
-            dated_by: The ``house`` block whose ``installation_year`` it shares when the request
-                states one, or ``None`` when no block dates it; either way an unstated year is the
-                :class:`UnknownAge` mid-life year.
-            part_of: The device measure whose system the equipment is part of, or ``None``: such
-                equipment costs nothing of its own and carries that measure's id where the
-                package carries the measure out.
-        """
-
-        component_class: str
-        measure_id: Optional[str]
-        dated_by: Optional[str]
-        part_of: Optional[str] = None
-
-    #: The note a piece of equipment that is part of a device's system carries, by that device's
-    #: measure (renovisorissues #77).
-    PART_OF_NOTES: ClassVar[Dict[str, str]] = {
-        "battery_system": (
-            "part of the battery system: the energy-management controller comes with the battery, "
-            "is renewed with it and costs nothing of its own (no investment, maintenance or renewal "
-            "cost); its row states its dates and no money"
-        ),
-    }
-
-    #: Every row, in the order the register lists them.
-    ALL: ClassVar[Tuple["TwinEquipment.Equipment", ...]] = (
-        Equipment(component_class="SimpleHotWaterStorage", measure_id="heating_system", dated_by="heating"),
-        Equipment(component_class="SimpleDHWStorage", measure_id="hot_water_system", dated_by="heating"),
-        Equipment(component_class="HeatDistribution", measure_id="heat_distribution_system", dated_by="heating"),
-        Equipment(component_class="ElectricityMeter", measure_id=None, dated_by=None),
-        Equipment(component_class="GasMeter", measure_id=None, dated_by=None),
-        Equipment(
-            component_class="L2GenericEnergyManagementSystem",
-            measure_id=None,
-            dated_by="battery",
-            part_of="battery_system",
-        ),
-    )
+from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
 
 @dataclass(frozen=True)
@@ -424,11 +103,15 @@ class RealizedTwin:
     components: Tuple[Tuple[str, str, Any], ...]
 
     @classmethod
-    def of(cls, model: Any) -> "RealizedTwin":
+    def of(cls, model: Any, *, simulation_parameters: Optional[Any] = None) -> "RealizedTwin":
         """Resolve one translated energy-system document.
 
         Args:
             model: The :class:`~hisim.energy_system.model.EnergySystemFile` the translator built.
+            simulation_parameters: Optional ``SimulationParameters`` of a run, passed to ``configure_energy_system``
+                when a twin contains sizing laws that read a fact summed over a prepared profile (such as household
+                electricity consumption for an ``AUTO``-sized battery): the preparation phase runs with them and the
+                sizing reads their year.
 
         Returns:
             The twin with its configurations realized.
@@ -444,7 +127,7 @@ class RealizedTwin:
         expanded, _record = expand_groups(model)
         run_load_rules(expanded, {}, None)
         bindings = validate_classes(expanded)
-        configured = configure_energy_system(expanded, bindings=bindings)
+        configured = configure_energy_system(expanded, bindings=bindings, simulation_parameters=simulation_parameters)
         return cls(
             components=tuple(
                 (binding.name, binding.component_class.__name__, configured.config_of(binding.name))
@@ -716,9 +399,10 @@ class MainSubjects:
     :meth:`~hisim.economics.staged_record.MainSubjectRule.resolve`.
     """
 
-    #: Measures whose main subject is the subject named by the measure id.
+    #: Measures whose main subject is the subject named by the measure id; an economics-only measure's is its
+    #: cost subject, an add-on beside it being one of its other subjects.
     NAMED_BY_MEASURE: ClassVar[FrozenSet[str]] = frozenset(
-        list(MeasureRegistry.INSULATION) + list(EnvelopeAssets.UNIT_REPLACEMENTS) + list(MeasureSubjects.UNPRICED)
+        list(MeasureRegistry.INSULATION) + list(EnvelopeAssets.UNIT_REPLACEMENTS) + list(MeasureSubjects.UNPRICED) + list(EconomicsOnlyCosts.COSTS)
     )
 
     #: Measure -> the asset classes its main subject is priced as.
@@ -772,8 +456,8 @@ class EconomicsStageRecords:
 
     * ``measures``: the measures whose line the translation acted on (``used`` or
       ``approximated``), in catalogue order, an id the catalogue does not know after them;
-    * ``subjects``, ``unpriced_subjects``, ``costless_subjects``, ``subject_notes`` and
-      ``replaces_subjects``: copied from the report;
+    * ``subjects``, ``unpriced_subjects``, ``costless_subjects``, ``subject_notes``,
+      ``replaces_subjects`` and ``energy_effect_not_simulated``: copied from the report;
     * ``catalogue``: :meth:`CatalogueTable.ids`, :attr:`MeasureSubjects.COSTLESS` and
       :meth:`MainSubjects.rules`.
 
@@ -794,9 +478,9 @@ class EconomicsStageRecords:
         Returns:
             The record.
         """
-        statuses = {status.value for status in MappingReport.ACTED_ON_STATUSES}
+        # A status is a str enum, so the line's spelling compares equal to its member.
         acted_on = [
-            str(entry["id"]) for entry in document[MappingReport.MEASURES_FIELD] if entry.get("status") in statuses
+            str(entry["id"]) for entry in document[MappingReport.MEASURES_FIELD] if entry["status"] in MappingReport.ACTED_ON_STATUSES
         ]
         order = {measure_id: position for position, measure_id in enumerate(CatalogueTable.ids())}
         return EconomicsStageRecord(
@@ -808,6 +492,7 @@ class EconomicsStageRecords:
             replaces_subjects={
                 subject: list(names) for subject, names in document[MappingReport.REPLACES_SUBJECTS_FIELD].items()
             },
+            energy_effect_not_simulated=tuple(document[MappingReport.ENERGY_EFFECT_NOT_SIMULATED_FIELD]),
             catalogue=StageCatalogue(
                 measure_ids=tuple(CatalogueTable.ids()),
                 costless_measure_ids=tuple(MeasureSubjects.COSTLESS),
@@ -830,129 +515,6 @@ class EconomicsStageRecords:
         completed = {key: value for key, value in document.items() if key != EconomicsStageRecord.KEY}
         completed[EconomicsStageRecord.KEY] = cls.of_report(document).to_json()
         return completed
-
-
-class UnknownAge:
-    """How old an existing device is when the request does not say: half-way through its life.
-
-    Owner decision of 2026-09-26. A device whose ``installation_year`` the request leaves out is
-    assumed to be at **mid-life**: installed in the price basis year less half its service life,
-    rounded to whole years, and never before the building's construction year. The earlier default,
-    "as old as the house", made every undated boiler, buffer and meter of a 1975 house fifty years
-    old, i.e. worn out, so the do-nothing reference replaced all of it in year 1 and the anyway
-    credit of every replacement was the whole like-for-like price. Mid-life is the expectation for
-    a device of unknown age in a house that is being kept running.
-
-    It applies to the heat generator, the devices of :class:`DeviceAssets` and the equipment of
-    :class:`TwinEquipment`, and since 2026-09-27 to the five envelope elements too (hisim-ryw1):
-    the reference renews the fabric at the end of its life, and "as old as the building" put every
-    element of an old house in year 1 at once.
-
-    Both inputs are the engine's own. The price basis year is the one the run prices at
-    (:func:`~hisim.economics.evaluator.effective_price_basis_year` for the calculation's country and
-    simulation year, which ``economic_inputs.json`` records), and the service life is the one the
-    engine reads for the asset class at that year from the cost database -- the entry's
-    ``service_life_in_years``, or the engine's fallback
-    (:attr:`~hisim.economics.calculators.context_resolution.ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS`)
-    for a class the database has no entry for at all, which the mapping report then says. A country
-    the database has no device data for at all -- NL, which the request schema admits and the
-    capability document lists -- is the same case for every class: its assets take the fallback
-    too, at the price basis year the engine derives for such a country (the simulation year, as
-    :func:`~hisim.economics.evaluator.effective_price_basis_year` has no earlier year to move to),
-    and the note says that it is the country, not the class, the data lacks. That keeps such a
-    request translatable; whether it can be *priced* is the engine's question, not the
-    translator's. Any other failure of the lookup -- a class priced only from a later year in a
-    country that has data -- is an error of the data and propagates.
-
-    The database read is the **shipped** one (``CostDatabase(None)``), which is the one every
-    RenoVisor calculation is priced against: the translator has no other database to consult, and a
-    run pointed at a different one would age its assets by a service life it is not priced with.
-    """
-
-    #: What the mapping report says about a mid-life year.
-    NOTE: ClassVar[str] = (
-        "the request states no installation year, so the asset is assumed to be at mid-life: the price "
-        "basis year {basis} less half its {life:g}-year service life, never before the construction "
-        "year {built}"
-    )
-
-    #: What it says instead when the cost database has no entry for the class, so the service life
-    #: is the engine's fallback rather than a figure of the data.
-    FALLBACK_NOTE: ClassVar[str] = (
-        "the request states no installation year, so the asset is assumed to be at mid-life: the price "
-        "basis year {basis} less half its service life of {life:g} years, the engine's fallback: the "
-        "cost database has no entry for {asset_class}; never before the construction year {built}"
-    )
-
-    #: What it says when the country has no device data at all, so both the price basis year and
-    #: the service life are the engine's own choices for a country it cannot price from data.
-    NO_COUNTRY_DATA_NOTE: ClassVar[str] = (
-        "the request states no installation year, so the asset is assumed to be at mid-life: the price "
-        "basis year {basis} (the simulation year, as the engine takes it for a country without device "
-        "data) less half its service life of {life:g} years, the engine's fallback: the cost database "
-        "has no device data for {country}; never before the construction year {built}"
-    )
-
-    #: The shipped cost database, loaded once: it is immutable, and loading it is the expensive part.
-    _database: ClassVar[Optional[CostDatabase]] = None
-
-    @classmethod
-    def database(cls) -> CostDatabase:
-        """The shipped cost database, loaded on first use."""
-        if cls._database is None:
-            cls._database = CostDatabase(None)
-        return cls._database
-
-    @classmethod
-    def price_basis_year(cls, country: str) -> int:
-        """The price basis year a RenoVisor run of this country prices at, as the engine derives it."""
-        return effective_price_basis_year(EconomicParameters(country=country), cls.database(), SimulationSetup.YEAR)
-
-    @classmethod
-    def service_life(cls, asset_class: ComponentType, year: int, country: str) -> Tuple[float, bool]:
-        """The service life the engine reads for one asset class, and whether it is the fallback.
-
-        Args:
-            asset_class: The class to look up.
-            year: The price basis year the entry must be valid at.
-            country: The calculation's country.
-
-        Returns:
-            ``(years, is_fallback)``: the entry's ``service_life_in_years`` and ``False``, or the
-            engine's fallback and ``True`` when the country's data has no entry for the class, or
-            when the country has no device data at all.
-
-        Raises:
-            CostDataError: When the country prices the class but not at ``year``: a fault of the
-                data, not an unknown class.
-        """
-        database = cls.database()
-        if not database.has_device_entry(asset_class, country):
-            return ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS, True
-        return float(database.get_device_entry(asset_class, year, country).service_life_in_years), False
-
-    @classmethod
-    def installation_year(cls, asset_class: ComponentType, country: str, construction_year: int) -> Tuple[int, str]:
-        """The mid-life installation year of one undated asset, and the sentence that says so.
-
-        Args:
-            asset_class: The asset's class, whose service life halves.
-            country: The calculation's country, for the database lookup and the basis year.
-            construction_year: The building's, the earliest year the asset can be from.
-
-        Returns:
-            ``(installation year, mapping-report note)``.
-        """
-        basis = cls.price_basis_year(country)
-        life, is_fallback = cls.service_life(asset_class, basis, country)
-        year = max(construction_year, basis - int(round(life / 2.0)))
-        if country not in cls.database().devices:
-            note = cls.NO_COUNTRY_DATA_NOTE
-        else:
-            note = cls.FALLBACK_NOTE if is_fallback else cls.NOTE
-        return year, note.format(
-            basis=basis, life=life, built=construction_year, asset_class=asset_class.name, country=country
-        )
 
 
 class DwellingTypes:
@@ -1085,12 +647,14 @@ class EconomicContextBuilder:
             the new emitters' class -- and which of the equipment components the run has, so a
             subject is stamped with its measure only where it exists. ``None`` stands for the
             baseline twin.
+        whitelist: The parsed ``not_implemented_yet.yaml`` *applied* was made with; the committed one
+            when omitted. A part of the house whose measure it lists stays out of the economics.
     """
 
     #: The request field naming when a device or an element was installed (E-spec §7), on the
     #: dated ``house`` blocks of the vendored schema; read when stated, defaulted to the
     #: mid-life year (:class:`UnknownAge`) when not.
-    INSTALLATION_YEAR_KEY: ClassVar[str] = "installation_year"
+    INSTALLATION_YEAR_KEY: ClassVar[str] = UnknownAge.INSTALLATION_YEAR_KEY
 
     #: The top-level request block naming who is applying (E-spec §7, the vendored schema's
     #: ``applicant``); read when stated, and every field it does not answer stays undetermined.
@@ -1121,31 +685,27 @@ class EconomicContextBuilder:
     )
 
     #: The per-measure price block the frontend writes out of the contract's material table
-    #: (calculation-request.md §3.4, ``package.measures[i].cost``). Only an envelope measure is
-    #: priced from it so far (:attr:`PRICED_FROM_REQUEST`), in euro per square metre; the array's
+    #: (calculation-request.md §3.4, ``package.measures[i].cost``). It prices the measures of
+    #: :attr:`PRICED_FROM_REQUEST`, in euro per square metre; the array's
     #: band in euro per kWp is not read yet.
     COST_KEY: ClassVar[str] = "cost"
 
-    #: Its two price fields and the provenance string beside them.
-    COST_MINIMUM_KEY: ClassVar[str] = "min_in_euro_per_m2"
-    COST_MAXIMUM_KEY: ClassVar[str] = "max_in_euro_per_m2"
-    COST_SOURCE_KEY: ClassVar[str] = "source"
+    #: Its two price fields and the provenance string beside them, which the ledger records as the band's source.
+    COST_MINIMUM_KEY: ClassVar[str] = RequestCostBand.MINIMUM_KEY
+    COST_MAXIMUM_KEY: ClassVar[str] = RequestCostBand.MAXIMUM_KEY
+    COST_SOURCE_KEY: ClassVar[str] = RequestCostBand.SOURCE_KEY
 
     #: The measures whose envelope cost subject that block prices: the insulation measures, which
-    #: add a layer, and the two unit replacements. A block on any other measure is accepted and
-    #: not read -- HiSim prices those measures from its cost database -- and the translator
-    #: reports it under :attr:`UNREAD_COST_ITEM` of ``not_implemented_yet.yaml``.
-    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = frozenset(
-        (*MeasureRegistry.INSULATION, *EnvelopeAssets.UNIT_REPLACEMENTS)
-    )
+    #: add a layer, and the two unit replacements, which HiSim's envelope cost overlay prices where
+    #: the block is missing; and the two economics-only measures priced per m2, which the cost
+    #: database prices where it is missing. A block on any other measure is accepted and not read -- HiSim
+    #: prices those measures from its cost database -- and the translator reports it under
+    #: :attr:`UNREAD_COST_ITEM` of ``not_implemented_yet.yaml``.
+    PRICED_FROM_REQUEST: ClassVar[FrozenSet[str]] = EnvelopeCostOverlay.MEASURES | {"shallow_air_tightness_measures", "external_foundation_insulation"}
 
     #: The ``not_implemented_yet.yaml`` item for a cost block on a measure outside that set. It is
     #: one entry for every measure of the package, which the ``[]`` stands for.
     UNREAD_COST_ITEM: ClassVar[str] = "package.measures[].cost"
-
-    #: The request field holding one envelope element's area. The translator writes a stated one
-    #: onto the ``Building`` config, which is where :meth:`_element_area` reads it.
-    ELEMENT_AREA_KEY: ClassVar[str] = "area_in_m2"
 
     #: The ``Building`` config field holding the conditioned floor area, the fallback for it.
     FLOOR_AREA_KEY: ClassVar[str] = SimulatedEnvelope.FLOOR_AREA_KEY
@@ -1155,7 +715,7 @@ class EconomicContextBuilder:
     U_VALUE_SUFFIX: ClassVar[str] = "_u_value_in_watt_per_m2_per_kelvin"
 
     #: The technical attribute the U-value of an envelope subject is published under.
-    U_VALUE_ATTRIBUTE: ClassVar[str] = "achieved_u_value_in_watt_per_m2_per_kelvin"
+    U_VALUE_ATTRIBUTE: ClassVar[str] = RequestCostOrigins.ACHIEVED_U_VALUE_ATTRIBUTE
 
     #: The technical attribute the build-up position of an envelope subject is published under.
     #: Two different grants can share one asset class and be told apart only by it — Ireland pays
@@ -1176,18 +736,18 @@ class EconomicContextBuilder:
     #: The note an unpriced envelope subject carries into the mapping report. It covers the
     #: carbon as well as the money: an unpriced measure books no embodied CO2 (hisim-hq4z).
     UNPRICED_NOTE: ClassVar[str] = (
-        "no cost block on the measure, so the subject is in the economics with an investment of "
-        "zero and flagged unpriced; HiSim does not estimate envelope prices (decisions Q8/Q9); its "
-        "cost and embodied CO2 are unknown, not zero, and are left out of every total"
+        "no cost block on the measure and no row for it in HiSim's envelope cost overlay, so the "
+        "subject is in the economics with an investment of zero and flagged unpriced; its cost and "
+        "embodied CO2 are unknown, not zero, and are left out of every total"
     )
 
     #: The note of every kept envelope element's subject (hisim-ryw1).
     KEPT_ELEMENT_UNPRICED_NOTE: ClassVar[str] = (
         "the element is kept and renewed like-for-like at the end of its service life, but the "
-        "renewal is unpriced: HiSim prices no envelope work itself, and the request carries no cost "
-        "band for renewing this element (a band travels only on the cost block of a measure acting "
-        "on the element, and no measure of the package does); its renewals' cost and embodied CO2 are "
-        "unknown, not zero, and are left out of every total"
+        "renewal is unpriced: HiSim's envelope cost overlay prices measures only, and the request "
+        "carries no cost band for renewing this element (a band travels only on the cost block of a "
+        "measure acting on the element, and no measure of the package does); its renewals' cost and "
+        "embodied CO2 are unknown, not zero, and are left out of every total"
     )
 
     #: What that note adds when the cost database has no entry for the element's class either.
@@ -1211,19 +771,11 @@ class EconomicContextBuilder:
         "the sunk cost and the anyway-cost credit of a measure that replaces or insulates it"
     )
 
-    #: The note a cost block on an envelope measure carries.
+    #: The note a cost block on a measure of :attr:`PRICED_FROM_REQUEST` carries.
     COST_USED_NOTE: ClassVar[str] = (
-        "the price band of the envelope subject this measure creates, in euro per square metre of "
-        "its element, times the area the Building simulates: the request's own area when it states "
-        "one, the TABULA row's area scaled to the conditioned floor area when it does not"
-    )
-
-    #: The two origins of an envelope subject's size, which its ``override_source`` names beside
-    #: the cost block (renovisorissues #61). ``{path}`` is the request's area leaf.
-    AREA_STATED_ORIGIN: ClassVar[str] = "the element's area as the request states it ({path})"
-    AREA_TABULA_ORIGIN: ClassVar[str] = (
-        "the element's area as the Building simulates it: absent from the request ({path}), so the "
-        "TABULA row's area scaled to the conditioned floor area"
+        "the price band of the cost subject this measure creates, in euro per square metre, times its area: for an envelope "
+        "measure its element as the Building simulates it (the request's own area, else the TABULA row's scaled to the "
+        "conditioned floor area), for air sealing the conditioned floor area, for foundation insulation the strip along the outer walls"
     )
 
     #: What the build refuses with when an envelope measure's element has no area at all, priced
@@ -1283,9 +835,9 @@ class EconomicContextBuilder:
 
     #: The same for a heat pump, whose physics takes the output nearer the flow temperature the translator rates it at.
     STATED_HEAT_PUMP_SIZE_NOTE: ClassVar[str] = (
-        "the rated output the request states, {option}, which the run's heat pump is rated with: of two stated "
-        "outputs the one nearer the flow temperature the translator rates the machine at ({flow:.1f} °C); the fiche "
-        "states it at -10 °C outside"
+        "the rated output the request states, {option}: of two stated outputs the one nearer the flow temperature the "
+        "house's own heat pump is rated at before any measure ({flow:.1f} °C), so a heat pump the package keeps "
+        "costs the same with and without the package; the fiche states it at -10 °C outside"
     )
 
     #: What the build refuses with when the load cannot be computed.
@@ -1308,8 +860,12 @@ class EconomicContextBuilder:
         heating_reference_temperature_in_celsius: Optional[float] = None,
         baseline_twin: Optional[RealizedTwin] = None,
         plan_twin: Optional[RealizedTwin] = None,
+        whitelist: Optional[Whitelist] = None,
+        overlay: Optional[EnvelopeCostOverlay] = None,
     ) -> None:
-        """Store the inputs; nothing is read until :meth:`build`."""
+        """Store the inputs; nothing is read until :meth:`build`. `overlay` is the shipped envelope cost overlay when None."""
+        self._whitelist = whitelist if whitelist is not None else Whitelist.load()
+        self._overlay = overlay if overlay is not None else EnvelopeCostOverlay.shipped()
         self._baseline_twin = baseline_twin
         self._plan_twin = plan_twin if plan_twin is not None else baseline_twin
         self._request = request
@@ -1320,7 +876,9 @@ class EconomicContextBuilder:
         self._house = House.from_dict(applied.house)
         self._original = House.from_dict(dict(request.house_document))
         self._raw_original: Mapping[str, Any] = request.house_document
-        self._measure_ids = {measure.id for measure in request.measures}
+        # Only the measures the translation acted on replace or install anything: a measure matched at
+        # measure level in not_implemented_yet.yaml is declared by the request but acted on by nothing.
+        self._measure_ids = set(MeasureSubjects.acted_on(applied))
         # The Building the run builds: its design heat load sizes the existing generator and its
         # element areas size the envelope subjects -- the one rule the result payload uses too.
         self._envelope = SimulatedEnvelope(self._building, heating_reference_temperature_in_celsius)
@@ -1335,23 +893,26 @@ class EconomicContextBuilder:
         """
         result = EconomicContextResult(context=EconomicContext())
         existing_heating = self._generator_asset(result)
-        register = ExistingAssetRegister(assets=self._register_assets(result, existing_heating))
+        only_facts, only_assets = EconomicsOnlyCosts(self._request, self._applied, self._envelope, self._floor_area(), whitelist=self._whitelist).build(result)
+        register = ExistingAssetRegister(assets=[*self._register_assets(result, existing_heating), *only_assets])
         facts = self._envelope_cost_facts(result)
-        kept_elements = self._kept_element_facts(result)
-        living_area = self._living_area(result)
+        kept_elements, living_area = self._kept_element_facts(result), self._living_area(result)
+        purchased_sizes, attributes = self._purchased_sizes(), self._technical_attributes(facts)
         result.context = EconomicContext(
             existing_assets=register,
             subsidy_context=self._subsidy_context(result, existing_heating),
-            extra_cost_facts=[*facts, *kept_elements],
-            technical_attributes_by_subject=self._technical_attributes(facts),
+            extra_cost_facts=[*facts, *kept_elements, *only_facts],
+            technical_attributes_by_subject=attributes,
+            technical_attribute_origins=RequestCostOrigins.technical_attributes(self._request.document, attributes),
             costless_subjects=self._costless_equipment(result),
-            purchased_sizes_by_subject=self._purchased_sizes(),
+            purchased_sizes_by_subject=purchased_sizes,
             living_area_in_m2=living_area,
             heated_floor_area_in_m2=self._floor_area(),
+            stated_origins=RequestCostOrigins.context(bool(purchased_sizes)),
         )
         self._record_device_subjects(result)
         MeasureSubjects.record(self._applied, result)
-        result.replaces_subjects = self._replaces_subjects(result, facts, register)
+        result.replaces_subjects.update(self._replaces_subjects(result, facts, register))
         return result
 
     # ------------------------------------------------------------------ the stated leaves
@@ -1403,11 +964,12 @@ class EconomicContextBuilder:
         return InventoryPaths.occurrence_option(occurrence, cls.INSTALLATION_YEAR_KEY)
 
     @classmethod
-    def stated_leaves(cls, document: Mapping[str, Any]) -> List[Tuple[str, Any, str]]:
+    def stated_leaves(cls, document: Mapping[str, Any], whitelist: Whitelist) -> List[Tuple[str, Any, str]]:
         """The economics-only leaves one request states, with the value and the report note.
 
-        The installation years and the ``applicant`` block feed the economic context and no
-        simulation component. The heat pump's rated SCOP is not one of them: it describes the pump
+        The installation years, the parts of the house an economics-only measure may renew
+        (:meth:`EconomicsOnlyCosts.stated_leaves`) and the ``applicant`` block feed the economic
+        context and no simulation component. The heat pump's rated SCOP is not one of them: it describes the pump
         in the house, which no subsidy is ever decided for, and it is physics (renovisorissues #8).
         The translator records them *before* its stages run -- the fail-loud stage that accounts for
         every leftover leaf runs inside the translation, while the builder, which needs the
@@ -1416,6 +978,7 @@ class EconomicContextBuilder:
 
         Args:
             document: The validated request.
+            whitelist: The list the translation asks; a leaf of a measure it lists as a whole is not read.
 
         Returns:
             One ``(request path, value, sentence)`` per stated leaf: the inventory's in path order,
@@ -1424,7 +987,7 @@ class EconomicContextBuilder:
         leaves: List[Tuple[str, Any, str]] = []
         inventory = document.get(InventoryPaths.ROOT, {})
         if isinstance(inventory, Mapping):
-            leaves.extend(cls._stated_inventory_years(inventory))
+            leaves.extend([*cls._stated_inventory_years(inventory), *EconomicsOnlyCosts.stated_leaves(document, whitelist)])
         applicant = document.get(cls.APPLICANT_KEY)
         if isinstance(applicant, Mapping):
             for name in (cls.APPLICANT_ROLE_KEY, *cls.APPLICANT_FIELDS):
@@ -1540,9 +1103,7 @@ class EconomicContextBuilder:
             is_functional=True,
             energy_carrier=carrier,
             replaced_by_asset_classes=replaced,
-            installation_year_origin=self._year_origin(
-                self._raw_original.get("heating"), InstallationYearOrigin.MID_LIFE_DEFAULT
-            ),
+            **self._year_statement("heating"),
         )
 
     def _generator_size(self, result: EconomicContextResult) -> float:
@@ -1590,10 +1151,12 @@ class EconomicContextBuilder:
 
         A boiler, district heating and electric heating state ``power_in_watt``, which the run pins
         the generator's rated power to (``translate._write_rating``). A heat pump states its output at
-        35 or 55 °C water; the run rates the machine with the one whose water temperature lies nearer the
-        flow temperature it rates the machine at (:meth:`GeneratorRatings.written_output`), which the
-        baseline twin's heat pump carries. For example, a gas boiler with ``power_in_watt: 30000`` is
-        30 kW, and a heat pump stating W35 9000 W and W55 8000 W, rated at 52 °C, is 8 kW.
+        35 or 55 °C water; the size is the one whose water temperature lies nearer the flow temperature the
+        baseline twin's heat pump is rated at (:meth:`GeneratorRatings.written_output`). A package that
+        only changes the emitters may simulate the same machine with its other output, but its renewal
+        costs the same as in the do-nothing reference, because it is the same machine. For example, a gas
+        boiler with ``power_in_watt: 30000`` is 30 kW, and a heat pump stating W35 9000 W and W55 8000 W,
+        rated at 55 °C before any measure, is 8 kW, also beside new floor heating at 35 °C.
 
         Returns:
             ``(size in kW, note)``, or ``None`` when the request states no rated output the
@@ -1601,7 +1164,7 @@ class EconomicContextBuilder:
 
         Raises:
             TranslatorError: For a heat pump's stated output without a baseline twin, whose heat pump
-                carries the flow temperature that decides which output the run takes.
+                carries the flow temperature that decides which output is the size.
         """
         heating = self._original.heating
         if heating.type_of_system not in HeatGenerator.heat_pumps():
@@ -1678,7 +1241,7 @@ class EconomicContextBuilder:
             block = self._raw_original.get(device.house_block)
             if not isinstance(block, Mapping):
                 continue
-            stated = self._as_positive_float(block.get(device.size_key) if device.size_key else None)
+            stated = positive_number(block.get(device.size_key) if device.size_key else None)
             # The request's unit is not always the register's: the array's field is in watts and
             # the cost database prices photovoltaics per kilowatt, so the row carries the factor
             # between them.
@@ -1695,7 +1258,7 @@ class EconomicContextBuilder:
                     replaced_by_asset_classes=(
                         [device.asset_class] if device.measure_id in self._measure_ids else []
                     ),
-                    installation_year_origin=self._year_origin(block, InstallationYearOrigin.MID_LIFE_DEFAULT),
+                    **self._year_statement(device.house_block),
                 )
             )
         return assets
@@ -1771,10 +1334,10 @@ class EconomicContextBuilder:
         realized configuration, so the entry describes the vessel exactly as the engine will price
         its successor, and the anyway credit compares like with like.
 
-        An entry is replaced when its row's measure is in the package, by the class the plan twin
-        installs in its place (the new emitters of ``heat_distribution_system`` may be of another
-        class than the old ones). Everything else is kept, and a kept entry is what keeps the
-        reference from buying it.
+        An entry is replaced when the package acts on its row's measure -- a measure merely listed
+        at measure level acts on nothing -- by the class the plan twin installs in its place (the
+        new emitters of ``heat_distribution_system`` may be of another class than the old ones).
+        Everything else is kept, and a kept entry is what keeps the reference from buying it.
 
         A measure can also take a part out without putting one in: a ``heating_system`` measure
         that installs electric heating leaves a twin with no buffer and no emitters. Such an entry
@@ -1827,6 +1390,7 @@ class EconomicContextBuilder:
                 year, dated = UnknownAge.installation_year(
                     facts.asset_class, self._request.country.value, self._original.building.construction_year
                 )
+            costless = UncertainValue.exact(0.0) if equipment.part_of is not None else None
             assets.append(
                 ExistingAsset(
                     asset_class=facts.asset_class,
@@ -1835,11 +1399,10 @@ class EconomicContextBuilder:
                     installation_year=year,
                     is_functional=True,
                     replaced_by_asset_classes=replaced,
-                    installation_year_origin=self._year_origin(block, InstallationYearOrigin.MID_LIFE_DEFAULT),
-                    # Costless: nothing of it is written off or credited when it goes (#77).
-                    replacement_cost_override_in_euro=(
-                        UncertainValue.exact(0.0) if equipment.part_of is not None else None
-                    ),
+                    **self._year_statement(equipment.dated_by),
+                    # Costless: nothing of it is written off, credited or removed when it goes (#77).
+                    replacement_cost_override_in_euro=costless,
+                    removal_cost_in_euro=costless,
                 )
             )
             if result is not None:
@@ -1896,9 +1459,7 @@ class EconomicContextBuilder:
                     is_functional=True,
                     replaced_by_asset_classes=replaced,
                     anyway_share=share,
-                    installation_year_origin=self._year_origin(
-                        self._raw_element(element), InstallationYearOrigin.MID_LIFE_DEFAULT
-                    ),
+                    **self._year_statement(f"building.{element.value}"),
                 )
             )
         return assets
@@ -1926,7 +1487,7 @@ class EconomicContextBuilder:
         classes: List[ComponentType] = []
         share = AnywayShareByPlacement.LIKE_FOR_LIKE
         for layer in self._applied.layers:
-            if layer.element is not element:
+            if layer.measure_id not in self._measure_ids or layer.element is not element:
                 continue
             classes.append(EnvelopeAssets.of_placement(layer.placement))
             share = AnywayShareByPlacement.of(layer.placement)
@@ -1953,12 +1514,15 @@ class EconomicContextBuilder:
         """
         facts: List[SubjectCostFacts] = []
         for layer in self._applied.layers:
+            if layer.measure_id not in self._measure_ids:
+                continue
             facts.append(
                 self._envelope_subject(
                     measure_id=layer.measure_id,
                     element=layer.element,
                     asset_class=EnvelopeAssets.of_placement(layer.placement),
                     result=result,
+                    material_id=layer.material.asp_id,
                 )
             )
         for measure_id, element in EnvelopeAssets.UNIT_REPLACEMENTS.items():
@@ -1977,8 +1541,8 @@ class EconomicContextBuilder:
         """One cost subject per existing envelope element the package keeps (hisim-ryw1).
 
         Owner decisions of 2026-09-27: the do-nothing reference renews the building's fabric, and
-        HiSim prices no envelope work itself. An element with a register row that no measure of
-        the package replaces or insulates is a subject of its own, ``envelope_<element>``, of the
+        neither the request nor the envelope cost overlay prices a renewal. An element with a
+        register row that no measure of the package replaces or insulates is a subject of its own, ``envelope_<element>``, of the
         row's asset class, so the engine treats it as every kept asset: nothing at year 0, a
         like-for-like renewal at the end of its service life, dated from the row's installation
         year (``calculators/context_resolution.py``, the kept path of ``resolve_device``). The same
@@ -1989,7 +1553,10 @@ class EconomicContextBuilder:
         **The renewal is unpriced.** Its price would be the request's per-m² cost band for the
         element, and a band reaches the builder only on the ``cost`` block of a measure
         (:meth:`_measure_price`); a measure acting on the element replaces it, so a kept element
-        never has one. The subject therefore carries an investment of exactly zero, flagged
+        never has one. In a plan whose later stage replaces the windows or the doors, the staged
+        evaluation renews the old ones at the price of the new ones
+        (``ComponentCostFacts.renewal_priced_by_successor``); insulation is left out, since a facade
+        without any has none to renew. The subject carries an investment of exactly zero, flagged
         unpriced with :attr:`KEPT_ELEMENT_UNPRICED_NOTE` -- never the cost database's
         insulation price -- and, by the same decision, an embodied CO2 of zero per renewal: the
         renewal's carbon is as unknown as its cost, and the note covers both. Its **service
@@ -2049,12 +1616,12 @@ class EconomicContextBuilder:
                         fixed_operation_cost_override_in_euro_per_year=zero,
                         # Unknown, like the money: never the cost database's estimate for the class.
                         embodied_co2_override_in_kg=0.0,
-                        lifetime_override_in_years=(
-                            None if has_life else ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
-                        ),
+                        lifetime_override_in_years=None if has_life else ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS,
                         lifetime_is_engine_fallback=not has_life,
                         override_source=note,
                         price_is_unknown=True,
+                        renewal_priced_by_successor=element in EnvelopeAssets.UNIT_REPLACEMENTS.values(),
+                        stated_provenance={"size": self._area_statement(element)},
                     ),
                 )
             )
@@ -2098,12 +1665,15 @@ class EconomicContextBuilder:
         element: ThermalElement,
         asset_class: ComponentType,
         result: EconomicContextResult,
+        material_id: Optional[str] = None,
     ) -> SubjectCostFacts:
         """One envelope measure as a cost subject, with its price or with the absence of one.
 
         Every subject is sized with the area the Building simulates (:meth:`_element_area`), and a
-        priced one's ``override_source`` says whether the request stated that area or the TABULA
-        row supplied it. A measure without a price stays unpriced whatever its area.
+        priced one's ``override_source`` says where the price stands and whether the request
+        stated that area or the TABULA row supplied it. The price is the request's cost block, else
+        the row of HiSim's envelope cost overlay for the measure's material (:meth:`_measure_price`).
+        A measure without a price stays unpriced whatever its area.
 
         **A measure on an element the house does not have is refused**, priced or not (owner
         decision of 2026-10-18, hisim-nrg3). Example: a ``windows`` measure on a TABULA row
@@ -2127,6 +1697,7 @@ class EconomicContextBuilder:
             asset_class: The cost class the subject is priced and dated under.
             result: The result being assembled, for the subject map, the unpriced flags and their
                 notes.
+            material_id: The material of the measure's layer; None for a unit replacement.
 
         Returns:
             The measure's cost subject.
@@ -2138,21 +1709,18 @@ class EconomicContextBuilder:
         area = self._element_area(element)
         if area is None:
             raise TranslatorError(self.ELEMENT_AREA_MESSAGE.format(measure_id=measure_id, element=element.value))
-        price = self._measure_price(measure_id)
+        price = self._measure_price(measure_id, material_id)
         result.subjects[measure_id] = measure_id
+        # The area's origin, and for a priced measure the origin of its price.
+        stated: Dict[str, StatedProvenance] = {"size": self._area_statement(element)}
+        unpriced = price is None
         if price is None:
             result.unpriced_subjects.append(measure_id)
             result.subject_notes[measure_id] = self.UNPRICED_NOTE
-            unpriced = True
             investment = UncertainValue.exact(0.0)
         else:
-            unpriced = False
-            minimum, maximum = price
-            investment = UncertainValue(
-                best_estimate=(minimum + maximum) / 2.0 * area,
-                minimum=minimum * area,
-                maximum=maximum * area,
-            )
+            stated["investment_cost_override_in_euro"] = price.statement
+            investment = price.investment_in_euro(area)
         return SubjectCostFacts(
             subject=measure_id,
             facts=ComponentCostFacts(
@@ -2161,54 +1729,40 @@ class EconomicContextBuilder:
                 size_unit=Units.SQUARE_METER,
                 investment_cost_override_in_euro=investment,
                 installation_cost_override_in_euro=UncertainValue.exact(0.0),
-                override_source=(
-                    self.UNPRICED_NOTE
-                    if unpriced
-                    else f"the request's measures[{measure_id}].cost block, over {self._area_origin(element)}"
-                ),
+                override_source=self.UNPRICED_NOTE if price is None else price.override_source(self._area_origin(element)),
                 # Unknown, like the money: never the cost database's estimate (hisim-hq4z).
                 embodied_co2_override_in_kg=0.0 if unpriced else None,
                 # The zero is a placeholder: a fixed-amount grant is not capped at it (#77).
                 price_is_unknown=unpriced,
+                stated_provenance=stated,
             ),
         )
 
-    def _measure_price(self, measure_id: str) -> Optional[Tuple[float, float]]:
-        """The request's price band for one measure, in euro per square metre, or ``None``.
+    def _measure_price(self, measure_id: str, material_id: Optional[str]) -> Optional[EnvelopePrice]:
+        """The price of one envelope measure per square metre, with its origin, or ``None``.
 
-        The frontend copies the two numbers out of the contract's material table into the
-        request's ``measures[i].cost`` block (E-spec §7); the translator reads no catalogue of its
-        own and estimates nothing, so a measure without the block has no price here.
+        The frontend copies the two numbers and their source out of the contract's material table
+        into the request's ``measures[i].cost`` block, and that block wins. Without it
+        the row of HiSim's envelope cost overlay for the request's country, the measure and its
+        material prices the measure; without either it has no price.
 
         Args:
             measure_id: The catalogue measure.
+            material_id: The material of the measure's layer, or None.
 
         Returns:
-            ``(minimum, maximum)`` in euro per square metre, or ``None`` when the request carries
-            no usable block for the measure.
-        """
-        for measure in self._request.measures:
-            if measure.id != measure_id:
-                continue
-            block = self._measure_cost_block(measure)
-            if not isinstance(block, Mapping):
-                return None
-            minimum = block.get(self.COST_MINIMUM_KEY)
-            maximum = block.get(self.COST_MAXIMUM_KEY)
-            if not isinstance(minimum, (int, float)) or not isinstance(maximum, (int, float)):
-                return None
-            return (float(minimum), float(maximum))
-        return None
-
-    def _measure_cost_block(self, measure: Measure) -> Any:
-        """The raw ``cost`` block of one measure as the request carried it, or ``None``.
-
-        :class:`~hisim.renovisor.request.Measure` carries a measure's id and options only, so the
-        block is looked for on the raw document, which is what "read when present" means here.
+            The price (:meth:`EnvelopePrice.chosen`), or ``None``. The block is read on the raw
+            document, since :class:`~hisim.renovisor.request.Measure` carries only a measure's id
+            and options, which is what "read when present" means here.
         """
         for raw in self._request.document[InventoryPaths.PACKAGE]["measures"]:
-            if isinstance(raw, Mapping) and raw.get("id") == measure.id:
-                return raw.get(self.COST_KEY)
+            if isinstance(raw, Mapping) and raw.get("id") == measure_id:
+                return EnvelopePrice.chosen(
+                    RequestCostBand.of_block(raw.get(self.COST_KEY)),
+                    measure_id,
+                    InventoryPaths.package_measure_of(self._request.document, measure_id),
+                    self._overlay.row_for(self._request.country, measure_id, material_id),
+                )
         return None
 
     # ------------------------------------------------------------------ the rest of the context
@@ -2241,7 +1795,11 @@ class EconomicContextBuilder:
         # the schemes yet (hisim-planned-heat-pump-scop-to-subsidies-5b91). A scheme keyed on SCOP
         # therefore stays *undetermined*.
         attributes: Dict[str, Dict[str, Any]] = {}
-        placements = {layer.measure_id: layer.placement for layer in self._applied.layers}
+        placements = {
+            layer.measure_id: layer.placement
+            for layer in self._applied.layers
+            if layer.measure_id in self._measure_ids
+        }
         for subject_facts in facts:
             subject = subject_facts.subject
             entry: Dict[str, Any] = {}
@@ -2281,7 +1839,7 @@ class EconomicContextBuilder:
     def _element_of_subject(self, subject: str) -> Optional[ThermalElement]:
         """Which envelope element one cost subject improves, or ``None`` when it is not one."""
         for layer in self._applied.layers:
-            if layer.measure_id == subject:
+            if layer.measure_id in self._measure_ids and layer.measure_id == subject:
                 element: ThermalElement = layer.element
                 return element
         return EnvelopeAssets.UNIT_REPLACEMENTS.get(subject)
@@ -2347,6 +1905,10 @@ class EconomicContextBuilder:
                 heated_floor_area_in_m2=self._floor_area(),
                 residential_floor_area_in_m2=self._floor_area(),
                 existing_heating=existing_heating,
+            ),
+            stated_origins=RequestCostOrigins.subsidy_context(
+                (key for key in (self.APPLICANT_ROLE_KEY, *self.APPLICANT_FIELDS) if key in raw),
+                existing_heating_year_origin=existing_heating.installation_year_origin if existing_heating is not None else None,
             ),
         )
 
@@ -2519,46 +2081,31 @@ class EconomicContextBuilder:
             result.approximations.append((self.year_path(block_name), year, note))
         return year
 
-    @classmethod
-    def _year_origin(cls, block: Any, default: InstallationYearOrigin) -> InstallationYearOrigin:
-        """Where the installation year the register records for one block came from.
+    def _year_statement(self, block_name: Optional[str]) -> InstallationYearStatement:
+        """Where the installation year the register records for one house-model block came from, as register fields.
+
+        A year the block states (:meth:`_stated_year`) is a REQUEST with the JSON Pointer of its request field
+        (:meth:`year_path`, the oldest face record's for a record-dated block); otherwise the year is the mid-life
+        default and has no pointer. Example: a heating block stating 2008 gives ``installation_year_origin`` REQUEST and
+        ``installation_year_request_pointer`` ``/home_inventory/already_performed_measures/heating_system/installation_year``.
 
         Args:
-            block: The raw block the year is read from, as :meth:`_stated_year` reads it.
-            default: What stands in when the block states none: the mid-life year.
+            block_name: The house-model block the year is read from, ``building.<element>`` for an envelope element,
+                or None for a part dated by no block of its own.
 
         Returns:
-            ``REQUEST`` for a stated year, ``default`` otherwise.
+            The `ExistingAsset` fields ``installation_year_origin`` and ``installation_year_request_pointer``.
         """
-        return InstallationYearOrigin.REQUEST if cls._stated_year(block) is not None else default
+        element = block_name.split(".", 1)[1] if block_name and block_name.startswith("building.") else None
+        block = self._raw_element(ThermalElement(element)) if element else self._raw_original.get(block_name) if block_name else None
+        if block_name is None or self._stated_year(block) is None:
+            return {"installation_year_origin": InstallationYearOrigin.MID_LIFE_DEFAULT, "installation_year_request_pointer": None}
+        pointer = RequestCostOrigins.year_pointer(self._request.document, self.year_path(block_name))
+        return {"installation_year_origin": InstallationYearOrigin.REQUEST, "installation_year_request_pointer": pointer}
 
-    @classmethod
-    def _stated_year(cls, block: Any) -> Optional[int]:
-        """The installation year one raw ``house`` block states, or ``None`` when it states none.
-
-        The one place that decides whether a year is stated, for the register and for the
-        translator's early ``used`` line alike, so the two cannot disagree about one request. The
-        schema's ``integer`` accepts an integral float such as ``2008.0``, so that is a stated
-        year too, and read as the ``int`` it is; a boolean is not a year, although ``True`` is an
-        ``int`` in Python.
-
-        Args:
-            block: The raw block, e.g. ``house["heating"]``; anything that is not a mapping states
-                no year.
-
-        Returns:
-            The stated year, or ``None``.
-        """
-        if not isinstance(block, Mapping):
-            return None
-        value = block.get(cls.INSTALLATION_YEAR_KEY)
-        if isinstance(value, bool):
-            return None
-        if isinstance(value, int):
-            return value
-        if isinstance(value, float) and value.is_integer():
-            return int(value)
-        return None
+    #: The installation year one raw ``house`` block states, or ``None``: :meth:`UnknownAge.stated_year`, the one
+    #: place that decides it for the register, the economics-only subjects and the translator's early ``used`` line.
+    _stated_year = staticmethod(UnknownAge.stated_year)
 
     def _raw_element(self, element: ThermalElement) -> Mapping[str, Any]:
         """The request's raw block for one envelope element, or an empty mapping."""
@@ -2585,10 +2132,12 @@ class EconomicContextBuilder:
         return self._envelope.area_of(element)
 
     def _area_origin(self, element: ThermalElement) -> str:
-        """Where one element's area came from, in the words an ``override_source`` carries."""
-        path = InventoryPaths.element_field(element, self.ELEMENT_AREA_KEY)
-        stated = self._envelope.stated_area(element) is not None
-        return (self.AREA_STATED_ORIGIN if stated else self.AREA_TABULA_ORIGIN).format(path=path)
+        """Where one element's area came from, in the words an ``override_source`` carries (`RequestCostOrigins`)."""
+        return RequestCostOrigins.area_origin(element, self._envelope.stated_area(element) is not None)
+
+    def _area_statement(self, element: ThermalElement) -> StatedProvenance:
+        """Where one element's area came from, as the ledger records the envelope subject's size with it."""
+        return RequestCostOrigins.element_area(element, self._envelope.stated_area(element) is not None)
 
     def _living_area(self, result: Optional[EconomicContextResult] = None) -> Optional[float]:
         """The dwelling's living area: the conditioned floor area, which stands in for it.
@@ -2608,20 +2157,4 @@ class EconomicContextBuilder:
 
     def _floor_area(self) -> Optional[float]:
         """The conditioned floor area the translated building carries, or ``None``."""
-        return self._as_positive_float(self._building.get(self.FLOOR_AREA_KEY))
-
-    @staticmethod
-    def _as_positive_float(value: Any) -> Optional[float]:
-        """One raw request or config value as a positive number, or ``None``.
-
-        What to do when the answer is ``None`` is the caller's decision and differs per call site,
-        which is why the helper returns the absence rather than a substitute for it; the shape
-        check itself is :func:`~hisim.renovisor.layers.positive_number`.
-
-        Args:
-            value: Whatever the request or the translated config carried.
-
-        Returns:
-            The value as a float, or ``None`` when it is not a positive number.
-        """
-        return positive_number(value)
+        return positive_number(self._building.get(self.FLOOR_AREA_KEY))

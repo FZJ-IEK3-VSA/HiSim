@@ -71,12 +71,20 @@ def test_gas_heater() -> None:
         lt.Units.CELSIUS,
         component_id=ComponentID("FakeMassflowInputTemperature"),
     )
+    is_modulating_channel = cp.ComponentOutput(
+        "FakeIsModulating",
+        "IsModulating",
+        lt.LoadTypes.ANY,
+        lt.Units.BINARY,
+        component_id=ComponentID("FakeIsModulating"),
+    )
 
     test_components = [
         control_signal_channel,
         operating_mode_channel,
         temperature_delta_channel,
         mass_flow_input_temperature_channel,
+        is_modulating_channel,
         my_gas_heater,
     ]
     number_of_outputs = fft.get_number_of_outputs(test_components)
@@ -87,6 +95,7 @@ def test_gas_heater() -> None:
     my_gas_heater.operating_mode_channel.source_output = operating_mode_channel
     my_gas_heater.temperature_delta_channel.source_output = temperature_delta_channel
     my_gas_heater.water_input_temperature_sh_channel.source_output = mass_flow_input_temperature_channel
+    my_gas_heater.is_modulating_channel.source_output = is_modulating_channel
 
     # Add Global Index and set values for fake Inputs
     fft.add_global_index_of_components(test_components)
@@ -94,6 +103,7 @@ def test_gas_heater() -> None:
     stsv.values[operating_mode_channel.global_index] = 1
     stsv.values[temperature_delta_channel.global_index] = temperature_delta_in_celsius
     stsv.values[mass_flow_input_temperature_channel.global_index] = 30
+    stsv.values[is_modulating_channel.global_index] = 1
 
     timestep = 30
 

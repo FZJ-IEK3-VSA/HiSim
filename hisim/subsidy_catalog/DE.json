@@ -16,6 +16,8 @@
       "source_ids": [
         "src_beg_em_2023"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP"
@@ -118,6 +120,8 @@
       "source_ids": [
         "src_beg_em_2023"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP"
@@ -202,6 +206,8 @@
       "source_ids": [
         "src_beg_em_2023"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP"
@@ -277,6 +283,8 @@
       "source_ids": [
         "src_beg_em_2023"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP"
@@ -351,6 +359,8 @@
       "source_ids": [
         "src_beg_em_2023"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {
         "asset_classes": [
           "SOLAR_THERMAL_SYSTEM"
@@ -430,6 +440,8 @@
       "source_ids": [
         "src_estg_35c"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP",
@@ -527,6 +539,8 @@
       "source_ids": [
         "src_kfw_358"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {
         "asset_classes": [
           "HEAT_PUMP",
@@ -598,6 +612,8 @@
       "source_ids": [
         "src_beg_em_2023"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {
         "asset_classes": [
           "WALL_EXTERNAL_INSULATION",
@@ -796,6 +812,8 @@
       "source_ids": [
         "src_beg_em_2023"
       ],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {
         "asset_classes": [
           "WALL_EXTERNAL_INSULATION",

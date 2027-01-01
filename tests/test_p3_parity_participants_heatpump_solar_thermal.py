@@ -19,7 +19,8 @@ STEM = "household_heatpump_solar_thermal_building_sizer"
 
 
 # Builds a building sizer for real, load profile and all, so it belongs to a full-simulation shard;
-# it is not simulated, only built far enough to name its ports.
+# it is not simulated, only built far enough to name its ports. A household that is not in the default cache is
+# computed first, a whole calendar year of the local LoadProfileGenerator, minutes each.
 @pytest.mark.extendedbase
 def test_the_table_still_spells_the_participant_targets_the_ems_sizers_actually_grow(tmp_path: Path) -> None:
     """Catches a table missing, or misspelling, a row for a dispatch output this sizer grows."""

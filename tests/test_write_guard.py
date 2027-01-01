@@ -18,6 +18,7 @@ import sqlite3
 import subprocess  # nosec B404 - the matplotlib test runs a fixed program in a fresh interpreter
 import sys
 import textwrap
+import uuid
 from pathlib import Path
 from typing import Iterator
 
@@ -25,7 +26,8 @@ import pytest
 
 from hisim import hisim_main, log
 from hisim import result_path_provider
-from hisim.caching import CacheSettings, CacheSettingsError
+from hisim.caching import CacheClient, CacheSettings, CacheSettingsError
+from hisim.caching.checkout import CheckoutCache
 from hisim.calculation_scope import CalculationScope
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.result_path_provider import ResultPathProviderSingleton
@@ -332,6 +334,129 @@ def test_a_result_directory_below_hisim_inputs_is_refused(tmp_path: Path, clean_
             simulator.simulation_parameters.result_directory = str(target)
             simulator.prepare_simulation_directory()
     assert not target.exists()
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("relative", ["", "cache", "weather/cache"])
+def test_a_cache_directory_under_hisim_inputs_is_refused(relative: str) -> None:
+    """No cache directory may be registered at or below ``hisim/inputs``, the shipped data belongs to nobody's run.
+
+    Catches: the old implicit exception that admitted ``hisim/inputs/cache`` as a cache directory.
+    """
+    inputs = Path(CalculationDirectories.INPUTS_DIRECTORY)
+    target = inputs / relative
+
+    with pytest.raises(CalculationDirectoryError, match="mv hisim/inputs/cache .hisim-cache"):
+        CalculationDirectories().add_cache_directories([str(target)])
+
+
+def _inputs_tree_snapshot() -> set[tuple[str, bool]]:
+    """Return every path below ``hisim/inputs`` with whether it is a directory."""
+    inputs = Path(CalculationDirectories.INPUTS_DIRECTORY)
+    snapshot: set[tuple[str, bool]] = set()
+    for directory, directory_names, file_names in os.walk(inputs):
+        for name in directory_names:
+            snapshot.add((str(Path(directory, name).relative_to(inputs)), True))
+        for name in file_names:
+            snapshot.add((str(Path(directory, name).relative_to(inputs)), False))
+    return snapshot
+
+
+@pytest.mark.base
+def test_a_write_under_hisim_inputs_is_refused_even_with_default_cache(
+    tmp_path: Path, clean_provider: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even an allowed ancestor and the checkout default cache cannot authorize a write below ``hisim/inputs``.
+
+    Catches: a mistakenly registered ancestor root permitting writes into inputs, an old default cache
+    below inputs, and a write into an existing subdirectory of the inputs tree.
+    """
+    del clean_provider
+    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
+    inputs = Path(CalculationDirectories.INPUTS_DIRECTORY)
+    before = _inputs_tree_snapshot()
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    for relative in ("cache", "weather"):
+        target = inputs / relative / f"write_guard_probe_{uuid.uuid4()}.cache"
+        assert not target.exists()
+        with pytest.raises(StrayWriteError):
+            with CalculationScope.open("test", run_directory=tmp_path / relative, mode=GuardMode.ENFORCE) as guard:
+                guard.directories.add_cache_directories([str(inputs.parent)])
+                locations = parameters.cache_locations()
+                assert locations.directories == (str(REPO_ROOT / ".hisim-cache"),)
+                assert guard.permits(str(target), "open") is False
+                with open(target, "w", encoding="utf-8") as handle:
+                    handle.write("nope")
+        assert not target.exists()
+    assert _inputs_tree_snapshot() == before
+
+
+@pytest.mark.base
+def test_a_small_run_with_no_cache_configuration_writes_under_hisim_cache_not_inputs(
+    tmp_path: Path, clean_provider: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache entry with no configured directory lands under the checkout ``.hisim-cache`` and touches nothing in inputs.
+
+    Catches: a cache write falling back to ``hisim/inputs/cache``, or a test writing into the shared
+    checkout cache instead of an isolated fake checkout root.
+    """
+    del clean_provider
+    monkeypatch.delenv(CacheSettings.Variables.DIRECTORIES, raising=False)
+    checkout = tmp_path / "checkout"
+    package_directory = checkout / "hisim"
+    package_directory.mkdir(parents=True)
+    (checkout / "setup.py").write_text("", encoding="utf-8")
+    monkeypatch.setattr(CheckoutCache, "PACKAGE_DIRECTORY", package_directory)
+    before = _inputs_tree_snapshot()
+    cache_root = checkout / ".hisim-cache"
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=3600)
+    assert parameters.cache_dir_path == str(cache_root)
+    key_material = f"write-guard-probe-{uuid.uuid4()}"
+    with CalculationScope.open("test", run_directory=tmp_path / "run", mode=GuardMode.ENFORCE):
+        entry = CacheClient.from_environment().lookup_across("WriteGuardProbe", key_material, parameters.cache_locations())
+        entry_path = Path(entry.path)
+        assert entry_path.is_relative_to(cache_root)
+        with entry.writing() as temporary_path:
+            Path(temporary_path).write_text("probe\n", encoding="utf-8")
+    assert entry_path.is_relative_to(cache_root)
+    assert entry_path.is_file()
+    assert _inputs_tree_snapshot() == before
+
+
+@pytest.mark.base
+def test_the_windows_nul_device_is_allowed_like_dev_null(
+    clean_provider: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r"""``WriteGuard.permits`` and ``_is_windows_null_device`` admit Windows NUL only on Windows.
+
+    Catches: the guard refusing numpy.testing's NUL open when pvlib is imported inside a calculation,
+    or leaking NUL allowances onto POSIX, UNC shares, or non-NUL paths.
+    """
+    del clean_provider
+    guard = WriteGuard("test", CalculationDirectories(), mode=GuardMode.ENFORCE)
+
+    # POSIX must refuse Windows NUL spellings.
+    monkeypatch.setattr(os, "name", "posix")
+    for path in ("nul", "NUL", r"\\.\nul", r"C:\workspace\nul"):
+        assert not guard.permits(path, "open"), path
+
+    # Windows admits NUL spellings and refuses extended-length, UNC, other devices, and suffix lookalikes.
+    monkeypatch.setattr(os, "name", "nt")
+    allowed = ("nul", "NUL", r"\\.\nul", r"\\.\NUL", r"C:\workspace\nul", "C:/workspace/nul")
+    refused = (
+        r"\\?\C:\workspace\nul",
+        r"\\?\nul",
+        r"\\.\PhysicalDrive0",
+        r"\\server\share\nul",
+        r"C:\workspace\null",
+        r"C:\workspace\annul",
+    )
+    for path in allowed:
+        assert WriteGuard._is_windows_null_device(path), path  # pylint: disable=protected-access
+        assert guard.permits(path, "open"), path
+    for path in refused:
+        assert not WriteGuard._is_windows_null_device(path), path  # pylint: disable=protected-access
+        assert not guard.permits(path, "open"), path
 
 
 @pytest.mark.base

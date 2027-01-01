@@ -216,17 +216,12 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
     ) -> List[dynamic_component.DynamicComponentConnection]:
         """Get default connections from HeatDistribution system."""
 
-        from hisim.components.heat_distribution_system import (  # pylint: disable=import-outside-toplevel
-            HeatDistribution,
-        )
-
         dynamic_connections = []
-        heat_distribution_class_name = HeatDistribution.get_classname()
+        heat_distribution_class_name = "HeatDistribution"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=HeatDistribution,
                 source_class_name=heat_distribution_class_name,
-                source_component_field_name=HeatDistribution.ThermalPowerDelivered,
+                source_component_field_name="ThermalPowerDelivered",
                 source_load_type=lt.LoadTypes.HEATING,
                 source_unit=lt.Units.WATT,
                 source_tags=[lt.InandOutputType.HEAT_CONSUMPTION],
@@ -240,17 +235,12 @@ class HeatingMeter(DynamicComponent, cp.MeterComponent):
     ) -> List[dynamic_component.DynamicComponentConnection]:
         """Get default connections from MoreAdvancedHeatPump."""
 
-        from hisim.components.more_advanced_heat_pump.heat_pump import (  # pylint: disable=import-outside-toplevel
-            MoreAdvancedHeatPumpHPLib,
-        )
-
         dynamic_connections = []
-        hp_class_name = MoreAdvancedHeatPumpHPLib.get_classname()
+        hp_class_name = "MoreAdvancedHeatPumpHPLib"
         dynamic_connections.append(
             dynamic_component.DynamicComponentConnection(
-                source_component_class=MoreAdvancedHeatPumpHPLib,
                 source_class_name=hp_class_name,
-                source_component_field_name=MoreAdvancedHeatPumpHPLib.ThermalOutputPowerTotal,
+                source_component_field_name="ThermalOutputPowerTotalHeatpump",
                 source_load_type=lt.LoadTypes.HEATING,
                 source_unit=lt.Units.WATT,
                 source_tags=[lt.InandOutputType.HEAT_DELIVERED],

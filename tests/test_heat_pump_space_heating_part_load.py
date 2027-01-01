@@ -15,7 +15,6 @@ import pytest
 
 from hisim import component as cp
 from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     HeatPumpSpaceHeatingMode,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
@@ -33,6 +32,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
 from hisim.config import ComponentID, SizingContext
 from hisim.part_load import StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 from tests import functions_for_testing as fft
 from tests.test_heat_pump_flow_booking import SingleStep
 
@@ -218,7 +218,12 @@ class ControllerStep:
 
     @staticmethod
     def outputs(
-        *, state: str = "heating", force_convergence: bool = False, wired: bool = True, **values: float
+        *,
+        state: str = "heating",
+        force_convergence: bool = False,
+        wired: bool = True,
+        upper_temperature_offset_in_celsius: float = 5.0,
+        **values: float,
     ) -> Dict[str, float]:
         """Every output of one pass, the controller starting in ``state``; ``wired=False`` leaves the buffer out."""
         config = MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig.preset_standard("SH").resolve(
@@ -227,6 +232,7 @@ class ControllerStep:
                 heat_distribution_system_type=HeatDistributionSystemType.FLOORHEATING,
             )
         )
+        config.upper_temperature_offset_for_state_conditions_in_celsius = upper_temperature_offset_in_celsius
         controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900)
         )
@@ -282,17 +288,16 @@ def test_the_energy_manager_s_raise_lifts_the_target() -> None:
 
 def test_the_target_follows_the_configured_upper_offset() -> None:
     """The target lies half the band's upper offset above the supply: 36.5 °C at a 3 K offset, 35 °C at none."""
-    target = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.space_heating_target_temperature_in_celsius
-    assert target(
-        supply_temperature_set_in_celsius=35.0,
-        storage_temperature_modifier_in_kelvin=0.0,
-        upper_temperature_offset_in_kelvin=3.0,
-    ) == 36.5
-    assert target(
-        supply_temperature_set_in_celsius=35.0,
-        storage_temperature_modifier_in_kelvin=0.0,
-        upper_temperature_offset_in_kelvin=0.0,
-    ) == 35.0
+    target = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.TargetTemperatureShInCelsius
+    assert ControllerStep.outputs(upper_temperature_offset_in_celsius=3.0)[target] == 36.5
+    assert ControllerStep.outputs(upper_temperature_offset_in_celsius=0.0)[target] == 35.0
+
+
+def test_the_space_heating_target_is_summed_inline_not_by_a_trivial_wrapper() -> None:
+    """A helper around the target sum would split off one addition the controller reads at a glance."""
+    assert not hasattr(
+        MoreAdvancedHeatPumpHPLibControllerSpaceHeating, "space_heating_target_temperature_in_celsius"
+    )
 
 
 def test_a_buffer_at_its_target_that_its_draw_would_empty_is_charged() -> None:

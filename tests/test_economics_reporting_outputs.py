@@ -18,7 +18,7 @@ from hisim.economics.perspectives import load_default_bundle, select_applicable
 from hisim.economics.plausibility import run_plausibility_checks
 from hisim.economics.report_plots import write_report_plots
 from hisim.economics.reporting import build_cost_summary_markdown, build_lifecycle_report_html
-from hisim.economics.results import EvaluationMatrix
+from hisim.economics.results import AnywayCredit, EvaluationMatrix
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
@@ -137,8 +137,9 @@ class TestInputAudit:
         # A copy, because the matrix fixture is module-scoped and every other test in this file
         # reads the same results.
         result = copy.copy(next(iter(matrix.results.values())))
-        result.anyway_share_by_subject = {"HeatPump": 0.3}
-        result.anyway_basis_by_subject = {"HeatPump": 9000.0}
+        result.anyway_credits = {
+            "HeatPump": AnywayCredit(share=0.3, basis_in_euro=9000.0)
+        }
         audit = build_input_audit(
             inputs, database, EconomicParameters(country="DE", price_basis_year=2026), result
         )

@@ -25,6 +25,7 @@ import yaml
 
 from hisim.components.simple_water_storage import SimpleDHWStorage
 from hisim.energy_system.executor import run_energy_system
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
 
 
 class ResolutionRuns:
@@ -64,11 +65,15 @@ class ResolutionRuns:
     #: The reference resolution and the two compared with it, s.
     REFERENCE_SECONDS: int = 60
 
-    #: Relative tolerance per compared resolution, for the generators' heat net of the stored heat.
-    GENERATOR_HEAT_RELATIVE_TOLERANCE: Dict[int, float] = {900: 0.01, 3600: 0.015}
+    #: Relative tolerance per compared resolution, for the generators' heat net of the stored heat. The 3600 s
+    #: value is the registered exception in tests/time_resolution_tolerances.py.
+    GENERATOR_HEAT_RELATIVE_TOLERANCE: Dict[int, float] = {
+        900: COARSE_STEP_ENERGY_RELATIVE_TOLERANCE,
+        3600: RELAXED_TOLERANCES["dhw_generator_heat_3600s"].tolerance,
+    }
 
     #: Relative tolerance of the heat drawn at the tap, at every compared resolution.
-    TAP_HEAT_RELATIVE_TOLERANCE: float = 0.01
+    TAP_HEAT_RELATIVE_TOLERANCE: float = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
     #: Strict expected failures, by twin and resolution, each with its reason. The heat pump twin's 3600 s tap heat
     #: missed the 1 % with outlet control while the hot-water charge ran whole steps above 600 s (-1.08 %, measured

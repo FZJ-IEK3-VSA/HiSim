@@ -80,6 +80,7 @@ def test_the_generic_heat_pump_heats_from_the_air_and_cools_into_it() -> None:
     )
     assert heating[GenericHeatPump.HeatFromAmbientInWatt] > 0.0
     assert heating[GenericHeatPump.HeatDrawnForCoolingInWatt] == heating[GenericHeatPump.HeatToAmbientInWatt] == 0.0
+    assert heating[GenericHeatPump.ElectricityOutputForCoolingInWatt] == 0.0
 
     cooler = OneStep(GenericHeatPump(parameters, GenericHeatPumpConfig.preset_vitocal_300_a("HeatPump")))
     cooling = closing_step(cooler, {GenericHeatPump.State: -1.0, GenericHeatPump.TemperatureOutside: 30.0}, timestep=1)
@@ -88,6 +89,9 @@ def test_the_generic_heat_pump_heats_from_the_air_and_cools_into_it() -> None:
         cooling[GenericHeatPump.HeatDrawnForCoolingInWatt] + cooling[GenericHeatPump.ElectricityOutput], rel=1e-12
     )
     assert cooling[GenericHeatPump.Heating] == cooling[GenericHeatPump.HeatFromAmbientInWatt] == 0.0
+    assert cooling[GenericHeatPump.ElectricityOutputForCoolingInWatt] == pytest.approx(
+        cooling[GenericHeatPump.ElectricityOutput], rel=1e-12
+    )
 
 
 @pytest.mark.parametrize(("signal", "outside_in_celsius"), [(1.0, 5.0), (-1.0, 30.0), (0.0, 15.0)])
@@ -113,6 +117,9 @@ def test_the_air_conditioner_books_both_directions_and_the_air(signal: float, ou
     assert values[AirConditioner.HeatDrawnForCoolingInWatt] == max(0.0, -delivered)
     assert (delivered > 0.0) == (signal > 0.0) and (delivered < 0.0) == (signal < 0.0)
     assert values[AirConditioner.HeatFromAmbientInWatt] >= 0.0 and values[AirConditioner.HeatToAmbientInWatt] >= 0.0
+    assert values[AirConditioner.ElectricalPowerConsumptionForCoolingInWatt] == (
+        values[AirConditioner.ElectricalPowerConsumption] if signal < 0.0 else 0.0
+    )
 
 
 def test_the_simple_air_conditioner_rejects_the_heat_it_draws_and_its_electricity() -> None:

@@ -32,6 +32,32 @@ class RepositoryLayout:
     #: alone appears in enough unrelated directories to be found by accident.
     ROOT_MARKERS: ClassVar[Tuple[str, ...]] = ("setup.py", "hisim")
 
+    #: Directory inside a checkout that holds the recorded ``*.energy_system.yaml`` twins and
+    #: grouping files. Defined once here so both the CLI parser and the recorder share it without
+    #: importing the recorder at CLI startup.
+    ENERGY_SYSTEMS_DIRECTORY: ClassVar[str] = "energy_systems"
+
+    #: Directory inside a checkout that holds the shared ``*.simulation.yaml`` parameter files.
+    PARAMETERS_DIRECTORY: ClassVar[str] = "simulation_parameters"
+
+    #: Committed filename of the energy-system JSON Schema inside ``hisim/``.
+    ENERGY_SYSTEM_SCHEMA_FILENAME: ClassVar[str] = "energy_system_v3.schema.json"
+
+    #: Committed filename of the assembly JSON Schema, written beside the energy-system schema.
+    ASSEMBLY_SCHEMA_FILENAME: ClassVar[str] = "assembly_v4.schema.json"
+
+    #: Repository-relative path of the generated grouping overview page.
+    GROUPING_OVERVIEW_OUTPUT: ClassVar[str] = "roadmap/declarative_energy_systems/grouping_overview.md"
+
+    @classmethod
+    def default_schema_path(cls) -> Path:
+        """Returns the path of the committed energy-system JSON Schema inside this package.
+
+        Returns:
+            ``hisim/energy_system_v3.schema.json``, derived from this module's own location.
+        """
+        return Path(__file__).resolve().parents[1] / cls.ENERGY_SYSTEM_SCHEMA_FILENAME
+
     @classmethod
     def root(cls, near: Path) -> Path:
         """Finds the checkout one path lies in.

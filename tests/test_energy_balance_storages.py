@@ -99,13 +99,19 @@ def test_the_buffer_declares_its_loops_loss_and_stored_heat_and_closes(twin: Tup
     generator, _ = Expected.TWINS[setup]
     entry = balance_entry(results, "SimpleHotWaterStorage")
     closes_in_every_step(entry)
-    assert port_roles(entry) == {
-        Expected.SPACE_HEATING_LOOP[generator]: ("consumption", "space_heating_heat"),
-        Expected.DISTRIBUTION_LOOP: ("production", "space_heating_heat"),
-        "HeatToHeatedZoneInWatt": ("production", "room_heat"),
-        "HeatLossInWatt": ("loss", "space_heating_heat"),
-        "ThermalEnergyIncreaseInStorage": ("stored_change", "space_heating_heat"),
+    # A loop can declare two faces at once. An air-source heat pump that defrosts draws heat back out of the buffer,
+    # so the generator loop declares its cooling face beside its space-heating face; port_roles collapses the two
+    # entries of one output into one, so compare the full set of (output, role, carrier) faces.
+    expected_faces = {
+        (Expected.SPACE_HEATING_LOOP[generator], "consumption", "space_heating_heat"),
+        (Expected.DISTRIBUTION_LOOP, "production", "space_heating_heat"),
+        ("HeatToHeatedZoneInWatt", "production", "room_heat"),
+        ("HeatLossInWatt", "loss", "space_heating_heat"),
+        ("ThermalEnergyIncreaseInStorage", "stored_change", "space_heating_heat"),
     }
+    if generator == "MoreAdvancedHeatPumpHPLib":
+        expected_faces.add((Expected.SPACE_HEATING_LOOP[generator], "production", "cooling"))
+    assert {(port["output"], port["role"], port["carrier"]) for port in entry["ports"]} == expected_faces
     peers = {port["output"]: (port["peer_kind"], port["peer"]) for port in entry["ports"]}
     assert peers[Expected.SPACE_HEATING_LOOP[generator]] == ("component", generator)
     assert peers[Expected.DISTRIBUTION_LOOP] == ("component", "HeatDistributionSystem")

@@ -14,9 +14,7 @@ its fingerprint with no version constant anywhere.
 """
 
 import dataclasses
-import importlib
 import pathlib
-import sys
 from types import ModuleType
 from typing import Any, ClassVar, Dict
 
@@ -35,6 +33,7 @@ from hisim.components.generic_pv_system.calculation import (
 from hisim.components.weather import WeatherDataSourceEnum
 from hisim.components.weather.calculation import WeatherSeriesInputs
 from hisim.components.weather import calculation as weather_calculation
+from tests.producer_probe import ProducerCopy
 
 __authors__ = "Noah Pflugradt"
 __copyright__ = "Copyright 2021-2026, FZJ-IEK-3 "
@@ -45,86 +44,42 @@ __email__ = "n.pflugradt@fz-juelich.de"
 __status__ = "development"
 
 
-class ProducerCopy:
-    """A copy of a real producer module in a package of its own, so a test may edit it.
+def _probe(directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch, root: str, module: ModuleType) -> ProducerCopy:
+    """Copy a real producer into an editable package under its own root.
 
-    The point of copying rather than writing a toy module is that the fingerprint is measured on the
-    code that actually computes the artifact: a test that only proves a synthetic module's hash moves
-    would pass even if the real producer had been made unhashable. The copy lives under its own root
-    package, which is also the root the closure is computed against, so the real ``hisim`` imports
-    inside it are recorded as outside names rather than followed.
+    Args:
+        directory: the directory to write the package into.
+        monkeypatch: used to extend ``sys.path``.
+        root: the package name the copy lives under; unique per test.
+        module: the producer module to copy.
+
+    Returns:
+        ProducerCopy: the probe.
     """
+    return ProducerCopy(directory, monkeypatch, root=root, modules={ProducerCopy.PRODUCER: module})
 
-    def __init__(self, root: str, module: ModuleType, directory: pathlib.Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Write the package and put it on the import path for the test's lifetime.
 
-        Args:
-            root: the package name the copy lives under; unique per test.
-            module: the producer module to copy.
-            directory: the directory to write the package into.
-            monkeypatch: used to extend ``sys.path``.
-        """
-        self.root = root
-        self.directory = directory / root
-        self.directory.mkdir()
-        (self.directory / "__init__.py").write_text("", encoding="utf-8")
-        self.write(pathlib.Path(module.__file__ or "").read_text(encoding="utf-8"))
-        monkeypatch.syspath_prepend(str(directory))
+def _digest_with(probe: ProducerCopy, artifact_kind: str, dto: Any) -> str:
+    """Return the key digest a DTO gets from the copied producer's code.
 
-    def write(self, source: str) -> None:
-        """Write or overwrite the copied producer's source.
+    Args:
+        probe: the copied producer to fingerprint.
+        artifact_kind: the artifact kind to key under.
+        dto: the calculation's inputs. The DTO class is the real one; only the code the key is
+            fingerprinted from comes from the copy.
 
-        Args:
-            source: the source.
-        """
-        (self.directory / "producer.py").write_text(source, encoding="utf-8")
-
-    def source(self) -> str:
-        """Return the copied producer's current source.
-
-        Returns:
-            str: the source.
-        """
-        return (self.directory / "producer.py").read_text(encoding="utf-8")
-
-    def load(self) -> ModuleType:
-        """Import the copied producer freshly.
-
-        Returns:
-            ModuleType: the imported module.
-        """
-        for name in list(sys.modules):
-            if name == self.root or name.startswith(self.root + "."):
-                del sys.modules[name]
-        importlib.invalidate_caches()
-        return importlib.import_module(f"{self.root}.producer")
-
-    def code_fingerprint(self) -> str:
-        """Return the code fingerprint of the copy as it stands on disk.
-
-        Returns:
-            str: the fingerprint.
-        """
-        return Fingerprints.code(ImportClosure.of(self.load(), root_package=self.root))
-
-    def digest_of(self, artifact_kind: str, dto: Any) -> str:
-        """Return the key digest a DTO gets from the copied producer's code.
-
-        Args:
-            artifact_kind: the artifact kind to key under.
-            dto: the calculation's inputs. The DTO class is the real one; only the code the key is
-                fingerprinted from comes from the copy.
-
-        Returns:
-            str: the digest.
-        """
-        closure = ImportClosure.of(self.load(), root_package=self.root)
-        return CacheKey(
-            artifact_kind=artifact_kind,
-            code_fingerprint=Fingerprints.code(closure),
-            third_party_fingerprint=Fingerprints.third_party(closure),
-            dto_json=CanonicalJson.dumps(dto),
-        ).digest
+    Returns:
+        str: the digest.
+    """
+    closure = ImportClosure.of(probe.load(), root_package=probe.root)
+    return CacheKey(
+        artifact_kind=artifact_kind,
+        code_fingerprint=Fingerprints.code(closure),
+        # The copy's closure names ``hisim`` as an outside package, whose version is not what this
+        # test is about; pin a constant for the third-party half, as the car-profile probe does.
+        third_party_fingerprint="pinned by the test",
+        dto_json=CanonicalJson.dumps(dto),
+    ).digest
 
 
 def weather_inputs(**overrides: Any) -> WeatherSeriesInputs:
@@ -223,8 +178,12 @@ def test_the_producer_obeys_the_layering_rule() -> None:
     ProducerLayering.check(closure)
     assert not ProducerLayering.violations(closure)
     assert set(closure.package_modules) == {
-        "hisim.components.generic_pv_system.calculation",
+        "hisim",
+        "hisim.caching",
         "hisim.caching.keys",
+        "hisim.components",
+        "hisim.components.generic_pv_system",
+        "hisim.components.generic_pv_system.calculation",
     }, (
         "every HiSim module in the closure is hashed into the PV's cache key, so adding one means its "
         "edits invalidate every cached PV series; pass plain values through the DTO instead"
@@ -246,13 +205,13 @@ def test_an_edit_to_the_producer_changes_its_code_fingerprint(
     Catches: a fingerprint that hashes anything other than the producer's current source -- a module
     name, an mtime, a stale ``__pycache__`` -- which would put the staleness back.
     """
-    probe = ProducerCopy("pv_producer_probe", pv_calculation, tmp_path, monkeypatch)
+    probe = _probe(tmp_path, monkeypatch, "pv_producer_probe", pv_calculation)
     before = probe.code_fingerprint()
 
     source = probe.source()
     edited = source.replace("ALBEDO: float = 0.2", "ALBEDO: float = 0.25")
     assert edited != source, "the line the edit targets has moved; point this test at another constant"
-    probe.write(edited)
+    probe.write(ProducerCopy.PRODUCER, edited)
 
     assert probe.code_fingerprint() != before
 
@@ -294,15 +253,15 @@ def test_an_edit_to_the_weather_producer_moves_the_pv_key(
     ``weather_identity`` used to do and what let a corrected irradiance leave every downstream cache
     entry in place.
     """
-    probe = ProducerCopy("weather_producer_probe_for_pv", weather_calculation, tmp_path, monkeypatch)
+    probe = _probe(tmp_path, monkeypatch, "weather_producer_probe_for_pv", weather_calculation)
     inputs = weather_inputs()
-    weather_key_before = probe.digest_of(weather_calculation.ARTIFACT_KIND, inputs)
+    weather_key_before = _digest_with(probe, weather_calculation.ARTIFACT_KIND, inputs)
 
     source = probe.source()
     edited = source.replace("zenith_tol_in_degrees: float = 87.0", "zenith_tol_in_degrees: float = 88.0")
     assert edited != source, "the line the edit targets has moved; point this test at another constant"
-    probe.write(edited)
-    weather_key_after = probe.digest_of(weather_calculation.ARTIFACT_KIND, inputs)
+    probe.write(ProducerCopy.PRODUCER, edited)
+    weather_key_after = _digest_with(probe, weather_calculation.ARTIFACT_KIND, inputs)
 
     assert weather_key_before != weather_key_after
     assert digest_of(calculation_inputs(weather_artifact_key=weather_key_before)) != digest_of(

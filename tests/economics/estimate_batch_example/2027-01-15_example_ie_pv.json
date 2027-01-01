@@ -1,0 +1,34 @@
+{
+  "batch": "2027-01-15_example_ie_pv",
+  "date": "2027-01-15",
+  "model": "test fixture, no model was run",
+  "brief": "Item: rooftop photovoltaic system, 3 to 10 kWp, single-family house. Parameters: devices_IE.PV@2026.specific_investment and devices_IE.PV@2026.service_life_in_years. Country: IE. Year: 2026. Units: EUR/kW incl. VAT, final household price; years. Price scope: installed (modules, inverter, mounting, labour and commissioning; no planning, no removal). Band: the spread between installations, not your uncertainty. Report min, best_estimate, max, the sources you read and one paragraph of reasoning.",
+  "estimates": [
+    {
+      "parameter": "devices_IE.PV@2026.specific_investment",
+      "unit": "EUR/kW",
+      "value": {"min": 750, "best_estimate": 900, "max": 1150},
+      "sources_read": ["src_ai_estimates"],
+      "reasoning": "Worked example for the tests: the shipped July placeholder restated as a batch estimate, so the check can be exercised without changing a shipped value.",
+      "second_estimate": {
+        "value": {"min": 800, "best_estimate": 1000, "max": 1300},
+        "sources_read": [],
+        "reasoning": "Worked example for the tests: a second band whose best estimate lies inside the first band and the other way round.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.PV@2026.service_life_in_years",
+      "unit": "a",
+      "value": {"min": 20, "best_estimate": 25, "max": 30},
+      "sources_read": [],
+      "reasoning": "Worked example for the tests: the database stores the service life as one number, which equals this best estimate.",
+      "second_estimate": {
+        "value": {"min": 20, "best_estimate": 25, "max": 30},
+        "sources_read": [],
+        "reasoning": "Worked example for the tests: the same band.",
+        "agrees": true
+      }
+    }
+  ]
+}

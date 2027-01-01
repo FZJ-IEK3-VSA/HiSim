@@ -45,8 +45,6 @@ from hisim.postprocessing.kpi_computation.kpi_structure import (
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import prorate_to_simulated_period
 from hisim.loadtypes import EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
-from hisim.components.weather import Weather
-from hisim.components.building import Building
 from hisim import utils
 from hisim.economics.facts import CostRelevance
 from hisim.energy_port import EnergyPort
@@ -345,7 +343,9 @@ class SimpleAirConditioner(cp.PhysicsComponent):
             output_description="Electrical power consumption.",
             # the electricity meter bills it, so the KPIs count it as the household's consumption as well
             postprocessing_flag=[InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED],
-            energy_port=EnergyPort(EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY),
+            energy_port=EnergyPort(
+                EnergyRole.CONSUMPTION, EnergyBalanceCarrier.ELECTRICITY, cooling_only=True
+            ),
         )
         self.electrical_energy_consumption_channel: cp.ComponentOutput = self.add_output(
             self.component_name,
@@ -382,8 +382,8 @@ class SimpleAirConditioner(cp.PhysicsComponent):
         return [
             cp.ComponentConnection(
                 self.TemperatureOutside,
-                Weather.get_classname(),
-                Weather.TemperatureOutside,
+                "Weather",
+                "TemperatureOutside",
             )
         ]
 
@@ -392,8 +392,8 @@ class SimpleAirConditioner(cp.PhysicsComponent):
         return [
             cp.ComponentConnection(
                 self.TemperatureIndoorAir,
-                Building.get_classname(),
-                Building.TemperatureIndoorAir,
+                "Building",
+                "TemperatureIndoorAir",
             )
         ]
 
@@ -402,8 +402,8 @@ class SimpleAirConditioner(cp.PhysicsComponent):
         return [
             cp.ComponentConnection(
                 self.ModulatingPowerSignal,
-                SimpleAirConditionerController.get_classname(),
-                SimpleAirConditionerController.ModulatingPowerSignal,
+                "SimpleAirConditionerController",
+                "ModulatingPowerSignal",
             )
         ]
 
@@ -936,8 +936,8 @@ class SimpleAirConditionerController(cp.L1ControllerComponent):
         return [
             cp.ComponentConnection(
                 self.TemperatureIndoorAir,
-                Building.get_classname(),
-                Building.TemperatureIndoorAir,
+                "Building",
+                "TemperatureIndoorAir",
             )
         ]
 

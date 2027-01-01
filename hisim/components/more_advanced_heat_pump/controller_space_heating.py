@@ -9,7 +9,6 @@ space-heating charge or a cooling charge runs. Its configuration
 live beside it. The heat pump it commands is :mod:`hisim.components.more_advanced_heat_pump.heat_pump`.
 """
 
-import importlib
 import math
 from enum import Enum, unique
 from dataclasses import dataclass
@@ -38,11 +37,10 @@ from hisim.config import (
     preset,
     sized_field,
 )
-from hisim.components import weather, simple_water_storage, heating_curve
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.part_load import PartLoadRule, StartOfStepPartLoadControl
-from hisim.components.heating_curve import HeatDistributionSystemType
 from hisim.loadtypes import (
+    HeatDistributionSystemType,
     OutputAggregation,
     LoadTypes,
     Units,
@@ -81,7 +79,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig(ConfigBase):
     controller that disagreed with either would heat water too cold for the room.
     """
 
-    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
+    MAIN_CLASS = "hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerSpaceHeating"
 
     component_id: ComponentID
     #: Which control law runs: 1 is the plain on/off switch, 2 adds a cooling state and is
@@ -258,7 +256,7 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     buffer wired, the requested ratio is the one of :meth:`hisim.part_load.StartOfStepPartLoadRule.raising_signal_and_ratio`
     for a generator at full power: the fraction that ends the buffer at its target (``TargetTemperatureShInCelsius``),
     the heating curve's supply temperature raised by the energy manager's modifier and
-    by half the upper offset of the hysteresis band (:meth:`space_heating_target_temperature_in_celsius`), read from
+    by half the upper offset of the hysteresis band (:attr:`SHARE_OF_UPPER_OFFSET_IN_TARGET`), read from
     the buffer's end temperature and its end temperature without the heat pump. While the controller heats, a buffer
     at or above its target that its draw would take below it is charged as well, for the fraction that ends it at
     the target. The controller stays in heating while it requests a ratio of 0; the heat pump counts such a step as off
@@ -355,9 +353,9 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     CoolingSupplyTemperatureFloorInCelsius = "CoolingSupplyTemperatureFloorInCelsius"
 
     #: The share of the band's upper offset that the space-heating target lies above the supply temperature,
-    #: dimensionless (:meth:`space_heating_target_temperature_in_celsius`). Owner decision of 2026-10-19
-    #: (hisim-hydronics-fxix.27): half the upper offset, so a charge above the part-load threshold ends the buffer where the
-    #: on/off controller holds it on average at 60 s, and the heat pump charges at the COP of the 60 s run.
+    #: dimensionless. Owner decision of 2026-10-19 (hisim-hydronics-fxix.27): half the upper offset, so a charge
+    #: above the part-load threshold ends the buffer where the on/off controller holds it on average at 60 s, and the
+    #: heat pump charges at the COP of the 60 s run.
     SHARE_OF_UPPER_OFFSET_IN_TARGET: ClassVar[float] = 0.5
 
     def __init__(
@@ -566,22 +564,22 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         Returns:
             The three connections from the heating curve.
         """
-        curve_classname = heating_curve.HeatingCurveController.get_classname()
+        curve_classname = "HeatingCurveController"
         return [
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SpaceHeatingSupplyTemperatureSetInCelsius,
                 curve_classname,
-                heating_curve.HeatingCurveController.SpaceHeatingSupplyTemperatureSetInCelsius,
+                "SpaceHeatingSupplyTemperatureSetInCelsius",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.HeatingSeason,
                 curve_classname,
-                heating_curve.HeatingCurveController.HeatingSeason,
+                "HeatingSeason",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.CondensationFloorTemperatureInCelsius,
                 curve_classname,
-                heating_curve.HeatingCurveController.CondensationFloorTemperatureInCelsius,
+                "CondensationFloorTemperatureInCelsius",
             ),
         ]
 
@@ -590,12 +588,12 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     ):
         """Get default connections."""
         connections = []
-        weather_classname = weather.Weather.get_classname()
+        weather_classname = "Weather"
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.DailyAverageOutsideTemperature,
                 weather_classname,
-                weather.Weather.DailyAverageOutsideTemperatures,
+                "DailyAverageOutsideTemperatures",
             )
         )
         return connections
@@ -605,30 +603,29 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
     ):
         """Get simple hot water storage default connections."""
         connections = []
-        hws_classname = simple_water_storage.SimpleHotWaterStorage.get_classname()
+        hws_classname = "SimpleHotWaterStorage"
         # the sensor is the buffer's start-of-step temperature, which no pass of the step moves, so the on/off
         # decision cannot cycle with the temperatures the buffer publishes to its circuits
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.WaterTemperatureInput,
                 hws_classname,
-                simple_water_storage.SimpleHotWaterStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         controller = MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-        buffer = simple_water_storage.SimpleHotWaterStorage
         connections.append(
             ComponentConnection(
                 controller.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
                 hws_classname,
-                buffer.WaterTemperatureAtEndOfStepInCelsius,
+                "WaterTemperatureAtEndOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 controller.WaterTemperatureAtEndOfStepWithoutHeatPumpFromWaterStorageInCelsius,
                 hws_classname,
-                buffer.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
+                "WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius",
             )
         )
         return connections
@@ -642,31 +639,26 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             ``DeliveredThermalPowerSpaceHeatingInWatt`` (the heat pump's ``ThermalOutputPowerSH``) and
             ``ThermalPowerAtMinimumLoadSpaceHeatingInWatt``.
         """
-        # The heat pump's module imports this controller for its own default connections, so this import waits for the call.
-        from hisim.components.more_advanced_heat_pump.heat_pump import (  # pylint: disable=import-outside-toplevel
-            MoreAdvancedHeatPumpHPLib,
-        )
-
         return [
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioSh,
+                "MoreAdvancedHeatPumpHPLib",
+                "ActualPartLoadRatioSh",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ElectricalPowerAtFullLoadSpaceHeatingInWatt,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.ElectricalPowerAtFullLoadSpaceHeatingInWatt,
+                "MoreAdvancedHeatPumpHPLib",
+                "ElectricalPowerAtFullLoadSpaceHeatingInWatt",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.DeliveredThermalPowerSpaceHeatingInWatt,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH,
+                "MoreAdvancedHeatPumpHPLib",
+                "ThermalOutputPowerSH",
             ),
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ThermalPowerAtMinimumLoadSpaceHeatingInWatt,
-                MoreAdvancedHeatPumpHPLib.get_classname(),
-                MoreAdvancedHeatPumpHPLib.ThermalPowerAtMinimumLoadSpaceHeatingInWatt,
+                "MoreAdvancedHeatPumpHPLib",
+                "ThermalPowerAtMinimumLoadSpaceHeatingInWatt",
             ),
         ]
 
@@ -674,24 +666,20 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         self,
     ):
         """Get energy management system default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.controller_l2_energy_management_system"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "L2GenericEnergyManagementSystem")
         connections = []
-        ems_classname = component_class.get_classname()
+        ems_classname = "L2GenericEnergyManagementSystem"
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.SimpleHotWaterStorageTemperatureModifier,
                 ems_classname,
-                component_class.SpaceHeatingWaterStorageTemperatureModifier,
+                "SpaceHeatingWaterStorageTemperatureModifier",
             )
         )
         connections.append(
             ComponentConnection(
                 MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ElectricalPowerTargetFromEnergyManagerInWatt,
                 ems_classname,
-                component_class.HeatPumpElectricalPowerTargetInWatt,
+                "HeatPumpElectricalPowerTargetInWatt",
             )
         )
         return connections
@@ -817,10 +805,10 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
             set_heating_flow_temperature_in_celsius=heating_flow_temperature_from_heat_distribution_system,
             storage_temperature_modifier=0.0,
         )
-        target_temperature_in_celsius = self.space_heating_target_temperature_in_celsius(
-            supply_temperature_set_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            storage_temperature_modifier_in_kelvin=effective_storage_temperature_modifier_in_kelvin,
-            upper_temperature_offset_in_kelvin=self.upper_temperature_offset_for_state_conditions_in_celsius,
+        target_temperature_in_celsius = (
+            heating_flow_temperature_from_heat_distribution_system
+            + effective_storage_temperature_modifier_in_kelvin
+            + self.SHARE_OF_UPPER_OFFSET_IN_TARGET * self.upper_temperature_offset_for_state_conditions_in_celsius
         )
         requested_part_load_ratio = self.space_heating_part_load.next_requested_raising_ratio(
             stsv, device_runs=mode == HeatPumpSpaceHeatingMode.HEATING, target_temperature_in_celsius=target_temperature_in_celsius
@@ -846,10 +834,11 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
                 full_load_electrical_power_in_watt=full_load_electrical_power_in_watt,
                 raised_part_load_ratio=requested_part_load_ratio,
             )
-        target_without_raise_in_celsius = self.space_heating_target_temperature_in_celsius(
-            supply_temperature_set_in_celsius=heating_flow_temperature_from_heat_distribution_system,
-            storage_temperature_modifier_in_kelvin=0.0,
-            upper_temperature_offset_in_kelvin=self.upper_temperature_offset_for_state_conditions_in_celsius,
+        # the target without the energy manager's raise, the same sum with the modifier at 0 K
+        target_without_raise_in_celsius = (
+            heating_flow_temperature_from_heat_distribution_system
+            + 0.0
+            + self.SHARE_OF_UPPER_OFFSET_IN_TARGET * self.upper_temperature_offset_for_state_conditions_in_celsius
         )
         starts = self.estimated_compressor_starts(
             stsv,
@@ -1152,45 +1141,6 @@ class MoreAdvancedHeatPumpHPLibControllerSpaceHeating(
         """
         self.publish(stsv=stsv, state=state)
         self.space_heating_part_load.publish_held(stsv)
-
-    @classmethod
-    def space_heating_target_temperature_in_celsius(
-        cls,
-        *,
-        supply_temperature_set_in_celsius: float,
-        storage_temperature_modifier_in_kelvin: float,
-        upper_temperature_offset_in_kelvin: float,
-    ) -> float:
-        """Return the buffer temperature a space-heating charge ends the step at above the part-load threshold, in °C.
-
-        It is the heating curve's supply temperature, raised by the energy manager's modifier and by half the upper
-        offset of the controller's hysteresis band (:attr:`SHARE_OF_UPPER_OFFSET_IN_TARGET`). Example: a 35 °C supply
-        temperature, a 5 K raise and the default 5 K upper offset give a 42.5 °C target; without a raise 37.5 °C.
-
-        Why half the upper offset (owner decision of 2026-10-19, hisim-hydronics-fxix.27): at 60 s the on/off controller lets the
-        buffer swing up to its switch-off point, the supply temperature plus the upper offset, so the heat pump charges
-        at a hotter outlet and a lower COP than a charge that stops at the supply temperature. A target at the supply
-        temperature made the heat pump's space-heating electricity of the heat-pump twin 4.3 % lower at 900 s than at
-        60 s; at half the upper offset it lies within 1 % (measured 2026-10-19). A target at the switch-off point itself
-        is worse, because the buffer then coasts down to the switch-on point for whole steps. The offset comes from the
-        controller's own band, so a configured band moves the target with it. The raise also lifts the buffer the
-        energy manager uses to store surplus electricity as heat.
-
-        Args:
-            supply_temperature_set_in_celsius: The heating curve's supply temperature, in °C.
-            storage_temperature_modifier_in_kelvin: The energy manager's raise of the buffer, in K; 0 without one.
-            upper_temperature_offset_in_kelvin: How far the buffer may rise above the supply temperature before the
-                on/off controller switches heating off, in K: the configuration's
-                ``upper_temperature_offset_for_state_conditions_in_celsius``.
-
-        Returns:
-            The target, in °C.
-        """
-        return (
-            supply_temperature_set_in_celsius
-            + storage_temperature_modifier_in_kelvin
-            + cls.SHARE_OF_UPPER_OFFSET_IN_TARGET * upper_temperature_offset_in_kelvin
-        )
 
     @staticmethod
     def cooling_target_temperature_in_celsius(

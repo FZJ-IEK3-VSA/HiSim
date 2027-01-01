@@ -19,6 +19,7 @@ from hisim.components.building.description import (
     OpaqueElementDescription,
     WindowDescription,
 )
+from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.config import ComponentID, ConfigBase, describe_config
 from hisim.energy_system.errors import EnergySystemError
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
@@ -209,7 +210,7 @@ class TestTheConfigurationRefuses:
     def test_a_tabula_derivation_of_an_explicit_building(self) -> None:
         """An explicit building has no row, so the TABULA building derivation refuses it instead of failing inside."""
         with pytest.raises(ValueError, match="names no TABULA code"):
-            BuildingDescription.from_tabula(_explicit(_hand_written()))
+            TabulaBuildingDerivation(_explicit(_hand_written()))
 
     def test_an_apartment_override_that_is_not_a_whole_number(self) -> None:
         """R3: 1.5 apartments are refused; 2.0 is a whole number and passes."""
@@ -257,7 +258,7 @@ class TestTheRecordView:
         config = _tabula(absolute_conditioned_floor_area_in_m2=150.0)
         view = config.record_view()
 
-        assert view.description == BuildingDescription.from_tabula(config)
+        assert view.description == TabulaBuildingDerivation(config).description
         assert view.description is not None
         assert (CODE in view.description.source, "medium" in view.description.source) == (True, True)
         assert "absolute_conditioned_floor_area_in_m2 = 150" in view.description.source

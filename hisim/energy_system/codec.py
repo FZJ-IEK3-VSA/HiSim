@@ -50,7 +50,7 @@ from types import NoneType
 from typing import Any, Dict, Mapping, Optional, Tuple, Type
 
 from hisim.config.presets import is_decodable_annotation
-from hisim.config.sizing import AUTO, SizedFieldMetadata, _AutoSize
+from hisim.config.sizing import AUTO, AutoSize, SizedFieldMetadata
 from hisim.energy_system.errors import EnergySystemBindingError, EnergySystemErrorId
 
 
@@ -102,7 +102,7 @@ class ConfigValueCodec:
                 the field, the value and the type expected, and listing the enum's members
                 where the field is enum-typed.
         """
-        if isinstance(value, str) and value == _AutoSize.WIRE_SPELLING:
+        if isinstance(value, str) and value == AutoSize.WIRE_SPELLING:
             return AUTO
         decoder = self._declared_decoder(field_name)
         if decoder is not None:
@@ -146,7 +146,7 @@ class ConfigValueCodec:
         payload: Dict[str, Any] = {}
         for key, value in block.items():
             enum_class = self._enum_type_of(key)
-            if enum_class is None or not isinstance(value, str) or value == _AutoSize.WIRE_SPELLING:
+            if enum_class is None or not isinstance(value, str) or value == AutoSize.WIRE_SPELLING:
                 payload[key] = value
                 continue
             member = self._decode_enum(enum_class, value, f"{location}.{key}", name, key)

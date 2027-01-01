@@ -49,7 +49,7 @@ def test_house_with_idealized_electric_heater_for_testing_heating_demand(
 ) -> None:  # noqa: too-many-statements
     """Test annual heating energy demand against TABULA reference values.
 
-    Builds a household simulation with occupancy (LPG UTSP connector), weather
+    Builds a household simulation with occupancy (LPG connector), weather
     (Aachen), a German single-family-home building, and an idealized electric
     heater, then runs a full year and compares the calculated floor-area-
     normalised heating demand against the TABULA reference value with a 10 %

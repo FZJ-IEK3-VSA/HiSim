@@ -17,6 +17,7 @@ the file that ships.
 import pytest
 
 from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
 from hisim.economics.facts import ComponentCostFacts, ExistingAsset
 from hisim.economics.subsidies import (
     ApplicantProfile,
@@ -186,6 +187,21 @@ class TestTheCatalogueSaysItIsADraft:
         for scheme in IrishCatalogueCase.catalog().schemes:
             assert scheme.display_name is not None, scheme.id
             assert scheme.display_name.endswith(IrishCatalogueCase.MARKER), scheme.id
+
+    def test_every_short_name_is_unique_and_leaves_the_marker_to_the_evidence_fields(self) -> None:
+        """An input's label shows the short name; `evidence_class` and `author` beside it say it is an unexamined AI draft."""
+        schemes = IrishCatalogueCase.catalog().schemes
+        for scheme in schemes:
+            assert scheme.short_name is not None and scheme.display_name is not None, scheme.id
+            assert scheme.display_name.startswith(scheme.short_name) and "AI draft" not in scheme.short_name, scheme.id
+            assert scheme.evidence is not None, scheme.id
+            assert (scheme.evidence.evidence_class, scheme.evidence.authorship.author) == (EvidenceClass.JUDGEMENT, EvidenceAuthor.AI), scheme.id
+        assert len({scheme.short_label for scheme in schemes}) == len(schemes)
+
+    def test_a_scheme_without_a_short_name_is_labelled_with_its_display_name(self) -> None:
+        """The German and Austrian display names are short enough and state no second name."""
+        for scheme in SubsidyCatalog.load("DE").schemes:
+            assert scheme.short_name is None and scheme.short_label == scheme.display_name, scheme.id
 
     def test_every_legal_basis_starts_with_the_marker(self) -> None:
         """The legal basis is what a reviewer checking the scheme against the law reads first."""

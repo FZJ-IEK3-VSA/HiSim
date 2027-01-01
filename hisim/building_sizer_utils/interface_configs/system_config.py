@@ -64,8 +64,9 @@ Inside a system setup the config is translated to live components: the
 matches the file's intended system), ``heat_distribution_system`` selects the
 heat-distribution type, ``share_of_maximum_pv_potential`` drives
 :class:`~hisim.components.generic_pv_system.PVSystemConfig` scaling against the
-building's roof area, and the battery is scaled to the resulting PV peak power
-through the ``pv_peak_power_in_watt`` sizing fact its ``sized_to_pv`` preset reads.
+building's roof area, and the battery is sized from the household's yearly electricity
+consumption and capped at the resulting PV peak power through the sizing facts its
+``sized_to_pv`` preset reads.
 
 Control logic and sizing constraints
 ------------------------------------
@@ -79,8 +80,8 @@ guarantee a battery exists.
 PV capacity is sized as a share of the rooftop potential rather than as an
 absolute value; the absolute peak power is computed downstream from the
 building's roof area and ``share_of_maximum_pv_potential``. The battery
-capacity in turn follows the PV peak power, so storage scales with generation
-rather than with demand.
+capacity is capped at 1.5 kWh per kWp of that peak power (and floored at 10 kWh),
+so storage follows demand up to the generation cap rather than generation alone.
 
 This config carries no battery capacity and no heat-pump power: in the
 ``*_building_sizer.py`` setups that read it, both are always sized

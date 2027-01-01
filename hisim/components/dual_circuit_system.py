@@ -1,35 +1,13 @@
 """Helper classes for dual-circuit system."""
 
-from dataclasses import dataclass
-import enum
 import math
-from typing import ClassVar, Optional, Tuple
+from typing import ClassVar, NamedTuple, Optional, Tuple
 
 from hisim.component import ComponentInput, SingleTimeStepValues
+from hisim import loadtypes as lt
+from hisim.components import shared as shared_code
 from hisim.part_load import PartLoadRule
 from hisim.subcomponents.base import Subcomponent
-
-
-class HeatingMode(enum.Enum):
-    """Heating mode of the district heating component."""
-
-    OFF = 0
-    SPACE_HEATING = 1
-    DOMESTIC_HOT_WATER = 2
-    SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL = 3
-
-
-@dataclass
-class SetTemperatureConfig:
-    """Configuration of set temperatures.
-
-    All temperatures and the hysteresis offset are expressed in degrees Celsius
-    (for an offset, degrees Celsius and kelvin are interchangeable).
-    """
-
-    set_temperature_space_heating_in_celsius: float
-    set_temperature_dhw_in_celsius: Optional[float]
-    hysteresis_water_temperature_offset_in_celsius: Optional[float]
 
 
 class DiverterValve(Subcomponent):
@@ -42,13 +20,13 @@ class DiverterValve(Subcomponent):
     @staticmethod
     def determine_operating_mode(
         with_domestic_hot_water_preparation: bool,
-        current_controller_mode: HeatingMode,
+        current_controller_mode: lt.HeatingMode,
         is_heating_season: bool,
         water_temperature_input_sh_in_celsius: float,
         water_temperature_input_dhw_in_celsius: Optional[float],
-        set_temperatures: SetTemperatureConfig,
+        set_temperatures: shared_code.SetTemperatureConfig,
         parallel_space_heating_and_dhw_option: bool = False,
-    ) -> HeatingMode:
+    ) -> lt.HeatingMode:
         """Return the mode a dual-circuit generator's diverter valve sets for this step, from two water temperatures.
 
         The two temperatures are the space-heating water temperature (a buffer's, the distribution water's, or 0 for
@@ -94,20 +72,20 @@ class DiverterValve(Subcomponent):
                 set_temperature_in_celsius=set_temperatures.set_temperature_dhw_in_celsius,
                 hysteresis_in_kelvin=set_temperatures.hysteresis_water_temperature_offset_in_celsius,
             )
-        mode = HeatingMode.OFF
+        mode = lt.HeatingMode.OFF
 
         if not parallel_space_heating_and_dhw_option:
             if needs_dhw_heating:
-                mode = HeatingMode.DOMESTIC_HOT_WATER  # DHW has priority
+                mode = lt.HeatingMode.DOMESTIC_HOT_WATER  # DHW has priority
             elif needs_space_heating:
-                mode = HeatingMode.SPACE_HEATING
+                mode = lt.HeatingMode.SPACE_HEATING
         else:
             if needs_dhw_heating and needs_space_heating:
-                mode = HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL
+                mode = lt.HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL
             elif needs_dhw_heating:
-                mode = HeatingMode.DOMESTIC_HOT_WATER
+                mode = lt.HeatingMode.DOMESTIC_HOT_WATER
             elif needs_space_heating:
-                mode = HeatingMode.SPACE_HEATING
+                mode = lt.HeatingMode.SPACE_HEATING
 
         return mode
 
@@ -137,15 +115,15 @@ class DiverterValve(Subcomponent):
 
     #: The controller modes in which a hot-water charge is running: the latch keeps it going up to the set temperature,
     #: and a generator runs its hot-water circuit in exactly these modes.
-    CHARGING_MODES: ClassVar[Tuple[HeatingMode, ...]] = (
-        HeatingMode.DOMESTIC_HOT_WATER,
-        HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL,
+    CHARGING_MODES: ClassVar[Tuple[lt.HeatingMode, ...]] = (
+        lt.HeatingMode.DOMESTIC_HOT_WATER,
+        lt.HeatingMode.SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL,
     )
 
     @staticmethod
     def hot_water_charge_needed(
         *,
-        controller_mode: HeatingMode,
+        controller_mode: lt.HeatingMode,
         storage_temperature_in_celsius: float,
         set_temperature_in_celsius: float,
         hysteresis_in_kelvin: float,
@@ -209,8 +187,7 @@ class DiverterValve(Subcomponent):
             )
 
 
-@dataclass(frozen=True)
-class HotWaterPriorityTimer:
+class HotWaterPriorityTimer(NamedTuple):
 
     """Where a hot-water charge stands against its maximum priority time, at the start or the end of a step.
 
@@ -218,7 +195,9 @@ class HotWaterPriorityTimer:
     ``space_heating_interval_left_in_seconds`` how much of the space-heating interval after an interruption is left;
     ``charge_interrupted`` whether a charge waits for its interval to end, so a controller that latches its charge on
     its own mode (the boiler's diverter valve) can keep the charge pending while it heats the space. The idle timer,
-    all zero and not interrupted, is the state of a generator with no charge running.
+    all zero and not interrupted, is the state of a generator with no charge running. A ``NamedTuple``, not a
+    dataclass, because :meth:`HotWaterPriorityLimit.decide` returns one in every pass of every step
+    (``coding_style.md``, §2 rule 12).
     """
 
     charge_time_in_seconds: float = 0.0

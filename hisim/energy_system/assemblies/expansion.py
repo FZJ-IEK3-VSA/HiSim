@@ -125,7 +125,13 @@ class ImportExpander:
                 self.refusals.extend(dataclasses.replace(refusal, key_path=block, owner=reference) for refusal in refused)
                 if selection is None:
                     continue
-                units, refused = member_units(assembly, selection, AddressStep(key, instance_key), origin)
+                units, refused = member_units(
+                    assembly,
+                    selection,
+                    AddressStep(key, instance_key),
+                    origin,
+                    installation_year=written.installation_year,
+                )
                 self.refusals.extend(dataclasses.replace(refusal, key_path=block) for refusal in refused)
                 members.units.extend(units)
                 imports.setdefault(key, []).append(

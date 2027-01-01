@@ -22,7 +22,8 @@ Its shape is §8 of the calculation-request specification (schema version 2)::
       "unpriced_subjects": ["<cost subject>"],
       "costless_subjects": ["<cost subject>"],
       "subject_notes": {"<cost subject>": "<sentence>"},
-      "replaces_subjects": {"<cost subject>": ["<reference cost subject>"]}
+      "replaces_subjects": {"<cost subject>": ["<reference cost subject>"]},
+      "energy_effect_not_simulated": ["<measure id>"]
     }
 
 :meth:`MappingReport.assert_complete` is the invariant as a check rather than as a promise: it
@@ -36,6 +37,7 @@ from typing import Any, ClassVar, Dict, Iterator, List, Mapping, Optional, Seque
 
 from hisim.hisim_commit import HiSimCommit
 from hisim.renovisor import TRANSLATOR_VERSION
+from hisim.renovisor.apply_types import MeasureLine
 from hisim.renovisor.contract import ContractFiles
 from hisim.renovisor.inventory import InventoryPaths, MissingFromContract
 from hisim.renovisor.vocabulary import ReportStatus
@@ -122,6 +124,11 @@ class MappingReport:
     #: replaces (hisim-ryw1): the external insulation replaces ``envelope_facade``.
     REPLACES_SUBJECTS_FIELD: ClassVar[str] = "replaces_subjects"
 
+    #: The key listing the measures the translation acts on whose energy effect HiSim does not simulate
+    #: (:attr:`MeasureLine.energy_effect_not_simulated`), in package order: their cost is counted and their
+    #: effect on energy use is left out, which ``result.json`` and ``economics_result.json`` flag.
+    ENERGY_EFFECT_NOT_SIMULATED_FIELD: ClassVar[str] = "energy_effect_not_simulated"
+
     #: The key of the measure half, one entry per measure of the package in package order.
     MEASURES_FIELD: ClassVar[str] = "measures"
 
@@ -153,6 +160,7 @@ class MappingReport:
         self._costless_subjects: List[str] = []
         self._subject_notes: Dict[str, str] = {}
         self._replaces_subjects: Dict[str, List[str]] = {}
+        self._energy_effect_not_simulated: List[str] = []
         self.base_file: Optional[str] = None
         self.energy_system_file: Optional[str] = None
 
@@ -223,9 +231,20 @@ class MappingReport:
         """Return every field line, sorted by path."""
         return tuple(sorted(self._fields.values(), key=lambda entry: entry.path))
 
-    def set_measures(self, measures: List[Dict[str, Any]]) -> None:
-        """Store the measure half of the report, as :mod:`hisim.renovisor.apply` produced it."""
-        self._measures = list(measures)
+    def set_measures(self, measures: Sequence[MeasureLine]) -> None:
+        """Store the measure half of the report, as :mod:`hisim.renovisor.apply` produced it.
+
+        The measures of the lines the translation acts on (:attr:`ACTED_ON_STATUSES`) that state
+        ``energy_effect_not_simulated`` become the report's list of that name. A listed measure
+        (``not_implemented_yet``) is acted on by nothing and is not in it, whatever its line states.
+
+        Args:
+            measures: One line per measure of the package, in package order.
+        """
+        self._measures = [line.to_json() for line in measures]
+        self._energy_effect_not_simulated = [
+            line.id for line in measures if line.energy_effect_not_simulated and line.status in self.ACTED_ON_STATUSES
+        ]
 
     def measures(self) -> Tuple[Dict[str, Any], ...]:
         """Return the measure entries, in package order."""
@@ -262,6 +281,10 @@ class MappingReport:
             subjects: The subject names, in the order the package added them.
         """
         self._unpriced_subjects = list(subjects)
+
+    def energy_effect_not_simulated(self) -> Tuple[str, ...]:
+        """Return the acted-on measures whose energy effect HiSim does not simulate, in package order."""
+        return tuple(self._energy_effect_not_simulated)
 
     def unpriced_subjects(self) -> Tuple[str, ...]:
         """Return the cost subjects with no price behind them, in package order."""
@@ -326,6 +349,7 @@ class MappingReport:
             self.COSTLESS_SUBJECTS_FIELD: list(self._costless_subjects),
             self.SUBJECT_NOTES_FIELD: self.subject_notes(),
             self.REPLACES_SUBJECTS_FIELD: self.replaces_subjects(),
+            self.ENERGY_EFFECT_NOT_SIMULATED_FIELD: list(self._energy_effect_not_simulated),
         }
 
     @classmethod

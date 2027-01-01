@@ -19,7 +19,8 @@ import pytest
 from hisim.economics.evaluator import SubjectCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.staged import InvestmentOverride, Stage, StagedEvaluator, StagedResult
-from hisim.economics.staged_document import CostGroup, StagedDocument, UnpricedInvestment
+from hisim.economics.staged_document import CostGroup, StagedDocument
+from hisim.economics.staged_figures import UnpricedInvestment
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import ComponentType, Units
 

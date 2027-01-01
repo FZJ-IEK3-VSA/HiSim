@@ -16,7 +16,6 @@ import pytest
 
 from hisim import component as cp
 from hisim import loadtypes as lt
-from hisim.components.heat_distribution_system import HeatDistributionSystemType
 from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     AccumulatedStarts,
     HeatPumpSpaceHeatingMode,
@@ -33,6 +32,7 @@ from hisim.config import ComponentID, SizingContext, resolve_all
 from hisim.config.laws import ConfigSizingError, SizingError
 from hisim.loadtypes import InstallationLocation
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 from tests import functions_for_testing as fft
 from tests.test_energy_system_explicit_sizes import PinnedTwin
 

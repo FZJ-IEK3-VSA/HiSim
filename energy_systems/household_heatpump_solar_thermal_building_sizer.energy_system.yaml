@@ -6,7 +6,7 @@ setup_kind: residential
 description: Basic household system setup. Shows how to set up a standard system.
 components:
   Building:
-    class: hisim.components.building.building.Building
+    class: hisim.components.building.Building
     preset: german_single_family_home
     config:
       number_of_apartments: 1.0
@@ -61,8 +61,23 @@ components:
     inputs:
       - Weather
       - RoomThermostat
+  MoreAdvancedHeatPumpHPLibControllerSH:
+    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+    preset: standard
+    inputs:
+      - MoreAdvancedHeatPumpHPLib
+      - HeatingCurveController
+      - Weather
+      - SimpleHotWaterStorage
+  HeatPumpControllerDHW:
+    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerDHW
+    preset: standard
+    inputs:
+      - MoreAdvancedHeatPumpHPLib
+      - MoreAdvancedHeatPumpHPLibControllerSH
+      - DHWStorage
   MoreAdvancedHeatPumpHPLib:
-    class: hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib
+    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib
     preset: air_water
     config:
       with_domestic_hot_water_preparation: true
@@ -71,10 +86,16 @@ components:
       - HeatPumpControllerDHW
       - DHWStorage
       - SimpleHotWaterStorage
+      - input: PressureOutsideInPascal
+        from: Weather.Pressure
+      - input: RelativeHumidityOutsideInPercent
+        from: Weather.RelativeHumidity
       - input: TemperatureAmbient
-        from: Weather.DailyAverageOutsideTemperatures
+        from: Weather.TemperatureOutside
       - input: TemperatureInputPrimary
-        from: Weather.DailyAverageOutsideTemperatures
+        from: Weather.TemperatureOutside
+      - input: TemperatureOutsideInCelsius
+        from: Weather.TemperatureOutside
   SimpleHotWaterStorage:
     class: hisim.components.simple_water_storage.SimpleHotWaterStorage
     preset: buffer
@@ -238,18 +259,3 @@ components:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 1
         dispatch: {}
-  MoreAdvancedHeatPumpHPLibControllerSH:
-    class: hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
-    preset: standard
-    inputs:
-      - MoreAdvancedHeatPumpHPLib
-      - HeatingCurveController
-      - Weather
-      - SimpleHotWaterStorage
-  HeatPumpControllerDHW:
-    class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
-    preset: standard
-    inputs:
-      - MoreAdvancedHeatPumpHPLib
-      - MoreAdvancedHeatPumpHPLibControllerSH
-      - DHWStorage

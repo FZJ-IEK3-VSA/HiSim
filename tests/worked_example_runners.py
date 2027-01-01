@@ -1054,7 +1054,8 @@ def _staged_plan(inputs: Dict[str, Any]) -> List[Any]:
                     # then assumes for the old unit is
                     # `ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS`, because an
                     # override states a price and not a lifetime.
-                    replacement_cost_override_in_euro=baseline.investment_cost_override_in_euro,
+                    # The workbooks state no removal cost; without a device row it must be stated, and 0 is it.
+                    replacement_cost_override_in_euro=baseline.investment_cost_override_in_euro, removal_cost_in_euro=UncertainValue.exact(0.0),
                 )
             ]
         )
@@ -1135,9 +1136,7 @@ def _staged_values(inputs: Dict[str, Any], database: CostDatabase) -> Dict[str, 
     perspective = Perspective(
         id="worked_example",
         installation_context=(
-            InstallationContext.BROWNFIELD
-            if bool(inputs.get("register_the_baseline_device", False))
-            else InstallationContext.GREENFIELD
+            InstallationContext.BROWNFIELD if bool(inputs.get("register_the_baseline_device", False)) else InstallationContext.GREENFIELD
         ),
         subsidy_mode=SubsidyMode.full() if catalog is not None else SubsidyMode.none(),
         financing=financing,
@@ -1154,7 +1153,8 @@ def _staged_values(inputs: Dict[str, Any], database: CostDatabase) -> Dict[str, 
         "eac_delta_in_euro": result.comparison.equivalent_annual_cost_delta_in_euro.best_estimate,
         "annuity_factor": parameters.annuity_factor(),
     }
-    payback = result.comparison.discounted_payback_years.get("best_estimate")
+    assert result.comparison.discounted_payback_years is not None
+    payback = result.comparison.discounted_payback_years.best_estimate
     if payback is not None:
         values["discounted_payback_year"] = float(payback)
     if len(stages) == 1:

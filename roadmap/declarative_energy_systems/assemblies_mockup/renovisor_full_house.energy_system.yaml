@@ -46,7 +46,7 @@ components:
 
   Building:
     order: 1
-    class: hisim.components.building.building.Building
+    class: hisim.components.building.Building
     constructor:                                    # R: house.building.tabula_building_code | derived from
       for_tabula_code:                              #    building_type + construction_year + retrofit_status (+ country)
         building_code: IE.N.SFH.04.Gen.ReEx.001.001

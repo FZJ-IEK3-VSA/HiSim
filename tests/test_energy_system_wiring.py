@@ -35,6 +35,7 @@ from hisim.energy_system.channels import FeedRequest
 from hisim.energy_system.document import RawDocument
 from hisim.energy_system.errors import (
     EnergySystemFormatError,
+    EnergySystemPreparationError,
     EnergySystemWiringError,
 )
 from hisim.energy_system.executor import EnergySystemExecutor
@@ -442,6 +443,46 @@ def test_an_input_fed_by_two_sources_is_rejected(tmp_path: Path) -> None:
 
 
 @pytest.mark.base
+def test_a_version_three_file_with_explicit_old_boiler_ports_is_refused_without_is_modulating(tmp_path: Path) -> None:
+    """An old explicit-port boiler file lacks IsModulating, and the mandatory input must be refused, not defaulted.
+
+    The fixture uses the literal historical port names old version-3 files carry, so renaming a production constant
+    cannot silently rewrite the fixture and keep it passing. The compatibility policy of hisim-ef6u is to refuse the
+    half-wired file and name the missing input, never to guess an efficiency law for an on/off burner.
+    """
+    source = Path(__file__).resolve().parents[1] / "energy_systems" / "basic_household_only_heating.energy_system.yaml"
+    controller = "ModulatingBoilerController"
+    old_item = f"      - {controller}\n      - SimpleHotWaterStorage\n"
+    explicit_inputs = "\n".join(
+        f"      - input: {input_name}\n        from: {controller}.{output_name}"
+        for input_name, output_name in (
+            ("ControlSignal", "ControlSignalToGenericBoiler"),
+            ("OperatingMode", "OperatingMode"),
+            ("TemperatureDelta", "TemperatureDelta"),
+            ("SupplyTemperatureSetForDHWInCelsius", "SupplyTemperatureSetForDHWInCelsius"),
+            ("RequestedPartLoadRatioDhw", "RequestedPartLoadRatioDhw"),
+            ("RequestedPartLoadRatioSh", "RequestedPartLoadRatioSh"),
+            ("ControlSignalForSpaceHeatingRemainder", "ControlSignalForSpaceHeatingRemainder"),
+            ("TemperatureDeltaForSpaceHeatingRemainderInKelvin", "TemperatureDeltaForSpaceHeatingRemainderInKelvin"),
+        )
+    )
+    text = source.read_text(encoding="utf-8")
+    assert old_item in text
+    text = text.replace(
+        old_item,
+        explicit_inputs + "\n      - SimpleHotWaterStorage\n",
+        1,
+    )
+    model = EnergySystemReader.build(RawDocument.parse_text(text, "inline"), "inline")
+    parameters = SimulationParameters.one_day_only(2021, 900)
+    parameters.result_directory = str(tmp_path / "results")
+    with pytest.raises(EnergySystemWiringError) as failure:
+        EnergySystemExecutor(model, parameters).build()
+    assert failure.value.error_id.value == "EF-31"
+    assert "CondensingGasBoiler.IsModulating" in str(failure.value)
+
+
+@pytest.mark.base
 def test_a_mandatory_input_nothing_feeds_is_rejected(tmp_path: Path) -> None:
     """Catches a half-wired system starting and producing numbers from an unconnected port.
 
@@ -615,12 +656,14 @@ def test_mixing_wires_and_feeds_between_one_pair_is_rejected(tmp_path: Path) -> 
 
 
 @pytest.mark.base
-def test_a_component_whose_constructor_refuses_its_configuration_is_rejected(tmp_path: Path) -> None:
-    """Catches a construction failure surfacing as a bare traceback out of a component module.
+def test_a_configuration_the_preparation_cannot_prepare_is_rejected_at_its_entry(tmp_path: Path) -> None:
+    """Catches a preparation failure surfacing as a bare traceback out of a component module.
 
     A configuration can be complete, correctly typed and still impossible — a load profile that
-    does not exist, a device the catalogue has never heard of — and the author needs to be told
-    which entry of which file caused it.
+    does not exist — and the author needs to be told which entry of which file caused it. The
+    preparation phase reads the profile before anything is sized or built,
+    so it refuses the entry (``EF-4L``); a constructor's
+    refusal (``EF-33``) is pinned in ``tests/rules/test_wiring.py``.
     """
     entries = """  occupancy:
     class: hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector
@@ -629,11 +672,11 @@ def test_a_component_whose_constructor_refuses_its_configuration_is_rejected(tmp
       name_of_predefined_loadprofile: NoSuchHousehold
 """
 
-    with pytest.raises(EnergySystemWiringError) as failure:
+    with pytest.raises(EnergySystemPreparationError) as failure:
         Systems.build(entries, tmp_path)
 
-    assert failure.value.error_id.value == "EF-33"
-    assert "occupancy" in str(failure.value)
+    assert failure.value.error_id.value == "EF-4L"
+    assert failure.value.location == "components.occupancy"
     assert "NoSuchHousehold" in str(failure.value)
 
 

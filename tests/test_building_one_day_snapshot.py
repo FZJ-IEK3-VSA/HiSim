@@ -44,7 +44,7 @@ How the run is driven:
   (a larger absolute conditioned floor area, plus window opening enabled and lowered set
   temperatures) that reaches the scaling branches and the window-opening branch the default
   configuration never takes. Between them the day covers heating, free float, overheating
-  with a cooling demand, and an open-window indoor-air override.
+  with a cooling demand, and airing through open windows.
 
 The solar-gain cache is redirected into a temporary directory for this module
 (``HISIM_CACHE_DIRECTORIES``, one entry), so that neither run writes into the working tree. It is a redirect
@@ -437,12 +437,12 @@ class OneDaySnapshot:
         The default variant is the factory default single-family home, which is what every
         household system setup uses. The scaled variant enlarges the absolute conditioned
         floor area -- reaching the scaling branches of the area and conductance derivation.
-        It additionally enables window opening and lowers the initial and cooling set
-        temperatures, because the branches guarded by them (the indoor-air override on an
-        open window, and the cooling side of the theoretical thermal demand) are unreachable
-        at the default setpoints on any synthetic winter day: the default building simply
-        never gets to 25 degrees. Lowering the setpoints buys both branches without adding a
-        third simulation run. Its heating set temperature stays at the default 20 °C, equal to the lowered cooling set
+        It additionally enables window opening and lowers the initial, window-closing and
+        cooling set temperatures, because the branches guarded by them (airing an open window
+        in the 5R1C solve, and the cooling side of the theoretical thermal demand) are
+        unreachable at the default setpoints on any synthetic winter day: the default building
+        simply never gets to 25 degrees. Lowering the setpoints buys both branches without
+        adding a third simulation run. Its heating set temperature stays at the default 20 °C, equal to the lowered cooling set
         temperature, which the building allows: one day heats and the next cools, never both. Both branches lie outside
         the heating season, which ends with :attr:`SyntheticDayProfiles.HEATING_SEASON_LAST_TIMESTEP`.
         """
@@ -459,6 +459,7 @@ class OneDaySnapshot:
                 absolute_conditioned_floor_area_in_m2=cls.SCALED_ABSOLUTE_CONDITIONED_FLOOR_AREA_IN_M2,
                 enable_opening_windows=True,
                 initial_internal_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
+                window_closing_temperature_in_celsius=cls.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS,
             )
         # The technical room's location follows from the TABULA row; resolving sizes it, the only field left AUTO.
         return config.resolve(SizingContext())

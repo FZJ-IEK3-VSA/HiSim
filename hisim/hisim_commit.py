@@ -8,7 +8,7 @@ Example::
 
     from hisim.hisim_commit import HiSimCommit
 
-    HiSimCommit.of()  # "8f307a5", or None when no source states a commit
+    HiSimCommit.of()  # "8f307a53e", or None when no source states a commit
 """
 
 import functools
@@ -35,8 +35,10 @@ class HiSimCommit:
        on purpose: the file carries the hash and no trailing newline;
     2. the ``HISIM_COMMIT`` environment variable, for a container run whose orchestrator knows
        the revision but whose image was built without the file;
-    3. ``git rev-parse --short HEAD`` in the checkout, which is the developer case and is
-       unchanged in behaviour, including the ``None`` it returns when there is no git.
+    3. ``git rev-parse HEAD`` in the checkout itself — not in an enclosing repository — which is
+       the developer case; the full hash is shortened to :attr:`SHORT_LENGTH`. It answers
+       ``None`` when there is no git, when git hangs, or when the directory holding ``hisim`` is
+       not the top level of the repository git reports.
 
     ``None`` stays a legitimate answer throughout: a checkout without git, an installed package
     outside a repository, an image built without either marker. A calculation is never failed over
@@ -62,14 +64,14 @@ class HiSimCommit:
     #: than merely uninformative; :meth:`or_unknown` is what such a caller uses.
     UNKNOWN: ClassVar[str] = "unknown"
 
-    #: How many characters of a full hash the short form keeps, so the three sources agree on
-    #: one spelling. Git's own ``--short`` default is seven; a baked file is normally already
-    #: short and is truncated only when it carries a full hash.
-    SHORT_LENGTH: ClassVar[int] = 7
+    #: How many characters of a full hash the short form keeps, so all three sources (git,
+    #: environment, and baked file) agree on one spelling (owner decision 2026-12-18: 9 chars,
+    #: matching git's auto-abbreviated length in HiSim). A baked file or env var that is already
+    #: short is kept as given and truncated only when it carries a full 40- or 64-hex hash.
+    SHORT_LENGTH: ClassVar[int] = 9
 
     #: Seconds after which the git lookup is abandoned and answers ``None``. Provenance must never
     #: stall a calculation, so a git that hangs (a network file system, a lock) counts as no git.
-    #: ``RunMetadata`` (``hisim.energy_system.metadata``) uses the same limit for its own lookup.
     GIT_TIMEOUT_SECONDS: ClassVar[int] = 10
 
     @classmethod
@@ -78,10 +80,10 @@ class HiSimCommit:
 
         Returns:
             The commit as the baked file, the environment or git gives it, shortened to
-            :attr:`SHORT_LENGTH` when it is a full 40-character hash; ``None`` when no source
-            answers.
+            :attr:`SHORT_LENGTH` when it is a full 40- or 64-character hex hash; ``None`` when no
+            source answers.
         """
-        for candidate in (cls._baked(), cls._environment(), cls._git()):
+        for candidate in (cls._baked(), cls._environment(), cls.full_commit()):
             if candidate:
                 return cls._shortened(candidate)
         return None
@@ -111,39 +113,49 @@ class HiSimCommit:
         return (os.environ.get(cls.COMMIT_VARIABLE) or "").strip() or None
 
     @classmethod
-    def _git(cls) -> Optional[str]:
-        """Return the short commit hash of the checkout, or ``None`` when there is no git.
+    def full_commit(cls) -> Optional[str]:
+        """Return the full commit hash of :attr:`ROOT`'s own git checkout, or ``None``.
 
-        Asked once per process and per :attr:`ROOT` (:meth:`_git_at`): the lookup is a ``git``
-        subprocess, and a probe run reaches it twice per probe through
-        :meth:`MappingReport.to_json`.
+        Answers ``None`` when there is no git, when git exceeds :attr:`GIT_TIMEOUT_SECONDS`, or
+        when :attr:`ROOT` is not the top level of the repository git reports (preventing an
+        enclosing repository's commit from leaking into an installed package). Asked once per
+        process and per :attr:`ROOT` (:meth:`_git_at`).
         """
         return cls._git_at(cls.ROOT)
 
     @staticmethod
     @functools.lru_cache(maxsize=None)
     def _git_at(root: Path) -> Optional[str]:
-        """Return ``git rev-parse --short HEAD`` in *root*, remembered for the life of the process.
+        """Return the full ``HEAD`` commit of *root*'s own repository, remembered per process.
 
-        The memo is safe because the answer is a process-lifetime constant in every case that
-        matters: the code a process runs is the code it imported when it started, so a checkout
-        moved to another commit underneath a running process would make a fresh answer *less*
-        true of that process, not more; and where there is no git (an image, an installed package)
-        the ``None`` does not change either. Keyed on the root, so a caller that points
-        :attr:`ROOT` somewhere else is asked afresh. :meth:`forget` clears it. A git that runs
-        longer than :attr:`GIT_TIMEOUT_SECONDS` answers ``None``, like a missing one.
+        Runs a single ``git rev-parse --show-toplevel HEAD`` subprocess under one
+        :attr:`GIT_TIMEOUT_SECONDS` budget and requires the reported top level to match *root*
+        itself, so a package installed inside another working tree (e.g. a virtual environment
+        inside a project checkout) answers ``None`` rather than that tree's commit. Keyed on
+        *root*; :meth:`forget` clears the cache.
         """
         try:
             completed = subprocess.run(  # nosec B603 B607 - fixed argv, no shell, short timeout
-                ["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+                ["git", "-C", str(root), "rev-parse", "--show-toplevel", "HEAD"],
                 check=True,
                 capture_output=True,
-                text=True,
                 timeout=HiSimCommit.GIT_TIMEOUT_SECONDS,
             )
         except (OSError, subprocess.SubprocessError):
             return None
-        return completed.stdout.strip() or None
+        lines = completed.stdout.decode("utf-8", errors="surrogateescape").splitlines()
+        if len(lines) < 2:
+            return None
+        toplevel = lines[0].rstrip("\r\n")
+        commit = lines[1].strip()
+        if not toplevel or not commit:
+            return None
+        try:
+            if Path(toplevel).resolve() != Path(root).resolve():
+                return None
+        except OSError:
+            return None
+        return commit
 
     @classmethod
     def forget(cls) -> None:
@@ -152,8 +164,8 @@ class HiSimCommit:
 
     @classmethod
     def _shortened(cls, commit: str) -> str:
-        """One spelling for all three sources: a full hash is truncated, anything else is kept."""
+        """One spelling for all three sources: a full SHA-1/SHA-256 hash is truncated, anything else is kept."""
         stripped = commit.strip()
-        if len(stripped) == 40 and all(character in "0123456789abcdef" for character in stripped.lower()):
+        if len(stripped) in (40, 64) and all(character in "0123456789abcdef" for character in stripped.lower()):
             return stripped[: cls.SHORT_LENGTH]
         return stripped

@@ -394,12 +394,12 @@ def main_cli() -> None:
     if config["mode"] == "energy_system":
         energy_system = get_required_config_value(config, "energy_system")
         simulation = get_required_config_value(config, "simulation")
-        print(f"Running energy system {energy_system} with simulation parameters {simulation}")
+        log.information(f"Running energy system {energy_system} with simulation parameters {simulation}")
         run_energy_system(energy_system, simulation)
         return
 
     module_file = get_required_config_value(config, "module_file")
-    print(f"Calling setup_function from {module_file}")
+    log.information(f"Calling setup_function from {module_file}")
     with CalculationScope.open(label=module_file):
         my_sim = initialize_from_python(
             path_to_module=module_file,

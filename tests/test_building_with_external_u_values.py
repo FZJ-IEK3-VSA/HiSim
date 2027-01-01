@@ -54,16 +54,17 @@ class BuildingUValueResults(NamedTuple):
 # The U-values come directly from the TABULA dataset (U_Actual_*_1 columns of
 # episcope-tabula.csv); total_heat_conductance_transmission and
 # max_thermal_building_demand_in_watt are derived from the TABULA envelope data
-# with the default building configuration.  Hardcoding these lets the first
-# simulation run be validated against the TABULA reference instead of against a
+# with the default building configuration, using each element's U-value-times-area-weighted
+# transmission adjustment factor over its positive-area sub-elements. Hardcoding these lets
+# the first simulation run be validated against the TABULA reference instead of against a
 # second self-referential run, so a regression in the TABULA defaults would be
 # caught rather than masked.
 EXPECTED_U_VALUE_WALL: float = 0.234  # U_Actual_Wall_1   [W/(m²·K)]
 EXPECTED_U_VALUE_WINDOW: float = 1.3  # U_Actual_Window_1 [W/(m²·K)]
 EXPECTED_U_VALUE_DOOR: float = 1.3  # U_Actual_Door_1   [W/(m²·K)]
 EXPECTED_U_VALUE_ROOF: float = 0.41  # U_Actual_Roof_1   [W/(m²·K)]
-EXPECTED_TOTAL_HEAT_CONDUCTANCE_TRANSMISSION: float = 206.4898  # [W/K]
-EXPECTED_MAX_THERMAL_BUILDING_DEMAND_IN_WATT: float = 7780.7522  # [W]
+EXPECTED_TOTAL_HEAT_CONDUCTANCE_TRANSMISSION: float = 204.6367  # [W/K]
+EXPECTED_MAX_THERMAL_BUILDING_DEMAND_IN_WATT: float = 7727.0123  # [W]
 
 
 def _build_components(

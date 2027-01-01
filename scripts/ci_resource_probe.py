@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure one GitHub Actions job's wall time, CPU time and peak memory.
+r"""Measure one GitHub Actions job's wall time, CPU time and peak memory.
 
 Called twice per job by ``.github/actions/resource-monitor``: once as ``start`` before the
 job's real work, once as ``report`` after it. ``start`` records a baseline in a state file;
@@ -7,7 +7,7 @@ job's real work, once as ``report`` after it. ``start`` records a baseline in a 
 short table into the job summary::
 
     python3 scripts/ci_resource_probe.py start  --state-dir "$RUNNER_TEMP/ci-resource-monitor"
-    python3 scripts/ci_resource_probe.py report --state-dir "$RUNNER_TEMP/ci-resource-monitor" \\
+    python3 scripts/ci_resource_probe.py report --state-dir "$RUNNER_TEMP/ci-resource-monitor" \
         --scope base --out metrics.json
 
 The numbers come from cgroup v2, which the kernel maintains for free: ``memory.peak`` is a
@@ -58,10 +58,11 @@ class MeasurementMethod(str, Enum):
     """How a given number was obtained, recorded alongside it in the JSON record.
 
     A consumer needs this to know what it is comparing: ``CGROUP_PEAK`` is an exact
-    kernel-maintained high-water mark for this job alone, while ``SAMPLED_MEMINFO`` is the
-    largest value a twice-a-second sampler happened to observe for the whole machine, so it
-    both misses short spikes and includes the runner agent. Mixing the two in one trend line
-    would invent regressions that never happened.
+    kernel-maintained high-water mark for the job's cgroup, though it may include memory used
+    before this job started because the probe cannot reset it across steps, while
+    ``SAMPLED_MEMINFO`` is the largest value a twice-a-second sampler happened to observe
+    for the whole machine, so it both misses short spikes and includes the runner agent.
+    Mixing the two in one trend line would invent regressions that never happened.
     """
 
     CGROUP_PEAK = "cgroup.memory.peak"
@@ -94,6 +95,7 @@ class CgroupV2Reader:
     MEMORY_PROBE_FILE = "memory.current"
 
     def __init__(self) -> None:
+        """Resolve the cgroup directory to read."""
         self.path: Optional[Path] = self._resolve_path()
 
     @classmethod
@@ -153,23 +155,21 @@ class CgroupV2Reader:
         return None
 
     def reset_peak(self) -> bool:
-        """Try to zero ``memory.peak`` so the reported peak covers only this job.
+        """Report whether ``memory.peak`` can be reset for this job across probe steps.
 
-        Kernels from 6.8 accept a write here as "forget the old high-water mark". Where the
-        write is refused -- an older kernel, or a read-only mount in a container -- the peak
-        still includes whatever the runner agent touched before the job started, which is why
-        ``start`` also records ``memory.current`` as a baseline for the reader to judge by.
+        Before Linux 6.12 ``memory.peak`` is read-only. Since 6.12 a write of ``0`` resets
+        the high-water mark only for the descriptor that wrote it, while a new descriptor
+        still reads the cgroup's old mark. Because ``start`` and ``report`` run as separate
+        processes, a reset in ``start`` cannot affect the peak ``report`` sees, and no
+        persistent holder process is kept. So this returns False and the peak may include
+        whatever the runner agent or an earlier job of the persistent runner touched before
+        this job started; ``start`` records ``memory.current`` as a baseline for the reader
+        to judge by.
 
         Returns:
-            True if the reset was accepted, False otherwise.
+            Always False: the peak is not reset for this job.
         """
-        if self.path is None:
-            return False
-        try:
-            (self.path / "memory.peak").write_text("", encoding="utf-8")
-            return True
-        except OSError:
-            return False
+        return False
 
 
 class SystemFacts:
@@ -269,6 +269,7 @@ class FallbackSampler:
     SHUTDOWN_TIMEOUT_SECONDS = 3.0
 
     def __init__(self, state_dir: Path) -> None:
+        """Keep the sampler's pid and peak files under ``state_dir``."""
         self.state_dir = state_dir
         self.pid_file = state_dir / self.PID_FILENAME
         self.peak_file = state_dir / self.PEAK_FILENAME
@@ -412,6 +413,7 @@ class ResourceProbe:
     BYTES_PER_GIB = 1024 ** 3
 
     def __init__(self, state_dir: Path) -> None:
+        """Keep the shared state file and fallback sampler under ``state_dir``."""
         self.state_dir = state_dir
         self.state_file = state_dir / self.STATE_FILENAME
         self.sampler = FallbackSampler(state_dir)
@@ -493,6 +495,7 @@ class ResourceProbe:
             "cpu_count": cpu_count,
             "peak_memory_bytes": peak_bytes,
             "peak_memory_method": peak_method.value,
+            "peak_was_reset": state.get("peak_was_reset", False),
             "baseline_memory_bytes": state.get("baseline_memory_bytes"),
             "memory_total_bytes": memory_total,
             "in_container": Path("/.dockerenv").exists(),

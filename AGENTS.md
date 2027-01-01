@@ -9,8 +9,8 @@ Where each document belongs -- the root, the binding guidelines in `system_docs/
 ## Guidelines for coding
 - All result files should always end up in the results directory directly underneath the repository directory. If that directory doesn't exist it needs to be created.
 - No test should leave any calculation artefact in any other directory
-- Exception — cache directories (hisim-renovisor-translator-epc.22): the directories listed in `SimulationParameters.cache_directories` (or, when the parameters list none, the `HISIM_CACHE_DIRECTORIES` environment variable, the one variable naming cache directories; `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are refused) are shared state, not output, and are exempt from both rules above. A cache entry is content-keyed and deterministic; keeping it across calculations is wanted. Its location must be a declared directory, never the repository working tree.
-- When components expose string constants for field names, connection names, output names, or class-derived identifiers, reference those constants instead of duplicating the literal strings. This keeps connections safe when the constants are renamed or adjusted.
+- Exception — cache directories (hisim-renovisor-translator-epc.22): the directories listed in `SimulationParameters.cache_directories` (or, when the parameters list none, the `HISIM_CACHE_DIRECTORIES` environment variable, the one variable naming cache directories; `HISIM_CACHE_DIR` and `HISIM_CACHE_SHARED_DIR` are refused) are shared state, not output, and are exempt from both rules above. A cache entry is content-keyed and deterministic; keeping it across calculations is wanted. The default is the git-ignored `.hisim-cache` at the root of the checkout; an installed HiSim has none and refuses a run that names no cache directory. No other place in the working tree may hold a cache, and nothing under `hisim/inputs` may.
+- When components expose string constants for field names, connection names, output names, or class-derived identifiers, reference those constants instead of duplicating the literal strings. This keeps connections safe when the constants are renamed or adjusted. Exception: a default connection names its partner's class and output by string, so that no component imports another one for its wiring; `tests/test_default_connection_names.py` checks every such name.
 - Every name that holds a physical quantity carries its unit: Python variables, attributes, function parameters,
   config fields, constants, component input and output names, KPI helpers and test helpers alike. Spell it as the
   suffix the code already uses most, `_in_<unit>`: `thermal_power_in_watt`, `temperature_in_celsius`,
@@ -85,7 +85,8 @@ and what a test must prove.
 - `buildingtest` — systematic sweep of the building component. Slow. Avoid.
 - `system_setups` — runs full system setups end to end. Slow. Avoid.
 - `mpc` — model-predictive-control system tests. Slow. Avoid.
-- `utsp` — exercises the LPG/UTSP connector. **Networked + requires credentials.** Avoid.
+- `local_lpg` — one household computed by the local LoadProfileGenerator and two downloaded from the backend's pylpg service
+  (skipped without `RENOVISOR_LPG_KEY`), minutes per test. Slow. Avoid.
 - `renovisor_probes` — the RenoVisor tests that read the capability document or the translation map
   (session fixtures in `tests/renovisor/conftest.py`). The first test builds the whole probe set, about
   100 s; run it when you change the translator, the catalogue or the capability document. Run without
@@ -96,16 +97,16 @@ and what a test must prove.
 
 Deselect the slow/networked ones explicitly when running a broader-than-base subset, e.g.:
 ```bash
-pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not system_setups and not mpc and not utsp" -n 32 -q
+pytest -m "not extendedbase and not extendedbase2 and not buildingtest and not system_setups and not mpc and not local_lpg" -n 32 -q
 ```
 
 ## Do NOT touch
 
 - **Large reference result files** — anything under `system_setups/results/` and any committed reference CSVs used for regression comparison. Don't regenerate, reformat, or "clean up" these; tests compare against them.
 - **Bulk input data** under `hisim/inputs/` (weather `NSRDB_15min`/`dwd_*`, `photovoltaic/data_processed`, housing tabula CSVs, load profiles). These are reference datasets, not editable source.
-- **The UTSP / LPG connector config** (`hisim/components/loadprofilegenerator_utsp_connector.py` and its config) — it talks to an external service.
+- **The LPG connector config** (`hisim/components/loadprofilegenerator_utsp_connector.py` and its config) — it drives the LoadProfileGenerator, and its fields key the cached profiles.
 - **`obsolete/`** — frozen text. Never edit it and never import from it, not even to fix a call to a symbol that has been deleted.
-- **Anything requiring external credentials** — `UTSP_URL` / `UTSP_API_KEY` (set via a `.env` file or env vars). Don't hardcode, commit, or invent these, and don't write code/tests that depend on a live UTSP service running.
+- **Anything requiring external credentials** (set via a `.env` file or env vars). Don't hardcode, commit, or invent these, and don't write code/tests that depend on a live external service running.
 
 ## Run a single simulation quickly (for reproduction)
 

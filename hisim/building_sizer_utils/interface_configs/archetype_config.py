@@ -99,13 +99,13 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import ClassVar, Dict, List, Optional, Tuple, Union, cast
 
 from dataclasses_json import dataclass_json
-from utspclient.helpers.lpgdata import Households
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgdata import Households
+from pylpg.lpgpythonbindings import JsonReference
 
 from hisim import log
 from hisim.components.building.tabula_derivation import TabulaBuildingDerivation
 from hisim.components.weather.calculation import WeatherDataSourceEnum
-from hisim.components.weather.config import LocationEnum
+from hisim.components.weather.config import LocationEnum, WeatherConfig
 
 
 @dataclass(frozen=True)
@@ -237,7 +237,7 @@ class ArcheTypeConfig:
 
     #: Module path of the registry that defines every legal ``lpg_households`` entry, quoted in the
     #: refusal below so a caller who mistyped a name is told where the valid ones live.
-    LPG_HOUSEHOLD_REGISTRY: ClassVar[str] = "utspclient.helpers.lpgdata.Households"
+    LPG_HOUSEHOLD_REGISTRY: ClassVar[str] = "pylpg.lpgdata.Households"
 
     #: The German reference house and its Aachen site, pinned from this class's former defaults
     #: so a German run resolves to exactly the values it used before. They are named constants,
@@ -569,9 +569,10 @@ class ArcheTypeConfig:
 
         Raises:
             ValueError: If ``building_code`` was omitted, if a custom weather file is only
-                half-specified or names an unknown ``WeatherDataSourceEnum``, if the country has no
-                weather station and no custom weather file was named, or if a stated TRY region or
-                German TRY station is inconsistent with the house's country or weather station.
+                half-specified or names an unknown ``WeatherDataSourceEnum``, if both a catalogue
+                weather station and a custom weather file are stated, if the country has no weather
+                station and no custom weather file was named, or if a stated TRY region or German
+                TRY station is inconsistent with the house's country or weather station.
         """
         building_code = self.required_building_code(self.building_code)
         country = self.country_from_building_code(building_code)
@@ -607,6 +608,13 @@ class ArcheTypeConfig:
             elif weather_location != raw_weather_location:
                 changes["weather_location"] = weather_location
         station = self.station_for_location_name(weather_location)
+        if station is not None and has_custom_weather_file:
+            raise ValueError(
+                f"Ambiguous weather configuration: weather_location '{weather_location}' names the catalogue "
+                f"station LocationEnum.{station.name}, while weather_filepath '{self.weather_filepath}' with "
+                f"weather_datasource '{self.weather_datasource}' names a custom weather file. State either the "
+                "catalogue station or the custom weather file, not both."
+            )
         if station is None and not has_custom_weather_file:
             raise ValueError(
                 f"Weather location '{weather_location}' is no station of LocationEnum, and the archetype names no "
@@ -764,3 +772,46 @@ class ResolvedArcheTypeConfig(ArcheTypeConfig):
                 "ResolvedArcheTypeConfig requires non-empty 'building_code' and 'weather_location'; "
                 "call ArcheTypeConfig(...).resolved() instead of constructing it with unset fields."
             )
+
+    def weather_config(self, heating_reference_temperature_in_celsius: float) -> WeatherConfig:
+        """Build the weather configuration this resolved archetype selects.
+
+        A catalogue ``weather_location`` uses the station's shipped data set; a custom weather file
+        (its path and data source stated together) uses those instead. The two are mutually exclusive,
+        so an ambiguous configuration is refused rather than silently preferring one of them.
+
+        Args:
+            heating_reference_temperature_in_celsius: The outside design condition a heating system
+                at this site is sized for, in degrees Celsius.
+
+        Returns:
+            WeatherConfig: The configuration reading this archetype's weather.
+
+        Raises:
+            ValueError: If the location is neither a catalogue station nor accompanied by a complete
+                custom weather file, or if it names both a catalogue station and a custom file.
+        """
+        station = ArcheTypeConfig.station_for_location_name(self.weather_location)
+        if station is not None:
+            if self.weather_filepath is not None or self.weather_datasource is not None:
+                raise ValueError(
+                    f"Ambiguous weather configuration: weather_location '{self.weather_location}' names the "
+                    f"catalogue station LocationEnum.{station.name}, while weather_filepath "
+                    f"'{self.weather_filepath}' or weather_datasource '{self.weather_datasource}' names a custom "
+                    "weather file. State either the catalogue station or the custom weather file, not both."
+                )
+            return WeatherConfig.for_location(
+                "Weather", station, heating_reference_temperature_in_celsius
+            )
+        if self.weather_filepath is not None and self.weather_datasource is not None:
+            data_source = WeatherDataSourceEnum[self.weather_datasource]
+            return WeatherConfig.for_data_file(
+                "Weather",
+                self.weather_filepath,
+                data_source,
+                heating_reference_temperature_in_celsius,
+            )
+        raise ValueError(
+            f"Weather location '{self.weather_location}' is no station of LocationEnum, and the archetype "
+            "names no weather file with its data source to read instead."
+        )

@@ -29,11 +29,6 @@ from hisim.components.more_advanced_heat_pump.backup_rod import (
 )
 from hisim.components.more_advanced_heat_pump.carnot_cop import CompressorResult
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
-from hisim.components.more_advanced_heat_pump.controller_dhw import (
-    HeatPumpDhwState,
-    MoreAdvancedHeatPumpHPLibControllerDHW,
-    MoreAdvancedHeatPumpHPLibControllerDHWConfig,
-)
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
 from hisim.components.more_advanced_heat_pump.heat_pump import (
     MoreAdvancedHeatPumpHPLib,
@@ -63,11 +58,17 @@ class HeatPumpTwins:
         "household_heatpump_car_building_sizer.grouped.energy_system.yaml",
         "household_heatpump_solar_thermal_building_sizer.energy_system.yaml",
         "household_heatpump_solar_thermal_building_sizer.grouped.energy_system.yaml",
+        "household_heatpump_solar_thermal_building_sizer.composed.energy_system.yaml",
         "automatic_default_connections.energy_system.yaml",
     )
 
-    #: A January day: the heat pump charges the buffer and the hot-water cylinder, each on some steps.
+    #: A January day: the heat pump charges the buffer and the hot-water cylinder, each on some steps. On the Aachen TRY
+    #: its daily mean is 5.75 °C, but the hourly temperature the defrost reads lies below the 5 °C window for 11 hours
+    #: (3.4 to 8.3 °C), so the machine defrosts on some steps.
     WINTER_DAY: Tuple[str, str] = ("2021-01-10T00:00:00", "2021-01-11T00:00:00")
+    #: A frosty January day: 3.0 to 4.6 °C all day at 89.5 % relative humidity on the Aachen TRY, so the machine
+    #: defrosts in every hour it runs, also while it charges the hot-water cylinder.
+    FROSTY_DAY: Tuple[str, str] = ("2021-01-14T00:00:00", "2021-01-15T00:00:00")
 
     #: Per circuit, the heat pump's outputs: mass flow, outlet and return temperature, heat and electricity.
     CIRCUITS: Dict[str, Tuple[str, str, str, str, str]] = {
@@ -88,19 +89,20 @@ class HeatPumpTwins:
     }
 
     @classmethod
-    def run(cls, file_name: str, directory: Path, seconds_per_timestep: int) -> pd.DataFrame:
-        """Simulate one file over :attr:`WINTER_DAY` and return its per-step results, one column per output.
+    def run(cls, file_name: str, directory: Path, seconds_per_timestep: int, day: Tuple[str, str] = WINTER_DAY) -> pd.DataFrame:
+        """Simulate one file over a day, :attr:`WINTER_DAY` by default, and return its per-step results, one column per output.
 
         Args:
             file_name: A file of :attr:`FILES`.
             directory: An empty directory for the parameters file and the results.
             seconds_per_timestep: The resolution, 60 or 900 s.
+            day: The start and end of the simulated day.
 
         Returns:
             The simulator's result frame, columns named ``"<component> - <field> [<load type> - <unit>]"``.
         """
         parameters = directory / "winter_day.simulation.yaml"
-        start, end = cls.WINTER_DAY
+        start, end = day
         settings = {
             "start_date": start,
             "end_date": end,
@@ -143,10 +145,14 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
     order :func:`hisim.hydronics.circuit_power_w` evaluates it. The per-mode electricity carries the start-up loss the
     step books, by the mode of the start it came from, so a hot-water start's loss may show as hot-water electricity in
     a space-heating step; the steady-state electricity is therefore the three modes' electricity less the step's
-    ``ElectricalInputPowerStartUpLoss``. On every heating step (a flow and a COP above 0) that electricity and the
-    backup heating rod's are the heat over the COP. On every cooling step (a negative booked heat) it is the heat drawn
-    over its EER, ``-P_th / EER``. On a step without flow the booked heat is zero, and on a step where neither
-    circuit flows every mode's electricity and the loss are zero.
+    ``ElectricalInputPowerStartUpLoss``. On every heating step without a defrost (a flow and a COP above 0) that
+    electricity and the backup heating rod's are the heat over the COP. On every active-cooling step (the published
+    mode -1, never a sign) it is the heat drawn over its EER, ``-P_th / EER``. A reverse-cycle defrost draws heat
+    out of the space-heating water in a heating mode (``DefrostHeatFromCircuitInWatt``): there the electricity and
+    the rod's are the step's net heat of both circuits over its COP, nothing is active cooling, and the hot-water
+    circuit carries no defrost electricity, which belongs to the space-heating circuit whose water gives the heat
+    (decision 3 of the heat-pump rework, owner decision D2 of 2026-12-14). On a step without flow the booked heat is
+    zero, and on a step where neither circuit flows every mode's electricity and the loss are zero.
 
     Args:
         outputs: The heat pump's outputs by field name, one value per step.
@@ -160,12 +166,28 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
         outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerHeatingRod], dtype=float
     )
     start_up_loss_in_watt = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerStartUpLoss], dtype=float)
+    electrical_power_for_cooling_in_watt = np.asarray(
+        outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling], dtype=float
+    )
     mode_electricity_in_watt = (
         np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH], dtype=float)
         + np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW], dtype=float)
-        + np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerForCooling], dtype=float)
+        + electrical_power_for_cooling_in_watt
     )
     steady_state_electricity_in_watt = mode_electricity_in_watt - start_up_loss_in_watt
+    defrost_heat_in_watt = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt], dtype=float)
+    defrosting = defrost_heat_in_watt > 0.0
+    cooling_mode = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState], dtype=float) == -1.0
+    net_heat_in_watt = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerSH], dtype=float) + np.asarray(
+        outputs[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW], dtype=float
+    )
+    sum_of_electrical_ports_in_watt = (
+        np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerSH], dtype=float)
+        + np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW], dtype=float)
+        + electrical_power_for_cooling_in_watt
+        + np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerBrinePump], dtype=float)
+        + electrical_power_heating_rod_in_watt
+    )
     running_steps: Dict[str, int] = {}
     any_flow = np.zeros_like(cop, dtype=bool)
     for circuit, (mass_flow, t_out, t_in, thermal, _electrical) in HeatPumpTwins.CIRCUITS.items():
@@ -178,8 +200,8 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
             booked_power_in_watt, carried_thermal_power_in_watt, rtol=1e-12, atol=1e-9, err_msg=circuit
         )
         running = mass_flow_in_kg_per_second > 0.0
-        heating = running & (cop > 0.0)
-        cooling = booked_power_in_watt < 0.0
+        heating = running & (cop > 0.0) & ~defrosting
+        cooling = running & cooling_mode
         np.testing.assert_allclose(
             steady_state_electricity_in_watt[heating] + electrical_power_heating_rod_in_watt[heating],
             booked_power_in_watt[heating] / cop[heating],
@@ -194,23 +216,56 @@ def check_every_step(outputs: Mapping[str, ArrayLike]) -> Dict[str, int]:
             atol=1e-9,
             err_msg=circuit,
         )
+        np.testing.assert_allclose(
+            electrical_power_for_cooling_in_watt[defrosting], 0.0, rtol=1e-12, err_msg=f"{circuit}: defrost is not active cooling"
+        )
+        assert not (defrosting & cooling_mode).any(), f"{circuit}: a cooling step defrosts"
         assert not booked_power_in_watt[~running].any(), circuit
         any_flow |= running
         running_steps[circuit] = int(running.sum())
+    defrost_heating = defrosting & (cop > 0.0)
+    np.testing.assert_allclose(
+        steady_state_electricity_in_watt[defrost_heating] + electrical_power_heating_rod_in_watt[defrost_heating],
+        net_heat_in_watt[defrost_heating] / cop[defrost_heating],
+        rtol=1e-12,
+        atol=1e-9,
+        err_msg="a defrost step's electricity is its net heat over its COP",
+    )
+    hot_water_flow = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW], dtype=float) > 0.0
+    hot_water_electricity_in_watt = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW], dtype=float)
+    defrost_without_hot_water = defrosting & ~hot_water_flow
+    assert (hot_water_electricity_in_watt[defrost_without_hot_water] <= start_up_loss_in_watt[defrost_without_hot_water] + 1e-9).all(), (
+        "a defrost's electricity on the hot-water circuit"
+    )
+    np.testing.assert_allclose(
+        np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ThermalPowerDrawnForCooling], dtype=float)[~cooling_mode],
+        0.0,
+        err_msg="heat drawn for cooling outside a cooling step",
+    )
     assert not mode_electricity_in_watt[~any_flow].any(), "electricity without a flow"
     assert not start_up_loss_in_watt[~any_flow].any(), "start-up loss without a flow"
+    np.testing.assert_allclose(
+        sum_of_electrical_ports_in_watt,
+        np.asarray(outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerTotal], dtype=float),
+        rtol=1e-12,
+        err_msg="the total electricity is the sum of the compressor's, rod's and brine pump's ports",
+    )
     return running_steps
 
 
 def run_and_check_every_step(file_name: str, directory: Path, seconds_per_timestep: int) -> None:
     """Simulate a twin over the winter day and apply :func:`check_every_step` to every step of its heat pump.
 
-    Every circuit must run on some step of the day, or the check would hold on nothing.
+    Every circuit and reverse-cycle defrost must run on some step of the day, or the check would hold on nothing.
     """
     results = HeatPumpTwins.run(file_name, directory, seconds_per_timestep)
-    running_steps = check_every_step(HeatPumpTwins.columns(results))
+    columns = HeatPumpTwins.columns(results)
+    running_steps = check_every_step(columns)
     for circuit, steps in running_steps.items():
         assert steps > 0, f"the {circuit} circuit never runs on the winter day"
+    assert (columns[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt] > 0.0).any(), (
+        "defrost never ran on the winter day"
+    )
 
 
 @pytest.mark.extendedbase2
@@ -227,12 +282,36 @@ def test_every_heat_pump_twin_books_the_heat_its_flow_carries_at_60_s(file_name:
     run_and_check_every_step(file_name, tmp_path, 60)
 
 
+@pytest.mark.extendedbase2
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_a_frosty_day_books_every_defrost_where_its_heat_leaves(seconds_per_timestep: int, tmp_path: Path) -> None:
+    """The household twin on a frosty day: the defrost branches of the check hold, also in hot-water steps.
+
+    The winter day of the other runs frosts only in its colder hours. On :attr:`HeatPumpTwins.FROSTY_DAY` the outdoor
+    air stays inside the frost window all day; at 900 s every hot-water step in it defrosts a share of its running
+    time, so the hot-water branch of the booking is taken.
+    """
+    results = HeatPumpTwins.run(
+        "household_heatpump_building_sizer.energy_system.yaml", tmp_path, seconds_per_timestep, day=HeatPumpTwins.FROSTY_DAY
+    )
+    outputs = HeatPumpTwins.columns(results)
+    check_every_step(outputs)
+    defrosting = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.DefrostHeatFromCircuitInWatt], dtype=float) > 0.0
+    hot_water_mode = np.asarray(outputs[MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState], dtype=float) == 2.0
+    assert defrosting.any(), "the frosty day does not defrost"
+    if seconds_per_timestep == 900:
+        assert (defrosting & hot_water_mode).any(), "no hot-water step defrosts on the frosty day"
+
+
 class SingleStep:
     """One step of a heat pump whose every input is a fake output holding a value."""
 
     @staticmethod
     def heat_pump(
-        position: PositionHotWaterStorageInSystemSetup, seconds_per_timestep: int = 60, cycling_mode: bool = False
+        position: PositionHotWaterStorageInSystemSetup,
+        seconds_per_timestep: int = 60,
+        cycling_mode: bool = False,
+        heating_rod_rated_electrical_power_in_watt: float = 9000.0,
     ) -> MoreAdvancedHeatPumpHPLib:
         """A 10 kW generic air/water heat pump with hot-water preparation, running for ten minutes already.
 
@@ -242,10 +321,11 @@ class SingleStep:
             cycling_mode: Whether it keeps a minimum running and idle time, 3600 s each; off by default, so a step
                 runs the mode the inputs command. 3600 s rather than the preset's 600 s, so that the times outlast a
                 900 s step and a test sees whether a step started them.
+            heating_rod_rated_electrical_power_in_watt: The backup heating rod's rated electrical power, in W.
         """
         config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
         config.set_thermal_output_power_in_watt = 10000.0
-        config.heating_rod_rated_electrical_power_in_watt = 9000.0
+        config.heating_rod_rated_electrical_power_in_watt = heating_rod_rated_electrical_power_in_watt
         config.compressor_control = CompressorControl.INVERTER
         config.heating_reference_temperature_in_celsius = -7.0
         config.flow_temperature_in_celsius = 52.0
@@ -310,6 +390,16 @@ class SingleStep:
             ),
             **values,
         }
+        outdoor_fields = (
+            MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary,
+            MoreAdvancedHeatPumpHPLib.TemperatureAmbient,
+            MoreAdvancedHeatPumpHPLib.TemperatureOutsideInCelsius,
+        )
+        stated_outdoor_temperature_in_celsius = next(
+            (values[field] for field in outdoor_fields if field in values), 0.0
+        )
+        for field in outdoor_fields:
+            values.setdefault(field, stated_outdoor_temperature_in_celsius)
         fakes: List[cp.ComponentOutput] = []
         for component_input in heat_pump.inputs:
             fake = cp.ComponentOutput(
@@ -706,213 +796,6 @@ def test_a_hot_water_outlet_above_the_controllers_set_temperature_stops_at_it() 
         outputs[MoreAdvancedHeatPumpHPLib.ElectricalInputPowerDHW]
         == booked_power_in_watt / outputs[MoreAdvancedHeatPumpHPLib.COP]
     )
-
-
-class DhwControllerTable:
-
-    """The transitions of the heat pump's hot-water controller with the default 40/60 °C band, a namespace.
-
-    Each row is (state before, tank start temperature in °C, energy manager's raise in K, state after). The rows
-    cover every transition of :meth:`MoreAdvancedHeatPumpHPLibControllerDHW.next_state` with the default charge end of
-    2 K and the boundary values of each condition: the switch-on below 40 °C, the switch-off 2 K below 60 °C plus the
-    raise, and the surplus switch-on below 58 °C while a raise is active. The heat pump reaches the 75 °C maximal
-    hot-water supply, so its limit never stops a raised charge here.
-    """
-
-    #: The highest supply the heat pump reports for a raise, in °C: the default maximal hot-water supply.
-    MAXIMAL_OUTLET_IN_CELSIUS = 75.0
-    OFF = HeatPumpDhwState.OFF
-    ON = HeatPumpDhwState.ON
-    ROWS = [
-        (OFF, 39.99, 0.0, ON),  # cold tank: on
-        (OFF, 40.0, 0.0, OFF),  # at the minimum: no switch-on (strict)
-        (OFF, 50.0, 0.0, OFF),  # inside the band: keeps off
-        (ON, 50.0, 0.0, ON),  # inside the band: keeps on
-        (ON, 57.99, 0.0, ON),  # just below the switch-off point
-        (ON, 58.0, 0.0, OFF),  # at the switch-off point: off
-        (OFF, 57.99, 10.0, ON),  # surplus switch-on just below 58 °C
-        (OFF, 58.0, 10.0, OFF),  # surplus switch-on stops at 58 °C: keeps off in the raised band
-        (ON, 65.0, 10.0, ON),  # charging in the raised band [58, 68)
-        (ON, 67.99, 10.0, ON),  # just below the raised switch-off point
-        (ON, 68.0, 10.0, OFF),  # at the raised switch-off point: off
-        (ON, 61.0, 0.0, OFF),  # the raise came and went: off without it
-    ]
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(("state", "storage_temperature_in_celsius", "raise_in_kelvin", "expected"), DhwControllerTable.ROWS)
-def test_the_hot_water_controller_takes_every_transition_of_its_table(
-    state: HeatPumpDhwState, storage_temperature_in_celsius: float, raise_in_kelvin: float, expected: HeatPumpDhwState
-) -> None:
-    """A transition off its edge would start or end charges at the wrong tank temperature.
-
-    The surplus switch-on stopping at 58 °C rather than 60 °C is the row that keeps a raise that comes and goes
-    within a step from toggling the charge.
-    """
-    assert (
-        MoreAdvancedHeatPumpHPLibControllerDHW.next_state(
-            state=state,
-            storage_temperature_in_celsius=storage_temperature_in_celsius,
-            raise_in_kelvin=raise_in_kelvin,
-            minimum_temperature_in_celsius=40.0,
-            maximum_temperature_in_celsius=60.0,
-            charge_end_below_target_in_kelvin=MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard(
-                "HeatPumpControllerDHW"
-            ).charge_end_below_target_in_kelvin,
-            maximal_outlet_temperature_in_celsius=DhwControllerTable.MAXIMAL_OUTLET_IN_CELSIUS,
-        )
-        == expected
-    )
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("state", "storage_temperature_in_celsius", "raise_in_kelvin", "expected"),
-    [
-        (HeatPumpDhwState.ON, 57.0, 0.0, HeatPumpDhwState.OFF),  # switch-off 3 K below 60 °C, not 2 K
-        (HeatPumpDhwState.OFF, 57.5, 10.0, HeatPumpDhwState.OFF),  # surplus switch-on stops 3 K below 60 °C
-    ],
-)
-def test_the_hot_water_controller_ends_a_charge_at_its_configured_distance_below_the_target(
-    state: HeatPumpDhwState, storage_temperature_in_celsius: float, raise_in_kelvin: float, expected: HeatPumpDhwState
-) -> None:
-    """With a 3 K charge end, the switch-off and the surplus switch-on both sit at 57 °C, not the default's 58 °C.
-
-    The table above runs the default 2 K only, so a 2 K written into
-    :meth:`MoreAdvancedHeatPumpHPLibControllerDHW.next_state` in place of its argument would pass it; each row here
-    sits between 57 and 58 °C, where the two disagree.
-    """
-    assert (
-        MoreAdvancedHeatPumpHPLibControllerDHW.next_state(
-            state=state,
-            storage_temperature_in_celsius=storage_temperature_in_celsius,
-            raise_in_kelvin=raise_in_kelvin,
-            minimum_temperature_in_celsius=40.0,
-            maximum_temperature_in_celsius=60.0,
-            charge_end_below_target_in_kelvin=3.0,
-            maximal_outlet_temperature_in_celsius=DhwControllerTable.MAXIMAL_OUTLET_IN_CELSIUS,
-        )
-        == expected
-    )
-
-
-@pytest.mark.base
-def test_the_hot_water_charge_ends_two_kelvin_below_its_target_by_default() -> None:
-    """A charge that runs on to within 0.5 K of its capped supply empties the space-heating buffer.
-
-    The heat pump's hot-water supply is capped at the target, so the tank's last kelvins come at a power falling
-    towards zero (3.0, 1.5 and 0.9 kW in the last steps at 900 s) while space heating waits. The owner decided on
-    2026-10-21 (hisim-room-air-dhw-dip-a5by) that the charge ends 2 K below the target, as a configuration field.
-    """
-    config = MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard("HeatPumpControllerDHW")
-    assert config.charge_end_below_target_in_kelvin == 2.0
-
-
-@pytest.mark.base
-@pytest.mark.parametrize("charge_end_below_target_in_kelvin", [0.0, -1.0, 20.0, 25.0, float("nan"), float("inf")])
-def test_a_charge_end_outside_the_band_is_refused(charge_end_below_target_in_kelvin: float) -> None:
-    """A charge end of 0 K never ends a charge against the capped supply, one at or beyond the band ends it at once."""
-    with pytest.raises(ValueError, match="charge_end_below_target_in_kelvin"):
-        MoreAdvancedHeatPumpHPLibControllerDHWConfig(
-            component_id=ComponentID(name="HeatPumpControllerDHW"),
-            charge_end_below_target_in_kelvin=charge_end_below_target_in_kelvin,
-        )
-
-
-def dhw_controller_with_fake_inputs() -> Tuple[MoreAdvancedHeatPumpHPLibControllerDHW, cp.SingleTimeStepValues, Dict[str, cp.ComponentOutput]]:
-    """Return a default hot-water controller whose inputs read fake outputs, the step values and the fakes by name."""
-    controller = MoreAdvancedHeatPumpHPLibControllerDHW(
-        my_simulation_parameters=SimulationParameters.one_day_only(2021, 60),
-        config=MoreAdvancedHeatPumpHPLibControllerDHWConfig.preset_standard("HeatPumpControllerDHW"),
-    )
-    fakes: Dict[str, cp.ComponentOutput] = {}
-    for component_input in controller.inputs:
-        fake = cp.ComponentOutput(
-            "Fake", component_input.field_name, lt.LoadTypes.ANY, lt.Units.ANY, component_id=ComponentID("Fake")
-        )
-        component_input.source_output = fake
-        fakes[component_input.field_name] = fake
-    fft.add_global_index_of_components([*fakes.values(), controller])
-    stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*fakes.values(), controller]))
-    return controller, stsv, fakes
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("start_temperature_in_celsius", "raise_in_kelvin", "expected_state", "expected_set_temperature_in_celsius"),
-    [(57.9, 0.0, HeatPumpDhwState.ON, 60.0), (58.0, 0.0, HeatPumpDhwState.OFF, 60.0), (67.9, 10.0, HeatPumpDhwState.ON, 70.0), (68.0, 10.0, HeatPumpDhwState.OFF, 70.0)],
-)
-def test_the_hot_water_charge_ends_two_kelvin_below_the_set_temperature(
-    start_temperature_in_celsius: float,
-    raise_in_kelvin: float,
-    expected_state: HeatPumpDhwState,
-    expected_set_temperature_in_celsius: float,
-) -> None:
-    """A charge that ended only above the set temperature would never end, since the supply is capped at it.
-
-    The controller publishes the set temperature it decides on, ``t_max`` plus the raise, and the state as the
-    heat pump's hot-water signal.
-    """
-    controller, stsv, fakes = dhw_controller_with_fake_inputs()
-    stsv.set_output_value(
-        fakes[MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage], start_temperature_in_celsius
-    )
-    stsv.set_output_value(fakes[MoreAdvancedHeatPumpHPLibControllerDHW.DHWStorageTemperatureModifier], raise_in_kelvin)
-    stsv.set_output_value(
-        fakes[MoreAdvancedHeatPumpHPLibControllerDHW.MaximalOutletTemperatureForDHWInCelsius],
-        DhwControllerTable.MAXIMAL_OUTLET_IN_CELSIUS,
-    )
-    controller.state_at_step_start = controller.state_at_step_start._replace(charge=HeatPumpDhwState.ON)
-    controller.i_simulate(timestep=0, stsv=stsv, force_convergence=False)
-    assert controller.state_of_last_free_pass.charge == expected_state
-    assert stsv.values[controller.state_dhw_channel.global_index] == expected_state.value
-    assert (
-        stsv.values[controller.supply_temperature_set_for_dhw_in_celsius_channel.global_index]
-        == expected_set_temperature_in_celsius
-    )
-
-
-@pytest.mark.base
-def test_a_charge_one_pass_asks_for_does_not_last_into_the_next_pass_of_the_step() -> None:
-    """Catches a pass that decides from the pass before it instead of from the start of the step (4g9.24).
-
-    The first pass of a run reads the tank's zeroed output, 0 °C, and asks for a charge; the next pass reads the
-    tank's 50 °C, inside the 40/60 °C band, and must keep the state the step started from, off. Before, the controller
-    decided from the pass before, so the charge latched for the step and, with the pass memory, for the day.
-    """
-    controller, stsv, fakes = dhw_controller_with_fake_inputs()
-    storage_fake = fakes[MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage]
-    stsv.set_output_value(storage_fake, 0.0)
-    controller.i_simulate(timestep=0, stsv=stsv, force_convergence=False)
-    assert stsv.values[controller.state_dhw_channel.global_index] == HeatPumpDhwState.ON.value
-    stsv.set_output_value(storage_fake, 50.0)
-    controller.i_simulate(timestep=0, stsv=stsv, force_convergence=False)
-    assert controller.state_of_last_free_pass.charge == HeatPumpDhwState.OFF
-    assert stsv.values[controller.state_dhw_channel.global_index] == HeatPumpDhwState.OFF.value
-
-
-@pytest.mark.base
-def test_a_raise_that_comes_and_goes_within_a_step_decides_each_pass_from_the_start_of_the_step() -> None:
-    """Catches a surplus charge that one raised pass latches for the rest of the step (4g9.24).
-
-    A tank at 50 °C, inside the band and off at the start of the step: a pass with the energy manager's 10 K raise asks
-    for a charge, a later pass without the raise keeps the start of the step's off. A forced pass then holds the last
-    unforced pass, which is what the step commits.
-    """
-    controller, stsv, fakes = dhw_controller_with_fake_inputs()
-    stsv.set_output_value(fakes[MoreAdvancedHeatPumpHPLibControllerDHW.WaterTemperatureInputFromDHWStorage], 50.0)
-    raise_fake = fakes[MoreAdvancedHeatPumpHPLibControllerDHW.DHWStorageTemperatureModifier]
-    charges = []
-    for raise_in_kelvin in (10.0, 0.0):
-        stsv.set_output_value(raise_fake, raise_in_kelvin)
-        controller.i_simulate(timestep=0, stsv=stsv, force_convergence=False)
-        charges.append(controller.state_of_last_free_pass.charge)
-    assert charges == [HeatPumpDhwState.ON, HeatPumpDhwState.OFF]
-    stsv.set_output_value(raise_fake, 10.0)
-    controller.i_simulate(timestep=0, stsv=stsv, force_convergence=True)
-    assert stsv.values[controller.state_dhw_channel.global_index] == HeatPumpDhwState.OFF.value
-    controller.i_save_state()
-    assert controller.state_at_step_start.charge == HeatPumpDhwState.OFF
 
 
 @pytest.mark.base

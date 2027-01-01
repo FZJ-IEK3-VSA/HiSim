@@ -290,9 +290,11 @@ class TestTheMainSubject:
         """Build failure, not a guess: a measure the translator can act on is in the table.
 
         A catalogue measure is either declared here -- named by its id, or by its main subject's
-        asset classes -- or costs nothing, or is one the translator does not act on at all (a
-        whole-measure ``not_implemented_yet.yaml`` entry). A new measure the translator starts to
-        act on fails this test until its main subject is declared.
+        asset classes -- or costs nothing, never both; a measure with neither must be one the
+        translator does not act on at all (a whole-measure ``not_implemented_yet.yaml`` entry). A
+        listed measure may already be declared, as an economics-only measure is before its cost
+        rows exist. A new measure the translator starts to act on fails this test until its main
+        subject is declared.
         """
         from hisim.renovisor.whitelist import Whitelist  # pylint: disable=import-outside-toplevel
 
@@ -303,12 +305,8 @@ class TestTheMainSubject:
         }
         declared = MainSubjects.NAMED_BY_MEASURE | set(MainSubjects.BY_ASSET_CLASS)
         for measure_id in CatalogueTable.ids():
-            homes = [
-                measure_id in declared,
-                measure_id in MeasureSubjects.COSTLESS,
-                measure_id in not_acted_on,
-            ]
-            assert homes.count(True) == 1, f"{measure_id}: {homes}"
+            homes = [measure_id in declared, measure_id in MeasureSubjects.COSTLESS]
+            assert homes.count(True) == 1 or (not any(homes) and measure_id in not_acted_on), f"{measure_id}: {homes}"
         assert not MainSubjects.NAMED_BY_MEASURE & set(MainSubjects.BY_ASSET_CLASS)
 
 
@@ -1023,7 +1021,7 @@ class TestTheCommand:
         """The generator of stage 2 at the quote, the quote in the block."""
         assert _run_with(workspace, [_quote(2, "heating_system")]) == 0
         document = json.loads((workspace / "economics_result.json").read_text(encoding="utf-8"))
-        assert document["schema_version"] == 13
+        assert document["schema_version"] == 14
         assert document["parameters"][ParameterKeys.INVESTMENT_OVERRIDES] == [_quote(2, "heating_system")]
         row = _rows(document)[SyntheticPlan.HEAT_PUMP_SUBJECT]
         assert (row["investment_origin"], row["investment_source"]) == ("reader_quote", SOURCE)

@@ -17,7 +17,7 @@ from hisim.economics.facts import BillingDeterminants, ComponentCostFacts, Exist
 from hisim.economics.parameters import EconomicParameters, StatedEnergyPrice
 from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.economics.results import compare
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 from hisim.loadtypes import ComponentType, Units
 
 pytestmark = pytest.mark.base
@@ -38,6 +38,8 @@ SCHEME_TEMPLATE: Dict[str, Any] = {
     # Catalog schemes must cite sources since W2.4 (there is no sources.json in the tmp
     # catalogs these fixtures write, so the id is only checked for presence).
     "source_ids": ["src_synthetic_validation_test"],
+    "evidence_class": "judgement",
+    "author": "human",
 }
 
 
@@ -127,21 +129,29 @@ class TestValidationGaps:
         report = validate_tariff_contracts(str(tmp_path))
         assert any("BROKEN.json" in error and "failed to parse" in error for error in report.errors)
 
-    def test_tariff_contract_id_must_match_its_file_name(self, tmp_path):
-        """Contracts are resolved by file name, so a mismatching id is unreachable."""
-        import json
-
-        from hisim.economics.validation import validate_tariff_contracts
-
-        contract = {
-            "id": "DIFFERENT_ID",
+    @staticmethod
+    def _flat_contract(contract_id: str, **overrides: Any) -> Dict[str, Any]:
+        """A valid flat electricity contract file with the given id, with the given keys replaced."""
+        contract: Dict[str, Any] = {
+            "id": contract_id,
             "carrier": "ELECTRICITY",
             "jurisdiction": {"country": "DE", "region": None},
             "valid_from_year": 2024,
             "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
             "standing_charge_in_euro_per_year": 100,
             "source_ids": ["src_expert_migration"],
+            "evidence_class": "judgement",
+            "author": "human",
         }
+        return {**contract, **overrides}
+
+    def test_tariff_contract_id_must_match_its_file_name(self, tmp_path):
+        """Contracts are resolved by file name, so a mismatching id is unreachable."""
+        import json
+
+        from hisim.economics.validation import validate_tariff_contracts
+
+        contract = self._flat_contract("DIFFERENT_ID")
         with open(tmp_path / "FILE_NAME.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         report = validate_tariff_contracts(str(tmp_path))
@@ -154,15 +164,7 @@ class TestValidationGaps:
         from hisim.economics.database import SourceRegistry
         from hisim.economics.validation import validate_tariff_contracts
 
-        contract = {
-            "id": "SRC_TEST",
-            "carrier": "ELECTRICITY",
-            "jurisdiction": {"country": "DE", "region": None},
-            "valid_from_year": 2024,
-            "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
-            "standing_charge_in_euro_per_year": 100,
-            "source_ids": ["src_does_not_exist"],
-        }
+        contract = self._flat_contract("SRC_TEST", source_ids=["src_does_not_exist"])
         with open(tmp_path / "SRC_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         registry = SourceRegistry.load(os.path.join(CostDatabase.DEFAULT_PATH, "sources.json"))
@@ -175,15 +177,7 @@ class TestValidationGaps:
 
         from hisim.economics.validation import validate_tariff_contracts
 
-        contract = {
-            "id": "SPOT_TEST",
-            "carrier": "ELECTRICITY",
-            "jurisdiction": {"country": "DE", "region": None},
-            "valid_from_year": 2024,
-            "supply": {"kind": "DYNAMIC", "spot_series": "no_such_series"},
-            "standing_charge_in_euro_per_year": 100,
-            "source_ids": ["src_expert_migration"],
-        }
+        contract = self._flat_contract("SPOT_TEST", supply={"kind": "DYNAMIC", "spot_series": "no_such_series"})
         with open(tmp_path / "SPOT_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         report = validate_tariff_contracts(str(tmp_path))
@@ -195,15 +189,7 @@ class TestValidationGaps:
 
         from hisim.economics.validation import validate_tariff_contracts
 
-        contract = {
-            "id": "INLINE_TEST",
-            "carrier": "ELECTRICITY",
-            "jurisdiction": {"country": "DE", "region": None},
-            "valid_from_year": 2024,
-            "supply": {"kind": "FLAT", "working_price_in_euro_per_kwh": 0.3},
-            "standing_charge_in_euro_per_year": 100,
-            "source_ids": ["inline:a citation nobody can review"],
-        }
+        contract = self._flat_contract("INLINE_TEST", source_ids=["inline:a citation nobody can review"])
         with open(tmp_path / "INLINE_TEST.json", "w", encoding="utf-8") as file:
             json.dump(contract, file)
         report = validate_tariff_contracts(str(tmp_path))
@@ -669,15 +655,19 @@ class TestSerializationRoundtrip:
         assert not contracts_from_json({"tariff_contract_ids": {"ELECTRICITY": "DE_DEFAULT_ELECTRICITY_2024"}})
 
     def test_embedded_contract_is_a_valid_catalog_file(self, tmp_path):
-        """contract_to_json emits the §8.2 catalog schema, so one parser serves both."""
+        """contract_to_json emits the §8.2 catalog schema, so one parser serves both.
+
+        A file adds the evidence statement the in-memory contract does not carry; with it, the written contract loads back
+        equal, and writes that statement back with it.
+        """
         import json
 
         from hisim.economics.tariffs import contract_to_json, load_tariff_contract
 
         contract = self._in_memory_contract()
-        with open(tmp_path / f"{contract.id}.json", "w", encoding="utf-8") as file:
-            json.dump(contract_to_json(contract), file)
-        assert load_tariff_contract(contract.id, str(tmp_path)) == contract
+        written = {**contract_to_json(contract), "evidence_class": "judgement", "author": "human", "band_basis": "judgement"}
+        (tmp_path / f"{contract.id}.json").write_text(json.dumps(written), encoding="utf-8")
+        assert contract_to_json(load_tariff_contract(contract.id, str(tmp_path))) == written
 
     def test_context_without_existing_heating_key_still_reads(self):
         """Files written before the field was serialized still load; the field stays None."""
@@ -763,6 +753,7 @@ class TestSerializationRoundtrip:
         from hisim.economics.exports import write_lifecycle_costs_json
         from hisim.economics.results import (
             AnywayBasisKinds,
+            AnywayCredit,
             EconomicAssumptions,
             EmbodiedCo2Basis,
             EvaluationMatrix,
@@ -778,15 +769,19 @@ class TestSerializationRoundtrip:
         )
         result = EconomicEvaluator(CostDatabase(), parameters).evaluate(self._inputs(), perspective)
         result.annual_energy_attribution_by_subject_in_kwh = {"PVSystem": {"PV_GENERATION": 4200.0}}
-        result.anyway_share_by_subject = {"HeatPump": 0.3}
-        result.anyway_basis_by_subject = {"HeatPump": 9000.0}
-        result.anyway_basis_kind_by_subject = {"HeatPump": AnywayBasisKinds.NON_ENERGY_SHARE}
+        result.anyway_credits = {
+            "HeatPump": AnywayCredit(
+                share=0.3,
+                basis_in_euro=9000.0,
+                basis_kind=AnywayBasisKinds.NON_ENERGY_SHARE,
+            )
+        }
         result.modernization_levy = ModernizationLevySummary(
             annual_amount_in_euro=UncertainValue.exact(1800.0),
             general_leg_in_euro=UncertainValue.exact(1200.0),
             heating_leg_in_euro=UncertainValue.exact(600.0),
             cap_in_euro_per_m2_per_month=3.0,
-            binding_mechanism_by_slot={Slot.BEST_ESTIMATE: "§559 general cap 3.00 EUR/m2*mo"},
+            binding_mechanism_by_slot=PerSlot(low=None, best_estimate="§559 general cap 3.00 EUR/m2*mo", high=None),
         )
         result.assumptions = EconomicAssumptions(
             escalation_rates={"general": ResolvedRate(rate=0.02, origin=RateOrigin.COUNTRY_DEFAULTS)},
@@ -810,16 +805,15 @@ class TestSerializationRoundtrip:
         assert reloaded.annual_energy_attribution_by_subject_in_kwh == {
             "PVSystem": {"PV_GENERATION": 4200.0}
         }
-        assert reloaded.anyway_share_by_subject == {"HeatPump": 0.3}
-        assert reloaded.anyway_basis_by_subject == {"HeatPump": 9000.0}
-        assert reloaded.anyway_basis_kind_by_subject == {
-            "HeatPump": AnywayBasisKinds.NON_ENERGY_SHARE
-        }
+        reloaded_credit = reloaded.anyway_credits["HeatPump"]
+        assert reloaded_credit.share == 0.3
+        assert reloaded_credit.basis_in_euro == 9000.0
+        assert reloaded_credit.basis_kind == AnywayBasisKinds.NON_ENERGY_SHARE
+        assert reloaded_credit.credit_in_euro == pytest.approx(2700.0)
         assert reloaded.modernization_levy is not None
         assert reloaded.modernization_levy.cap_binding_in_best_estimate
-        assert reloaded.modernization_levy.binding_mechanism_by_slot[Slot.BEST_ESTIMATE].startswith(
-            "§559"
-        )
+        verdict = reloaded.modernization_levy.binding_mechanism_by_slot.best_estimate
+        assert verdict is not None and verdict.startswith("§559")
         assert reloaded.assumptions is not None
         assert reloaded.assumptions.escalation_rates["general"].origin == RateOrigin.COUNTRY_DEFAULTS
         assert reloaded.assumptions.annual_heat_demand_in_kwh == pytest.approx(15000.0)
@@ -860,11 +854,73 @@ class TestSerializationRoundtrip:
         assert reloaded is not None
         older = reloaded.results["gross"]
         assert older.annual_energy_attribution_by_subject_in_kwh == {}
-        assert older.anyway_share_by_subject == {} and older.anyway_basis_by_subject == {}
-        assert older.anyway_basis_kind_by_subject == {}
+        assert older.anyway_credits == {}
         assert older.modernization_levy is None and older.assumptions is None
         assert older.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh == {}
         assert older.lifecycle_co2_result.embodied_basis_by_subject == {}
+
+    def test_anyway_credits_serialize_to_the_three_legacy_json_keys_and_round_trip(self):
+        """Share-only, share+basis, and share+basis+kind emit exact legacy keys/order and load back equal."""
+        from hisim.economics.results import AnywayBasisKinds, AnywayCredit
+        from hisim.economics.serialization import anyway_credits_from_json, anyway_credits_to_json_fields
+
+        credits_map = {
+            "LegacyOnly": AnywayCredit(share=0.25),
+            "WithBasis": AnywayCredit(share=0.4, basis_in_euro=12_000.0),
+            "FullRecord": AnywayCredit(
+                share=0.3,
+                basis_in_euro=9_000.0,
+                basis_kind=AnywayBasisKinds.NON_ENERGY_SHARE,
+            ),
+        }
+        serialized = anyway_credits_to_json_fields(credits_map)
+        expected = {
+            "anyway_share_by_subject": {
+                "LegacyOnly": 0.25,
+                "WithBasis": 0.4,
+                "FullRecord": 0.3,
+            },
+            "anyway_basis_by_subject": {
+                "WithBasis": 12_000.0,
+                "FullRecord": 9_000.0,
+            },
+            "anyway_basis_kind_by_subject": {
+                "FullRecord": AnywayBasisKinds.NON_ENERGY_SHARE,
+            },
+        }
+        assert list(serialized.keys()) == list(expected.keys())
+        assert serialized == expected
+        assert anyway_credits_from_json(serialized) == credits_map
+
+    def test_anyway_credits_from_json_refuses_orphan_maps_and_null_kind_with_perspective(self):
+        """Deserialization refuses orphan basis, orphan kind, kind-without-basis, and null kind, naming perspective."""
+        from hisim.economics.results import AnywayBasisKinds
+        from hisim.economics.serialization import anyway_credits_from_json
+
+        with pytest.raises(ValueError, match="gross.*no share"):
+            anyway_credits_from_json({"anyway_basis_by_subject": {"HeatPump": 9000.0}}, perspective_id="gross")
+        with pytest.raises(ValueError, match="gross.*no share"):
+            anyway_credits_from_json(
+                {"anyway_basis_kind_by_subject": {"HeatPump": AnywayBasisKinds.LIKE_FOR_LIKE}},
+                perspective_id="gross",
+            )
+        with pytest.raises(ValueError, match="gross.*no basis"):
+            anyway_credits_from_json(
+                {
+                    "anyway_share_by_subject": {"HeatPump": 0.3},
+                    "anyway_basis_kind_by_subject": {"HeatPump": AnywayBasisKinds.LIKE_FOR_LIKE},
+                },
+                perspective_id="gross",
+            )
+        with pytest.raises(ValueError, match="gross.*must be a string"):
+            anyway_credits_from_json(
+                {
+                    "anyway_share_by_subject": {"HeatPump": 0.3},
+                    "anyway_basis_by_subject": {"HeatPump": 9000.0},
+                    "anyway_basis_kind_by_subject": {"HeatPump": None},
+                },
+                perspective_id="gross",
+            )
 
 
 class TestVariantComparison:
@@ -917,7 +973,8 @@ class TestVariantComparison:
         reference = self._result(0.0, 20000.0)
         variant = self._result(15000.0, 5000.0)
         comparison = compare(reference, variant)
-        payback = comparison.discounted_payback_years["best_estimate"]
+        assert comparison.discounted_payback_years is not None
+        payback = comparison.discounted_payback_years.best_estimate
         assert payback is not None and 1 <= payback <= 20
         assert comparison.npv_delta_in_euro.best_estimate < 0  # the variant wins over 20 years
 
@@ -949,13 +1006,14 @@ class TestVariantComparison:
         reference = self._result(0.0, 20000.0)
         variant = self._result(15000.0, 5000.0, lifetime_in_years=variant_lifetime_in_years)
         comparison = compare(reference, variant)
+        payback_by_slot = comparison.discounted_payback_years
+        assert payback_by_slot is not None
         npv_delta_by_slot = {
-            "low": comparison.npv_delta_in_euro.minimum,
-            "best_estimate": comparison.npv_delta_in_euro.best_estimate,
+            "low": comparison.npv_delta_in_euro.minimum, "best_estimate": comparison.npv_delta_in_euro.best_estimate,
             "high": comparison.npv_delta_in_euro.maximum,
         }
         for slot, curve in comparison.cumulative_discounted_savings_in_euro.items():
-            year = comparison.discounted_payback_years[slot]
+            year = payback_by_slot[slot]
             repaid_from = [index for index in range(len(curve)) if all(value >= 0 for value in curve[index:])]
             assert year == (repaid_from[0] if repaid_from else None)
             assert (year is not None) == (npv_delta_by_slot[slot] <= 1e-6), (slot, year, npv_delta_by_slot[slot])
@@ -971,6 +1029,7 @@ class TestVariantComparison:
         reference = self._result(15000.0, 5000.0)
         variant = self._result(0.0, 20000.0)
         comparison = compare(reference, variant)
+        assert comparison.discounted_payback_years is not None
         for slot, curve in comparison.cumulative_discounted_savings_in_euro.items():
             assert curve[1] >= 0 > curve[-1], (slot, curve)
             assert comparison.discounted_payback_years[slot] is None
@@ -1107,9 +1166,7 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
             general_leg_in_euro=UncertainValue.exact(1200.0),
             heating_leg_in_euro=UncertainValue.exact(600.0),
             cap_in_euro_per_m2_per_month=3.0,
-            binding_mechanism_by_slot={
-                Slot.BEST_ESTIMATE: f"{LevyBindingMechanism.GENERAL_CAP} 3.00 EUR/m2*mo"
-            },
+            binding_mechanism_by_slot=PerSlot(low=None, best_estimate=f"{LevyBindingMechanism.GENERAL_CAP} 3.00 EUR/m2*mo", high=None),
         )
         assert summary.cap_binding_in_best_estimate
         assert summary.to_json()["binding_mechanism_by_slot"] == {
@@ -1130,7 +1187,7 @@ class TestTheResultRecordsRefuseWhatTheyCannotVouchFor:
                 annual_amount_in_euro=UncertainValue.exact(100.0),
                 general_leg_in_euro=UncertainValue.exact(100.0),
                 heating_leg_in_euro=UncertainValue.exact(0.0),
-                binding_mechanism_by_slot={Slot.BEST_ESTIMATE: verdict},
+                binding_mechanism_by_slot=PerSlot(low=None, best_estimate=verdict, high=None),
             )
 
         assert summary(f"{LevyBindingMechanism.HEATING_CAP} 0.50 EUR/m2*mo").cap_binding_in_best_estimate

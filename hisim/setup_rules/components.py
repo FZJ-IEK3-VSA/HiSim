@@ -353,24 +353,24 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
     """The shared base of the two cost-declaration rules: when they apply, and which classes the cost model refuses.
 
     It declares no ``CODE``, so it is no rule itself. Both rules apply only to a run that requests
-    ``COMPUTE_LIFECYCLE_COSTS`` or ``LIFECYCLE_COST_REPORT``: components are free to be undeclared in a run that never
-    asks what anything costs. Both judge what is visible without the cost database (roadmap/cost_spec.md §9.1 and
-    §9.2); whether the facts a source produces can be priced against a country's database stays with the D7 check in
-    the post-processing.
+    ``COMPUTE_LIFECYCLE_COSTS`` or an option that implies it (``PostProcessingOptions.requests_lifecycle_costs``):
+    components are free to be undeclared in a run that never asks what anything costs. Both judge what is visible
+    without the cost database (roadmap/cost_spec.md §9.1 and §9.2); whether the facts a source produces can be priced
+    against a country's database stays with the D7 check in the post-processing.
     """
 
     @staticmethod
     def requested(subject: AddedSystem) -> bool:
-        """Return whether the run requests lifecycle costs, through ``COMPUTE_LIFECYCLE_COSTS`` or ``LIFECYCLE_COST_REPORT``.
+        """Return whether the run requests lifecycle costs, through any option that runs the cost engine.
 
-        ``LIFECYCLE_COST_REPORT`` implies the computation in the post-processing, so a rule that looked only at the
-        first option would let a report run reach the bridge and fail there, after the whole simulation.
+        ``LIFECYCLE_COST_REPORT`` and ``LIFECYCLE_COST_AUDIT_HEATMAP`` imply the computation in the post-processing,
+        so a rule that looked only at ``COMPUTE_LIFECYCLE_COSTS`` would let such a run reach the bridge and fail there,
+        after the whole simulation. ``PostProcessingOptions.requests_lifecycle_costs`` is the one list of them.
         """
         # The options live beside the simulation parameters, which collecting the rules need not import.
         from hisim.postprocessingoptions import PostProcessingOptions  # pylint: disable=import-outside-toplevel
 
-        wanted = (PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS, PostProcessingOptions.LIFECYCLE_COST_REPORT)
-        return any(option in subject.post_processing_options for option in wanted)
+        return PostProcessingOptions.requests_lifecycle_costs(subject.post_processing_options)
 
     @staticmethod
     def has_cost_facts_source(component_class: type) -> bool:
@@ -437,7 +437,7 @@ class CostDeclarationRule(SetupRule[AddedSystem]):
 class CostRelevanceDeclared(CostDeclarationRule):
     """What it checks: in a lifecycle-cost run, every component class declares its ``cost_relevance`` in its own body.
 
-    The run requests lifecycle costs through ``COMPUTE_LIFECYCLE_COSTS`` or ``LIFECYCLE_COST_REPORT``; a class that
+    The run requests lifecycle costs through ``COMPUTE_LIFECYCLE_COSTS`` or an option that implies it; a class that
     keeps the base-class default ``UNDECLARED`` declares nothing. All such classes are listed in one fault.
 
     Why: the cost adapter reads the declaration and infers nothing; an undeclared component becomes an unresolved

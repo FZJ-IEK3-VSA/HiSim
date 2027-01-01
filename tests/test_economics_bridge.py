@@ -45,9 +45,9 @@ import hisim.simulator as sim
 from hisim import loadtypes, utils
 from hisim.config import SizingContext
 from hisim.contracts.port_energies import MeterEnergy, PeerKind, PortEnergies, PortEnergy
-from hisim.economics import adapter, bridge, serialization
+from hisim.economics import bridge, serialization
 from hisim.economics.bridge import EconomicContext
-from hisim.economics.carriers import EnergyCarrier, UsefulHeatKind
+from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.database import CostDataError, CostDatabase
 from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
 from hisim.economics.facts import ComponentCostFacts, CostRelevance
@@ -63,7 +63,6 @@ from hisim.components import (
     generic_pv_system,
     idealized_electric_heater,
     loadprofilegenerator_utsp_connector,
-    simple_water_storage,
     weather,
 )
 from hisim.postprocessingoptions import PostProcessingOptions
@@ -73,8 +72,18 @@ from tests.fake_component_source import NamedComponentSource
 from tests.heating_season_rig import heating_season_into, room_thermostat_into
 from tests.idealized_heater_rig import controller_between, heat_into
 
-# PATH needed to build simulator, PATH is fake
-PATH: str = "../system_setups/household_for_test_economics_bridge.py"
+# PATH needed to build simulator, resolved from this file so the test is cwd-independent.
+PATH: Path = (
+    Path(__file__).resolve().parents[1]
+    / "system_setups"
+    / "household_for_test_economics_bridge.py"
+)
+
+
+@pytest.mark.base
+def test_the_bridge_setup_path_is_absolute() -> None:
+    """Catches the setup lookup depending on the process working directory."""
+    assert PATH.is_absolute()
 
 
 @utils.measure_execution_time
@@ -84,10 +93,12 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
     my_simulation_parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60 * 60)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_OPEX)
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.COMPUTE_CAPEX)
-    # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports.
+    # LIFECYCLE_COST_REPORT implies COMPUTE_LIFECYCLE_COSTS and adds the human-readable reports;
+    # LIFECYCLE_COST_AUDIT_HEATMAP adds the opt-in ledger heatmap beside cost_audit.csv.
     my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_REPORT)
+    my_simulation_parameters.post_processing_options.append(PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP)
 
-    path_to_be_added = str(Path(PATH).resolve().parent)
+    path_to_be_added = str(PATH.parent)
     my_sim: sim.Simulator = sim.Simulator(
         module_directory=path_to_be_added,
         my_simulation_parameters=my_simulation_parameters,
@@ -205,8 +216,7 @@ def test_lifecycle_cost_engine_runs_in_shadow_mode() -> None:
         "cost_provenance.json",
         "cost_audit.csv",
         "cost_parity_report.csv",
-        # The audit's own figure, written on every cost run rather than with the report (Q9),
-        # which is why matplotlib is a dependency of this path and not only of the report path.
+        # The audit's own figure, written only with LIFECYCLE_COST_AUDIT_HEATMAP.
         "cost_audit_timeline_heatmap.png",
         # LIFECYCLE_COST_REPORT outputs. The per-perspective charts carry the perspective they
         # are about; only the comparison of perspectives is matrix-wide and therefore unsuffixed.
@@ -340,7 +350,7 @@ class TestExtrapolationOfAPartialYear:
         """
         parameters = _Parameters(str(tmp_path), days=1.0)
 
-        inputs = bridge.build_evaluation_inputs([], [], pd.DataFrame(), parameters)
+        inputs = bridge.build_evaluation_inputs([], [], pd.DataFrame(), parameters, port_energies=PortEnergies())
 
         assert inputs.simulated_period_fraction == pytest.approx(1.0 / 365.0)
         logged = capsys.readouterr().out
@@ -350,7 +360,7 @@ class TestExtrapolationOfAPartialYear:
 
     def test_a_full_year_run_does_not_warn(self, tmp_path, capsys):
         """The warning must not fire on the ordinary case, or it stops being read."""
-        bridge.build_evaluation_inputs([], [], pd.DataFrame(), _Parameters(str(tmp_path)))
+        bridge.build_evaluation_inputs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
 
         assert "extrapolat" not in capsys.readouterr().out
 
@@ -445,15 +455,18 @@ class TestFailuresAbortInsteadOfDegrading:
 
         written = set(os.listdir(tmp_path))
         assert {"economic_inputs.json", "lifecycle_costs.json", "lifecycle_kpis.json"} <= written
+        # The ledger heatmap is opt-in: a plain cost run draws no figure and so has no skip to note.
+        assert "cost_audit_timeline_heatmap.png" not in written
+        assert "lifecycle_plots_not_drawn.txt" not in written
 
     def test_a_missing_plot_layer_refuses_before_the_first_export(self, tmp_path, monkeypatch):
         """Catches an environment without matplotlib losing a complete export set to a picture.
 
-        The audit's ledger heatmap is drawn on every cost run, from a lazy import four export
-        files in. An installation without the renderer therefore used to fail *after* those files
-        existed, and the cleanup then removed a set that was correct — for want of a PNG. The
-        probe runs before the first write, so the answer is a refusal naming the module, and the
-        directory is untouched.
+        The opt-in ledger heatmap is drawn from a lazy import four export files in. An installation
+        without the renderer therefore used to fail *after* those files existed, and the cleanup then
+        removed a set that was correct — for want of a PNG. The probe runs before the first write, so
+        the answer is a refusal naming the module, and the directory is untouched. A run that asked
+        for no figure does not need matplotlib at all and finishes.
         """
         import importlib.util
 
@@ -464,10 +477,16 @@ class TestFailuresAbortInsteadOfDegrading:
         )
 
         with pytest.raises(CostDataError) as raised:
-            bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
+            bridge.compute_lifecycle_costs(
+                [], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies(), audit_heatmap=True
+            )
 
         assert "matplotlib" in str(raised.value) and "Nothing was written" in str(raised.value)
         assert not os.listdir(tmp_path)
+
+        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
+
+        assert "cost_audit.csv" in os.listdir(tmp_path)
 
 
 @pytest.mark.base
@@ -486,7 +505,9 @@ class TestChartsThatWereNotDrawn:
         `lifecycle_plots_not_drawn.txt` in every result directory would be one more artifact to
         explain — and every line names the chart, its perspective and the reason.
         """
-        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
+        bridge.compute_lifecycle_costs(
+            [], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies(), audit_heatmap=True
+        )
 
         note = tmp_path / "lifecycle_plots_not_drawn.txt"
         assert note.is_file()
@@ -510,7 +531,9 @@ class TestChartsThatWereNotDrawn:
 
         monkeypatch.setattr(report_plots, "plot_timeline_heatmap", explode)
 
-        bridge.compute_lifecycle_costs([], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies())
+        bridge.compute_lifecycle_costs(
+            [], [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=PortEnergies(), audit_heatmap=True
+        )
 
         written = set(os.listdir(tmp_path))
         assert {"lifecycle_costs.json", "cost_audit.csv", "lifecycle_plots_not_drawn.txt"} <= written
@@ -801,26 +824,10 @@ class TestSharedHelpers:
         assert bridge._power_series("Meter", "C", outputs, frame) is None
 
 
-class Building(NamedComponentSource):
-    """Stands in for the building by class name, as `adapter.UsefulHeatSources` looks it up.
-
-    It carries the output-name constant the table resolves, and declares itself free of cost so
-    `build_evaluation_inputs` asks it nothing but its heat.
-    """
+class _FreeOfCostComponent(NamedComponentSource):
+    """A stand-in component that declares itself free of cost, so only its heat ports are read."""
 
     cost_relevance = CostRelevance.FREE_OF_COST
-    TheoreticalHeatingEnergyDemand = "TheoreticalHeatingEnergyDemand"
-
-    def __init__(self, component_name: str) -> None:
-        """Names the component."""
-        self.component_name = component_name
-
-
-class SimpleDHWStorage(NamedComponentSource):
-    """Stands in for the hot-water tank by class name, with its output-name constant."""
-
-    cost_relevance = CostRelevance.FREE_OF_COST
-    ThermalEnergyConsumptionDHW = "ThermalEnergyConsumptionDHW"
 
     def __init__(self, component_name: str) -> None:
         """Names the component."""
@@ -847,133 +854,112 @@ class _Output:
 
 @pytest.mark.base
 class TestUsefulHeat:
-    """hisim-4p86: the levelized cost of heat divides by the rooms' heat plus the hot water drawn."""
+    """hisim-economics-ports-25a0.2: the levelized cost of heat divides by the delivered heat read from the ports."""
 
-    OUTPUTS = [
-        _Output("Building", "TheoreticalHeatingEnergyDemand", loadtypes.Units.WATT_HOUR),
-        _Output("DHWStorage", "ThermalEnergyConsumptionDHW", loadtypes.Units.WATT_HOUR),
-    ]
-    # Two timesteps: 3 kWh of room heat, and 1 kWh of hot water the tank's tap delivers into the house.
-    FRAME = pd.DataFrame({0: [1000.0, 2000.0], 1: [400.0, 600.0]})
-    ROOMS = UsefulHeatKind.ROOM_HEATING.value
-    HOT_WATER = UsefulHeatKind.HOT_WATER.value
+    ROOMS = loadtypes.EnergyBalanceCarrier.SPACE_HEATING_HEAT.name
+    HOT_WATER = loadtypes.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT.name
+
+    @staticmethod
+    def _record(room_heat_in_kwh: Optional[float] = None, hot_water_in_kwh: Optional[float] = None) -> PortEnergies:
+        """A port record with the building's received space heat and/or the tank's delivery to the taps."""
+        ports = []
+        if room_heat_in_kwh is not None:
+            ports.append(
+                PortEnergy(
+                    "Building",
+                    "HeatReceivedInWatt",
+                    loadtypes.EnergyRole.CONSUMPTION,
+                    loadtypes.EnergyBalanceCarrier.SPACE_HEATING_HEAT,
+                    None,
+                    "Emitter",
+                    PeerKind.COMPONENT,
+                    room_heat_in_kwh,
+                )
+            )
+        if hot_water_in_kwh is not None:
+            ports.append(
+                PortEnergy(
+                    "DHWStorage",
+                    "Stored",
+                    loadtypes.EnergyRole.STORED_CHANGE,
+                    loadtypes.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT,
+                    None,
+                    "DHWStorage",
+                    PeerKind.STORE,
+                    0.0,
+                )
+            )
+            ports.append(
+                PortEnergy(
+                    "DHWStorage",
+                    "ThermalPowerConsumptionDHW",
+                    loadtypes.EnergyRole.PRODUCTION,
+                    loadtypes.EnergyBalanceCarrier.DOMESTIC_HOT_WATER_HEAT,
+                    loadtypes.EnvironmentNode.HOT_WATER_USE,
+                    loadtypes.EnvironmentNode.HOT_WATER_USE.value,
+                    PeerKind.BOUNDARY,
+                    hot_water_in_kwh,
+                )
+            )
+        return PortEnergies(ports=tuple(ports))
 
     @staticmethod
     def _both():
         """The building and its tank, as the run wraps them."""
-        return [_Wrapper(Building("Building")), _Wrapper(SimpleDHWStorage("DHWStorage"))]
+        return [_Wrapper(_FreeOfCostComponent("Building")), _Wrapper(_FreeOfCostComponent("DHWStorage"))]
 
-    @staticmethod
-    def _by_kind(wrappers, frame):
-        """The extraction under test, on the class's declared outputs."""
-        return bridge._useful_heat_by_kind(  # pylint: disable=protected-access
-            wrappers, TestUsefulHeat.OUTPUTS, frame, 900
-        )
-
-    def test_each_source_is_read_by_its_own_sign_convention(self):
-        """3 kWh into the rooms and 1 kWh out of the tap are 3 and 1 kWh of useful heat."""
-        by_kind, failures = self._by_kind(self._both(), self.FRAME)
-
-        assert not failures
-        assert by_kind == {self.ROOMS: pytest.approx(3.0), self.HOT_WATER: pytest.approx(1.0)}
-
-    def test_a_timestep_of_the_wrong_sign_aborts_naming_the_value(self):
-        """Mixed signs: per-element magnitudes would say 1 kWh, a netted sum 0.2 — both are wrong.
-
-        A tank reporting heat flowing *into* it through the tap is not delivering hot water, and
-        neither `abs` of each timestep nor `abs` of the sum is a denominator anyone stands behind.
-        """
-        frame = pd.DataFrame({0: [1000.0, 2000.0], 1: [400.0, -600.0]})
-
-        by_kind, failures = self._by_kind(self._both(), frame)
-
-        assert self.HOT_WATER not in by_kind
-        assert len(failures) == 1
-        failure = failures[0]
-        assert failure.subject == "DHWStorage"
-        assert "DHWStorage.ThermalEnergyConsumptionDHW" in failure.reason
-        assert "600.0" in failure.reason
-
-    def test_rounding_noise_of_the_wrong_sign_is_not_a_reverse_flow(self):
-        """A nanowatt-hour above zero is float noise, below `SIGN_TOLERANCE_IN_KWH` by far."""
-        frame = pd.DataFrame({0: [1000.0, 2000.0], 1: [1000.0, -1e-9]})
-
-        by_kind, failures = self._by_kind(self._both(), frame)
-
-        assert not failures
-        assert by_kind[self.HOT_WATER] == pytest.approx(1.0)
-
-    def test_a_run_without_a_listed_source_states_no_heat(self):
-        """No source, no kinds: the KPI is omitted rather than divided by nothing."""
-        assert self._by_kind([], self.FRAME) == ({}, [])
-
-    def test_a_source_without_its_column_aborts_the_evaluation(self, tmp_path):
-        """A partial sum would publish a cost per kWh that is too high, so D7 stops the run.
-
-        The failure names the component and the column, reaches `economic_inputs.json` as an
-        unresolved subject, and the evaluation aborts on it like on any other.
-        """
-        parameters = _Parameters(str(tmp_path))
-        wrappers = [_Wrapper(Building("Building")), _Wrapper(SimpleDHWStorage("OtherTank"))]
-
-        with pytest.raises(CostDataError) as raised:
-            bridge.compute_lifecycle_costs(wrappers, self.OUTPUTS, self.FRAME, parameters, port_energies=PortEnergies())
-
-        assert "OtherTank" in str(raised.value)
-        assert "ThermalEnergyConsumptionDHW" in str(raised.value)
-        written = json.loads((tmp_path / "economic_inputs.json").read_text(encoding="utf-8"))
-        assert [item["subject"] for item in written["unresolved_subjects"]] == ["OtherTank"]
-
-    def test_a_class_that_lost_its_constant_aborts(self):
-        """The table names constants, so a renamed output is a refusal, not an empty column."""
-
-        class Building:  # pylint: disable=redefined-outer-name
-            """A building class that no longer declares the constant the table names."""
-
-            def __init__(self) -> None:
-                """Named like the real one."""
-                self.component_name = "Building"
-
-        _by_kind, failures = self._by_kind([_Wrapper(Building())], self.FRAME)
-
-        assert len(failures) == 1
-        failure = failures[0]
-        assert "TheoreticalHeatingEnergyDemand" in failure.reason
-        assert "UsefulHeatSources" in failure.reason
-
-    def test_the_table_names_constants_the_real_classes_declare(self):
-        """Every key is a real component class and every constant a real output-name constant."""
-        for real in (building.Building, simple_water_storage.SimpleDHWStorage):
-            source = adapter.UsefulHeatSources.BY_CLASS_NAME[real.__name__]
-            assert isinstance(getattr(real, source.output_constant, None), str), real.__name__
-        assert set(adapter.UsefulHeatSources.BY_CLASS_NAME) == {"Building", "SimpleDHWStorage"}
-
-    def test_a_measured_zero_states_no_heat(self, tmp_path):
-        """Zero kWh measured is no denominator, and the KPI is omitted rather than infinite."""
-        frame = pd.DataFrame({0: [0.0, 0.0], 1: [0.0, 0.0]})
-
-        inputs = bridge.build_evaluation_inputs(self._both(), self.OUTPUTS, frame, _Parameters(str(tmp_path)))
-
-        assert inputs.useful_heat_of_simulated_period_in_kwh is None
-        assert inputs.annual_heat_demand() is None
-
-    def test_the_extract_records_the_heat_split_by_kind(self, tmp_path):
-        """The total and the split both reach `EvaluationInputs`, the split summing to the total."""
+    def test_delivered_heat_is_read_from_the_ports(self, tmp_path):
+        """Catches dividing by an ideal demand table instead of the building and tap ports."""
+        record = self._record(room_heat_in_kwh=3.0, hot_water_in_kwh=1.0)
         inputs = bridge.build_evaluation_inputs(
-            self._both(), self.OUTPUTS, self.FRAME, _Parameters(str(tmp_path))
+            self._both(), [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=record
         )
 
-        assert inputs.useful_heat_of_simulated_period_in_kwh == pytest.approx(4.0)
+        assert inputs.port_energies is record
+        assert inputs.useful_heat_of_simulated_period_in_kwh == pytest.approx(4.0, rel=1e-12)
         assert inputs.useful_heat_of_simulated_period_by_kind_in_kwh == {
             self.ROOMS: pytest.approx(3.0),
             self.HOT_WATER: pytest.approx(1.0),
         }
         assert not inputs.heat_cost_omits_hot_water()
 
-    def test_a_building_without_a_hot_water_source_is_warned_about(self, tmp_path, capsys):
-        """hisim-4wlu: the rooms' heat alone makes the figure too high, and the log says so."""
+    def test_the_frame_columns_are_not_a_second_source(self, tmp_path):
+        """Catches reading the old building or tank output columns beside the port record."""
+        outputs = [
+            _Output("Building", "TheoreticalHeatingEnergyDemand", loadtypes.Units.WATT_HOUR),
+            _Output("DHWStorage", "ThermalEnergyConsumptionDHW", loadtypes.Units.WATT_HOUR),
+        ]
+        frame = pd.DataFrame({0: [3000.0, 0.0], 1: [1000.0, 0.0]})
+        record = self._record(room_heat_in_kwh=2.5)
+
         inputs = bridge.build_evaluation_inputs(
-            [_Wrapper(Building("Building"))], self.OUTPUTS, self.FRAME, _Parameters(str(tmp_path))
+            self._both(), outputs, frame, _Parameters(str(tmp_path)), port_energies=record
+        )
+
+        assert inputs.useful_heat_of_simulated_period_in_kwh == pytest.approx(2.5, rel=1e-12)
+        assert inputs.useful_heat_of_simulated_period_by_kind_in_kwh == {self.ROOMS: pytest.approx(2.5)}
+
+    def test_a_measured_zero_states_no_heat(self, tmp_path):
+        """Zero kWh measured is no denominator, and the KPI is omitted rather than infinite."""
+        record = self._record(room_heat_in_kwh=0.0, hot_water_in_kwh=0.0)
+
+        inputs = bridge.build_evaluation_inputs(
+            self._both(), [], pd.DataFrame(), _Parameters(str(tmp_path)), port_energies=record
+        )
+
+        assert inputs.useful_heat_of_simulated_period_in_kwh is None
+        assert inputs.annual_heat_demand() is None
+
+    def test_a_building_without_hot_water_is_warned_about(self, tmp_path, capsys):
+        """hisim-4wlu: the rooms' heat alone makes the figure too high, and the log says so."""
+        record = self._record(room_heat_in_kwh=3.0)
+
+        inputs = bridge.build_evaluation_inputs(
+            [_Wrapper(_FreeOfCostComponent("Building"))],
+            [],
+            pd.DataFrame(),
+            _Parameters(str(tmp_path)),
+            port_energies=record,
         )
 
         assert inputs.heat_cost_omits_hot_water()
@@ -983,9 +969,14 @@ class TestUsefulHeat:
         """The declared figure is what the KPI divides by, so the measured split does not matter."""
         parameters = _Parameters(str(tmp_path))
         parameters.economic_context = EconomicContext(annual_heat_demand_in_kwh=15000.0)
+        record = self._record(room_heat_in_kwh=3.0)
 
         inputs = bridge.build_evaluation_inputs(
-            [_Wrapper(Building("Building"))], self.OUTPUTS, self.FRAME, parameters
+            [_Wrapper(_FreeOfCostComponent("Building"))],
+            [],
+            pd.DataFrame(),
+            parameters,
+            port_energies=record,
         )
 
         assert not inputs.heat_cost_omits_hot_water()
@@ -1041,6 +1032,7 @@ class TestUsefulHeat:
         """economic_inputs.json records it and its split, so re-pricing divides by the same figure."""
         inputs = self._inputs(None, 3000.0)
         inputs.useful_heat_of_simulated_period_by_kind_in_kwh = {self.ROOMS: 3000.0}
+        inputs.port_energies = self._record(room_heat_in_kwh=3000.0)
 
         reloaded = serialization.inputs_from_json(serialization.inputs_to_json(inputs))
 
@@ -1049,8 +1041,8 @@ class TestUsefulHeat:
         assert reloaded.annual_heat_demand() == pytest.approx(12000.0)
         assert reloaded.heat_cost_omits_hot_water()
 
-    def test_a_file_written_before_the_split_still_loads(self):
-        """An archived extract without the split keeps its total and states no kinds."""
+    def test_a_file_without_the_split_still_loads_its_total(self):
+        """An archived extract without the split keeps its total and states no delivered carriers."""
         raw = serialization.inputs_to_json(self._inputs(None, 3000.0))
         del raw["useful_heat_of_simulated_period_by_kind_in_kwh"]
 
@@ -1059,3 +1051,59 @@ class TestUsefulHeat:
         assert reloaded.useful_heat_of_simulated_period_by_kind_in_kwh == {}
         assert reloaded.annual_heat_demand() == pytest.approx(12000.0)
         assert not reloaded.heat_cost_omits_hot_water()
+
+    def test_a_legacy_room_only_archive_maps_onto_the_carrier_key(self):
+        """hisim-economics-ports-25a0.2: a pre-port archive with ``ROOM_HEATING`` still warns rooms-only."""
+        raw = serialization.inputs_to_json(self._inputs(None, 3000.0))
+        raw["useful_heat_of_simulated_period_by_kind_in_kwh"] = {"ROOM_HEATING": 3000.0}
+        raw["port_energies"] = None
+
+        reloaded = serialization.inputs_from_json(raw)
+
+        assert reloaded.useful_heat_of_simulated_period_by_kind_in_kwh == {self.ROOMS: pytest.approx(3000.0)}
+        assert reloaded.heat_cost_omits_hot_water()
+
+    def test_a_legacy_hot_water_key_maps_onto_its_carrier(self):
+        """The other legacy kind name maps too, and both keys together complete the denominator."""
+        raw = serialization.inputs_to_json(self._inputs(None, 4000.0))
+        raw["useful_heat_of_simulated_period_by_kind_in_kwh"] = {"ROOM_HEATING": 3000.0, "HOT_WATER": 1000.0}
+        raw["port_energies"] = None
+
+        reloaded = serialization.inputs_from_json(raw)
+
+        assert reloaded.useful_heat_of_simulated_period_by_kind_in_kwh == {
+            self.ROOMS: pytest.approx(3000.0),
+            self.HOT_WATER: pytest.approx(1000.0),
+        }
+        assert not reloaded.heat_cost_omits_hot_water()
+
+    @pytest.mark.parametrize("key", ["ROOM_HEATING_TYPO", "ELECTRICITY", "HOT_WATER_TYPO"])
+    def test_an_unknown_heat_carrier_key_fails_loudly(self, key):
+        """Catches a typo or unknown carrier silently loading as no useful heat."""
+        raw = serialization.inputs_to_json(self._inputs(None, 3000.0))
+        raw["useful_heat_of_simulated_period_by_kind_in_kwh"] = {key: 3000.0}
+
+        with pytest.raises(ValueError, match="unknown heat carrier key"):
+            serialization.inputs_from_json(raw)
+
+    def test_naming_a_carrier_both_currently_and_legacy_fails_loudly(self):
+        """A file that states the same delivered heat under both keys is ambiguous, not summed."""
+        raw = serialization.inputs_to_json(self._inputs(None, 6000.0))
+        raw["useful_heat_of_simulated_period_by_kind_in_kwh"] = {
+            "ROOM_HEATING": 3000.0,
+            self.ROOMS: 3000.0,
+        }
+
+        with pytest.raises(ValueError, match="more than once"):
+            serialization.inputs_from_json(raw)
+
+    def test_the_omission_check_reads_the_ports(self):
+        """Catches an omission warning driven by old kind keys when the port record says hot water was delivered."""
+        inputs = self._inputs(None, 4000.0)
+        inputs.port_energies = self._record(room_heat_in_kwh=3000.0, hot_water_in_kwh=1000.0)
+        inputs.useful_heat_of_simulated_period_by_kind_in_kwh = {self.ROOMS: 4000.0}
+
+        assert not inputs.heat_cost_omits_hot_water()
+
+        inputs.port_energies = self._record(room_heat_in_kwh=4000.0)
+        assert inputs.heat_cost_omits_hot_water()

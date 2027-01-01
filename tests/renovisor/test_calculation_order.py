@@ -44,6 +44,7 @@ from typing import Any, Dict, FrozenSet, List, Mapping, Tuple
 import pytest
 import yaml
 
+from hisim import log
 from hisim.caching import CacheSettings
 from hisim.components import configuration
 from hisim.energy_system.audit import AuditWriter
@@ -220,11 +221,12 @@ def canonical_bytes(path: Path, temporary_root: Path, run_directory: Path) -> by
 
 
 def canonical_log(path: Path, temporary_root: Path, run_directory: Path) -> bytes:
-    """Return comparable bytes of a simulation log, dropping only cache-state and timing lines."""
+    """Return comparable bytes of a simulation log, dropping only cache-state and timing lines and the time in front of each message."""
     lines = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if any(marker in line for marker in VOLATILE_LOG_MARKERS):
             continue
+        line = re.sub(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} ", "", line)
         line = line.replace(str(run_directory), "<result-directory>").replace(str(temporary_root), "<temporary-directory>")
         lines.append(re.sub(r"\d+(?:\.\d+)?s\b", "<seconds>", line))
     return "\n".join(lines).encode("utf-8")
@@ -240,6 +242,10 @@ def shuffled_order() -> Tuple[str, ...]:
 @pytest.mark.system_setups
 def test_the_same_renovisor_calculations_are_identical_in_every_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A calculation's four outputs and its warn-once log lines do not depend on what ran before it."""
+    # Earlier tests on the same pytest-xdist worker may call ``log.information(...)`` outside a
+    # simulation, leaving lines in the process-wide ``log.logger.log_buffer`` that would flush
+    # only into ``cold_forward:A``'s log.
+    log.logger.reset()
     monkeypatch.setenv(CacheSettings.Variables.DIRECTORIES, str(tmp_path / "environment_cache"))
     enable_nl_legacy_factors(monkeypatch)
     cost_database = cost_database_with_nl(tmp_path)

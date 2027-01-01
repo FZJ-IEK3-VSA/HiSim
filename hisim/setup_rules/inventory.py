@@ -816,14 +816,14 @@ class Inventory:
         RuleRecord(
             rule_id="components.cost_relevance_declared", codes=("CB-08",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
             when="build, on the components as added, before the run prepares anything", enforcement="E",
-            checks="with COMPUTE_LIFECYCLE_COSTS or LIFECYCLE_COST_REPORT: no class with cost_relevance UNDECLARED",
+            checks="with COMPUTE_LIFECYCLE_COSTS or an option implying it: no class with cost_relevance UNDECLARED",
             lives="hisim/setup_rules/components.py:CostRelevanceDeclared",
             note="the first half of Simulator.check_cost_declarations, split from components.priced_has_cost_facts in PR 5",
         ),
         RuleRecord(
             rule_id="components.priced_has_cost_facts", codes=("CB-09",), nature=RuleNature.LAW, target="components", stage=RuleStage.BUILD,
             when="build, on the components as added, before the run prepares anything", enforcement="E",
-            checks="with COMPUTE_LIFECYCLE_COSTS or LIFECYCLE_COST_REPORT: a PRICED class has get_cost_facts or an adapter entry",
+            checks="with COMPUTE_LIFECYCLE_COSTS or an option implying it: a PRICED class has get_cost_facts or an adapter entry",
             lives="hisim/setup_rules/components.py:PricedHasCostFacts",
             note=(
                 "the second half of Simulator.check_cost_declarations, split from components.cost_relevance_declared in PR 5: two refusals, "
@@ -1219,7 +1219,7 @@ class Inventory:
         RuleRecord(
             rule_id="house.domestic_hot_water", nature=RuleNature.RESIDENTIAL, when="per step", enforcement="E",
             checks="domestic hot water: tap 45 °C, fresh water 10 °C, 2,000 kWh/a per household",
-            lives="hisim/components/configuration.py:HouseholdWarmWaterDemandConfig", note="per use for commercial",
+            lives="hisim/components/shared/__init__.py:HouseholdWarmWaterDemandConfig", note="per use for commercial",
         ),
         RuleRecord(
             rule_id="house.heating_curve_design_day", nature=RuleNature.BUILDING, when="build / step", enforcement="E",
@@ -1227,14 +1227,16 @@ class Inventory:
             lives="hisim/components/heating_curve.py:HeatingCurveController.__init__",
         ),
         RuleRecord(
-            rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build", enforcement="E",
+            rule_id="house.comfort_bands", nature=RuleNature.BUILDING, when="build / step", enforcement="E",
             checks=(
-                "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; the building's two set points may overlap, "
-                "because its demand heats only in the heating season and cools only outside it"
+                "comfort bands: the air conditioner's heating set < cooling set, finite, positive hysteresis; by default "
+                "the building's two set points may overlap because its demand heats only in the heating season and cools "
+                "only outside it, whereas with both_set_points_every_step effective heating <= cooling is enforced on "
+                "every step"
             ),
             lives=(
                 "hisim/components/air_conditioner.py:AirConditionerController.__init__, "
-                "building/building.py:Building.calc_theoretical_thermal_building_demand_for_building"
+                "building/building.py:Building.set_temperature_held_in_celsius"
             ),
             note="the band's values by use",
         ),
@@ -1249,7 +1251,7 @@ class Inventory:
                 "a household occupancy: one household per connector (more through the LPG); a predefined profile exists; a car's profile is published by exactly one "
                 "occupancy; a car runs on electricity or diesel"
             ),
-            lives="hisim/components/loadprofilegenerator_utsp_connector.py; lpg_car_information.py; generic_car.py:CarConfig.for_household",
+            lives="hisim/components/loadprofilegenerator_utsp_connector.py; shared/lpg_car_information.py; generic_car.py:CarConfig.for_household",
         ),
         RuleRecord(
             rule_id="house.substation_dhw_share", nature=RuleNature.BUILDING, when="per step", enforcement="E",
@@ -1375,7 +1377,7 @@ class Inventory:
         ),
         RuleRecord(
             rule_id="gate.renovisor_path_verification", nature=RuleNature.GATE, when="CI", enforcement="E",
-            checks="every probe path translates and diffs against its base", lives="python -m hisim.renovisor verify; .github/workflows/path-verification.yml",
+            checks="every probe path translates and diffs against its base", lives="python -m hisim.renovisor verify; tests.yml job pytest (renovisor-probes)",
             note="R (RenoVisor)",
         ),
     )

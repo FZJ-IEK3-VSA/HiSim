@@ -39,7 +39,7 @@ Every device loss vanishes into one boundary node, and the tanks compute it agai
   goes.
 
 Beads involved: hisim-af8m (P3, "Where a hot-water tank's and a buffer's standby losses go is configurable"),
-absorbed by this spec; related hisim-6id7 (the largest `b_Transmission` of an element's sub-elements), hisim-opxv
+absorbed by this spec; related hisim-6id7 (the U-value-times-area-weighted `b_Transmission` of an element's sub-elements), hisim-opxv
 (airing), hisim-boiler-auxiliary-losses-pbda (the boiler's standby loss), the epic hisim-energy-sankeys-9uoo.
 
 ## 2. Decisions
@@ -195,10 +195,10 @@ Consequence: no twin changes for either field; the realized record is where a re
 - **b-factor, b**: the temperature adjustment factor of an unconditioned space of EN ISO 13789,
   b = (θ_i − θ_u) / (θ_i − θ_e), the fraction of the inside-to-outside temperature difference that the surface
   toward the unconditioned space sees; dimensionless, 0 to 1. TABULA's `b_Transmission_Floor_1` and `_2` are that
-  factor for the floor's sub-elements; the building already multiplies the floor's conductance by the largest of
-  them (`BuildingInformation._element_u_value_and_adjustment_factor`,
-  `hisim/components/building/information.py`), 0.5 in the German rows with a cellar, and 0.5 by its fixed factor
-  when the floor's U-value is configured.
+  factor for the floor's sub-elements; the building already multiplies the floor's conductance by their
+  U-value-times-area-weighted mean over positive-area sub-elements
+  (`BuildingInformation._element_u_value_and_adjustment_factor`, `hisim/components/building/information.py`),
+  0.5 in the German rows with a cellar, and 0.5 by its fixed factor when the floor's U-value is configured.
 - **Cellar temperature, T_cellar** (°C): T_in − b (T_in − T_out), the b-factor's definition solved for the
   unconditioned space's temperature; T_in the building's indoor air temperature at the start of the step, T_out the
   outside air temperature of the step. With b = 0.5: 6.5 °C at T_in 20 °C and T_out −7 °C; 15 °C at T_out 10 °C;
@@ -286,8 +286,9 @@ B 2). New output `TemperatureUnheatedCellarInCelsius` (°C), every step:
 with `T_air,start` the building's indoor air temperature at the start of the step (its state, the value it
 publishes as `TemperatureIndoorAirAtStartOfStepInCelsius`), `T_out` the step's outside temperature (its weather
 input) and `b_floor` the floor's transmission adjustment factor as the building already uses it
-(`BuildingInformation.element_values()["floor"].adjustment_factor`: the largest `b_Transmission_Floor_*` of the
-row, or the fixed 0.5 when the floor's U-value is configured). A b outside [0, 1] refuses the build. The formula is
+(`BuildingInformation.element_values()["floor"].adjustment_factor`: the U-value-times-area-weighted mean of the
+row's `b_Transmission_Floor_*` over its positive-area sub-elements, or the fixed 0.5 when the floor's U-value is
+configured). A b outside [0, 1] refuses the build. The formula is
 a pure `@staticmethod` with its own tests. It is published for every building, whatever its technical-room
 location; a device reads it only when its location is an unheated space.
 

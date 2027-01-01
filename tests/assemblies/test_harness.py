@@ -75,7 +75,7 @@ from hisim.energy_system.model import ComponentEntry
 from hisim.postprocessing.kpi_computation import tolerances
 from hisim.simulationparameters import SimulationParameters
 from scripts import golden_kpis
-from tests.assemblies.helpers import Library, Mocks, Real
+from tests.assemblies.helpers import Library, Mocks, Real, expand_text
 from tests.assemblies.mock_components import (
     MockBoiler,
     MockBoilerConfig,
@@ -209,21 +209,18 @@ def test_the_battery_samples_and_sweeps_always_state_both_sizes() -> None:
     sweep runs at a stated power from every base, never beside an AUTO power.
     """
     _, space = mock("storage/battery", Real.LIBRARY)
+    cap_lo, cap_hi = space.model.parameters["capacity_in_kwh"].range  # type: ignore[misc]
+    pwr_lo, pwr_hi = space.model.parameters["power_in_watt"].range  # type: ignore[misc]
+    cap_mid, pwr_mid = (cap_lo + cap_hi) / 2.0, (pwr_lo + pwr_hi) / 2.0
     samples = deterministic_samples(space)
     assert [(sample.values["capacity_in_kwh"], sample.values["power_in_watt"]) for sample in samples] == [
-        ("AUTO", "AUTO"),
-        (1.0, 7750.0),
-        (30.0, 7750.0),
-        (15.5, 500.0),
-        (15.5, 15000.0),
-        ("AUTO", "AUTO"),
-        ("AUTO", "AUTO"),
-        ("AUTO", "AUTO"),
+        ("AUTO", "AUTO"), (cap_lo, pwr_mid), (cap_hi, pwr_mid), (cap_mid, pwr_lo), (cap_mid, pwr_hi),
+        ("AUTO", "AUTO"), ("AUTO", "AUTO"), ("AUTO", "AUTO"),
     ]
     assert [sample.values.get("location") for sample in samples][-3:] == ["HEATED_ZONE", "UNHEATED_SPACE", "OUTDOORS"]
     swept = sweeps(space, samples, space.model.tests.monotone[0])  # type: ignore[union-attr]
     # the three location bases sweep the capacity at the middle power, like the defaults' base
-    assert sorted(points[0]["power_in_watt"] for _, points in swept) == [500.0, 7750.0, 7750.0, 7750.0, 7750.0, 15000.0]
+    assert sorted(points[0]["power_in_watt"] for _, points in swept) == [pwr_lo, *[pwr_mid] * 4, pwr_hi]
     assert all(ParameterChecks.is_stated(point["power_in_watt"]) for _, points in swept for point in points)
 
 
@@ -251,8 +248,9 @@ def test_the_deterministic_samples_cover_boundaries_values_and_variants_within_t
     swept = sweeps(array, deterministic_samples(array), array.model.tests.monotone[0])  # type: ignore[union-attr]
     assert swept and all(ParameterChecks.is_stated(base.values["power_in_watt"]) for base, _ in swept)
     assert all(not ParameterChecks.is_stated(base.values["share_of_maximum_pv_potential"]) for base, _ in swept)
+    power_low, power_high = array.model.parameters["power_in_watt"].range  # type: ignore[misc]
     points = [point["power_in_watt"] for point in swept[0][1]]
-    assert points == pytest.approx([500.0, 500 + 29500 / 3, 500 + 59000 / 3, 30000.0])
+    assert points == pytest.approx([power_low + (power_high - power_low) * idx / 3 for idx in range(4)])
 
 
 @pytest.mark.assemblies
@@ -367,7 +365,7 @@ def test_the_isolation_system_partners_every_port_that_changes_what_the_assembly
             "storage/battery",
             Real.LIBRARY,
             ["Weather", "UTSPConnector", "RoomThermostat", "HeatingCurveController", "Building", "PVArray", "EnergyManager"],
-            {},
+            {"bind": {"household_electricity": "UTSPConnector"}},
         ),
         ("supply/electricity_grid", Real.LIBRARY, ["UTSPConnector"], {}),
         (
@@ -476,53 +474,6 @@ def test_the_test_building_reads_the_space_heating_of_the_one_heater_or_distribu
 
 
 @pytest.mark.assemblies
-def test_the_test_building_reads_the_heat_every_located_device_beside_it_releases_into_the_heated_zone() -> None:
-    """The test building reads the heated-zone heat of every tank and battery beside it.
-
-    Catches a tank or a battery whose ``HeatToHeatedZoneInWatt`` the test building does not read, which the run
-    refuses (D-h).
-
-    Beside a boiler the building's ``buffer_heat`` port binds the subject's buffer and its ``cylinder_heat`` port the
-    partner cylinder; beside the cylinder under test the subject's cylinder and the heat pump's partner buffer; beside
-    the battery under test its ``battery_heat`` port binds the subject; beside a PV array none of these three ports
-    binds (its inverter's heat is the ``pv_heat`` port's, tested below).
-    """
-    resolver = AssemblyResolver([Real.LIBRARY])
-    registry = TestPartnerRegistry.from_directories(resolver.directories)
-    for path, expected in (
-        ("heating/gas_condensing_boiler", {"buffer_heat": SUBJECT, "cylinder_heat": "DHWStorage"}),
-        ("dhw/indirect_cylinder", {"buffer_heat": "Buffer", "cylinder_heat": SUBJECT}),
-        ("heating/district_heating", {"cylinder_heat": "DHWStorage"}),
-        ("storage/battery", {"battery_heat": SUBJECT}),
-        ("pv/array", {}),
-    ):
-        assembly = resolver.resolve(path, "test")
-        document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
-        verbs = document["components"]["Building"].get("optional-bind") or {}
-        ports = ("battery_heat", "buffer_heat", "cylinder_heat")
-        assert {port: verbs[port] for port in ports if port in verbs} == expected, path
-
-
-@pytest.mark.assemblies
-def test_the_test_building_reads_the_heat_of_the_pv_inverter_beside_it() -> None:
-    """Catches a PV array whose ``HeatToHeatedZoneInWatt`` the test building does not read, which the run refuses (D-h).
-
-    Beside the PV array under test the building's ``pv_heat`` port binds the subject; beside a battery the partner
-    ``PVArray`` it is sized from; beside a boiler there is no array and the port stays unbound.
-    """
-    resolver = AssemblyResolver([Real.LIBRARY])
-    registry = TestPartnerRegistry.from_directories(resolver.directories)
-    for path, expected in (
-        ("pv/array", SUBJECT),
-        ("storage/battery", "PVArray"),
-        ("heating/gas_condensing_boiler", None),
-    ):
-        assembly = resolver.resolve(path, "test")
-        document = isolation_document(assembly, ParameterSpace(assembly.model).defaults(), registry)
-        assert (document["components"]["Building"].get("optional-bind") or {}).get("pv_heat") == expected, path
-
-
-@pytest.mark.assemblies
 def test_a_heat_input_left_unconnected_beside_the_component_serving_it_is_named() -> None:
     """The ``heat delivered`` check names a heat input its source stands beside unconnected, and passes it wired.
 
@@ -552,10 +503,7 @@ def test_the_test_building_reading_no_heat_beside_the_electric_heater_fails_both
     resolver = AssemblyResolver([Real.LIBRARY])
     real = TestPartnerRegistry.from_directories(resolver.directories)
     unheated = dict(real.partners["Building"].component)
-    unheated["inputs"] = [
-        "Weather", "RoomThermostat", "UTSPConnector", "HeatingCurveController", {"$port": "battery_heat"}, {"$port": "pv_heat"},
-        {"$port": "buffer_heat"}, {"$port": "cylinder_heat"}
-    ]
+    unheated["inputs"] = ["Weather", "RoomThermostat", "UTSPConnector", "HeatingCurveController"]
     unheated["ports"] = {name: port for name, port in unheated["ports"].items() if name != "heating"}
     registry = TestPartnerRegistry(
         [
@@ -892,6 +840,24 @@ def test_the_solar_collectors_weather_need_still_binds_the_registry_partner() ->
     registry = TestPartnerRegistry.from_directories(resolver.directories)
     document = isolation_document(resolver.resolve("heating/solar_thermal", "test"), {}, registry)
     assert document["imports"][SUBJECT]["bind"]["weather"] == registry.served[("partner", "Weather")].name
+
+
+def test_solar_thermal_orientation_parameters_expand_without_swapping_and_omit_defaults() -> None:
+    """Catches swapped azimuth/tilt wiring on heating/solar_thermal, which the winter test day never exercises."""
+    library = Path(__file__).resolve().parents[2] / "energy_systems" / "assemblies"
+    resolver = AssemblyResolver([library])
+    registry = TestPartnerRegistry.from_directories(resolver.directories)
+    assembly = resolver.resolve("heating/solar_thermal", "test")
+
+    non_default_doc = isolation_document(assembly, {"azimuth_in_degree": 90, "tilt_in_degree": 45}, registry)
+    non_default_flat, _ = expand_text(yaml.safe_dump(non_default_doc), resolver)
+    assert non_default_flat.components[f"{SUBJECT}-Collector"].config["azimuth"] == 90
+    assert non_default_flat.components[f"{SUBJECT}-Collector"].config["tilt"] == 45
+
+    default_doc = isolation_document(assembly, {}, registry)
+    default_flat, _ = expand_text(yaml.safe_dump(default_doc), resolver)
+    assert "azimuth" not in default_flat.components[f"{SUBJECT}-Collector"].config
+    assert "tilt" not in default_flat.components[f"{SUBJECT}-Collector"].config
 
 
 def test_a_need_two_circuit_ends_bring_partners_of_its_class_for_is_refused_naming_both(tmp_path: Path) -> None:

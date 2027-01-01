@@ -14,7 +14,7 @@ component whose class inherits none or more than one.
 
 | Kind | Examples | Reads | Sends | Decides |
 |---|---|---|---|---|
-| Data source | weather, CSV loader, UTSP/LPG connector | nothing from other components | data, to anyone | nothing |
+| Data source | weather, CSV loader, LPG connector | nothing from other components | data, to anyone | nothing |
 | Physics | heat pump, boiler, storage tank, building, heat distribution, PV, battery | data sources, port quantities of the physics it is connected to, commands of its L1 controller; never an L2 signal, except the listed exception of bead hisim-building-band-exception-b896 (the `Building`'s read of the room thermostat's band and the heating curve's season) | port quantities to the physics it is connected to; sensor values | nothing; it only enforces its own physical and safety limits, including minimum run and idle times (device protection) |
 | L1 controller | heat pump controller, boiler controller, heat distribution controller | data sources, sensor values of physics, signals of L2 controllers | commands to exactly one device | on/off, mode, set point and run fraction of its device |
 | L2 controller | energy management system, PtX energy management, heating curve, room thermostat | anything except meters | incentive signals to L1 controllers, never to a device | coordination between devices: priorities, prices, set-point shifts; the room band (`RoomThermostat`) |
@@ -34,10 +34,9 @@ component whose class inherits none or more than one.
   `Building` reads two L2 signals, the `RoomThermostat`'s band and the `HeatingCurveController`'s `HeatingSeason`. Both
   serve its theoretical demand (which drives `HeatDistribution`'s delivery until PR 3 of hisim-component-physics-4g9.37;
   the season decides whether it heats or cools) and its window-opening rule (the cooling set point, outside the heating
-  season); the band also feeds its comfort KPIs and report. The exception closes when PR 3 and
-  hisim-airing-books-no-heat-uws3 remove those uses: after PR 3 the L1 valve controller decides on the season whether
-  to heat, the window rule's use goes with uws3, and the KPIs read the thermostat's and the curve's published columns
-  (B11).
+  season); the band also feeds its comfort KPIs and report. The exception closes when those uses are gone: after PR 3
+  the L1 valve controller decides on the season whether to heat, the KPIs read the thermostat's and the curve's
+  published columns (B11), and the window rule, which still reads both inside the building, needs another place.
 - Minimum run and idle times protect the device, so physics enforces them, like a maximum temperature. A
   controller may hold stricter times of its own.
 - Nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22 (for example

@@ -139,6 +139,7 @@ def test_heat_pump_new() -> None:
     heatpump.t_in_primary.source_output = t_in_primary
     heatpump.t_in_secondary_space_heating.source_output = t_in_secondary_space_heating
     heatpump.t_amb.source_output = t_amb
+    heatpump.temperature_outside_channel.source_output = t_in_primary
     heatpump.set_temperature_hp_space_heating.source_output = set_point_space_heating
     # no energy manager's raise: the unraised set point reads the same fake as the raised one
     heatpump.set_temperature_without_raise_hp_space_heating.source_output = set_point_space_heating

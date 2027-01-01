@@ -6,11 +6,14 @@ and constructor names are declarations on the matching configuration classes, th
 ``config`` block are that class's fields and the keys of a ``sizing_sources`` block are facts
 the class's laws actually read. All of that is decidable, but only once the classes are in
 memory — which is why it lives in its own module and its own lifecycle stage, after the
-document has been read, its groups expanded and its structure checked.
+document has been read, its imports and groups expanded and its ``LOAD`` rules run.
 
-This is the first stage that imports component modules, and it is deliberately the only one
-besides the stage that builds configurations. Everything before it works on the document
-alone, so an editor plug-in, a schema exporter or a batch-authoring tool can check a file
+On a schema-3 file this stage introduces component imports, and it is deliberately
+the only one besides the stage that builds configurations. Expanding the imports of a schema-4
+file can import component classes earlier, in the assembly rules and the assembly expansion
+(``assemblies.py``, ``addresses.py``, ``binding.py``), to resolve a member's configuration, facts
+and ports. Reading a file, loading it as read and expanding a schema-3 file work on the document
+alone, so an editor plug-in, a schema exporter or a batch-authoring tool can check such a file
 without pulling in HiSim's component tree, and a file may be verified for shape before the
 classes it names have even been written. The split also makes the current state of the
 conversion legible: while a class still lacks presets and laws, a perfectly well-formed file
@@ -290,7 +293,7 @@ class ClassBinder:
 def validate_classes(model: EnergySystemFile, *, file: Optional[str] = None, source_map: Optional[SourceMap] = None) -> ClassBindings:
     """Checks an energy-system file against the component classes it names.
 
-    The class-bound half of validation and the fourth stage of the lifecycle: it imports every
+    The class-binding stage of the lifecycle: it imports every
     entry's component class, finds the configuration class that component takes, and runs the
     binding rules of the setup rules (:mod:`hisim.setup_rules.bindings`) on the result, which
     verify that the preset, the named constructor and its arguments, the ``config`` keys and the

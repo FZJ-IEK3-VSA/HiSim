@@ -59,6 +59,40 @@ class HeatPumpStepConditions:
     space_heating_set_temperature_without_raise_in_celsius: float
     #: The hot-water supply temperature without the raise, in °C, or None without hot water.
     hot_water_supply_set_temperature_without_raise_in_celsius: Optional[float]
+    #: The instantaneous outdoor air temperature the air-source machine's defrost reads, in °C; 0 in a test that
+    #: steps the component without a weather source.
+    temperature_outside_in_celsius: float = 0.0
+    #: The outdoor relative humidity the air-source machine's defrost reads, in %; 0 in a test that steps the
+    #: component without a weather source, which is dry air and so has no defrost.
+    relative_humidity_in_percent: float = 0.0
+    #: The station pressure at which the humidity ratio of the outdoor air is computed, in Pa; 0 in a test without a
+    #: weather source. A positive humidity at a pressure of 0 is refused by the defrost law.
+    pressure_in_pascal: float = 0.0
+
+    def validate_air_source_temperatures(self, is_air_source: bool) -> "HeatPumpStepConditions":
+        """Ensure an air-source machine's source, ambient and defrost temperatures all read the same hourly air.
+
+        Args:
+            is_air_source: Whether this machine draws from outdoor air (defrosts).
+
+        Returns:
+            ``self``, unchanged, so callers can chain validation at construction.
+
+        Raises:
+            ValueError: If an air-source machine's three outdoor air inputs disagree (or are NaN).
+        """
+        if is_air_source and not (
+            self.source_temperature_in_celsius
+            == self.ambient_temperature_in_celsius
+            == self.temperature_outside_in_celsius
+        ):
+            raise ValueError(
+                "The air-source heat pump's source, ambient and defrost temperatures must all be the same hourly "
+                f"outdoor air, got TemperatureInputPrimary={self.source_temperature_in_celsius!r} °C, "
+                f"TemperatureAmbient={self.ambient_temperature_in_celsius!r} °C and "
+                f"TemperatureOutsideInCelsius={self.temperature_outside_in_celsius!r} °C."
+            )
+        return self
 
 
 @dataclass(frozen=True)
@@ -152,6 +186,12 @@ class HeatPumpOperation:
     mass_flow_space_heating_in_kg_per_second: float
     #: The hot-water circuit's mass flow, in kg/s.
     mass_flow_hot_water_in_kg_per_second: float
+    #: Whether the step runs in a cooling mode, active or passive. The mode decides, not the sign of the
+    #: space-heating heat: a reverse-cycle defrost draws heat out of the circuit in a heating mode.
+    cools: bool
+    #: Heat the reverse cycle rejects outdoors to melt the ice, in W; 0 without defrosting. Its own ambient-heat
+    #: loss port books it, so the step's three ambient parts stay the non-defrost exchange.
+    defrost_heat_to_ambient_in_watt: float
 
     @property
     def total_thermal_power_in_watt(self) -> float:
@@ -191,21 +231,25 @@ class HeatPumpOperation:
         Signed: negative while the machine cools (it rejects the heat it draws plus its electricity) and in a step that
         heats at a coefficient of performance below 1, which the SCOP calibration on top of the Carnot-efficiency COP
         can give. The energy balance reads its three parts, :attr:`heat_from_ambient_in_watt`,
-        :attr:`heat_to_ambient_in_watt` and :attr:`electricity_lost_in_watt`, whose difference it is.
+        :attr:`heat_to_ambient_in_watt` and :attr:`electricity_lost_in_watt`, whose difference it is. A defrost step's
+        rejected heat is booked on :attr:`defrost_heat_to_ambient_in_watt` instead and added back here, so the three
+        parts and that fourth port together close the step.
         """
-        return self.total_thermal_power_in_watt - self.total_electrical_power_in_watt
-
-    @property
-    def cools(self) -> bool:
-        """Whether the step cools: the space-heating circuit carries heat to the machine (a negative heat)."""
-        return self.thermal_power_space_heating_in_watt < 0.0
+        return (
+            self.total_thermal_power_in_watt
+            - self.total_electrical_power_in_watt
+            + self.defrost_heat_to_ambient_in_watt
+        )
 
     @property
     def heat_from_ambient_in_watt(self) -> float:
         """Return the heat the machine takes from its source in a step that does not cool, in W, >= 0.
 
         For example, 8,000 W of heat delivered for 2,000 W of electricity take 6,000 W from the outside air. Zero in a
-        cooling step, and in a step whose electricity exceeds its heat (:attr:`electricity_lost_in_watt`).
+        cooling step, and in a step whose electricity exceeds its heat (:attr:`electricity_lost_in_watt`). In a step
+        with a reverse-cycle defrost the heat that cycle draws from the water and rejects outdoors is booked on
+        :attr:`defrost_heat_to_ambient_in_watt` and added back in :attr:`thermal_power_from_environment_in_watt`, so
+        this is the intake of the heating share alone.
         """
         if self.cools:
             return 0.0
@@ -261,6 +305,8 @@ class HeatPumpOperation:
             outlet_temperature_hot_water_in_celsius=conditions.hot_water_return_temperature_in_celsius,
             mass_flow_space_heating_in_kg_per_second=heating.mass_flow_in_kg_per_second,
             mass_flow_hot_water_in_kg_per_second=0.0,
+            cools=False,
+            defrost_heat_to_ambient_in_watt=0.0,
         )
 
     @staticmethod
@@ -289,6 +335,8 @@ class HeatPumpOperation:
             outlet_temperature_hot_water_in_celsius=heating.outlet_temperature_in_celsius,
             mass_flow_space_heating_in_kg_per_second=0.0,
             mass_flow_hot_water_in_kg_per_second=heating.mass_flow_in_kg_per_second,
+            cools=False,
+            defrost_heat_to_ambient_in_watt=0.0,
         )
 
     @staticmethod
@@ -318,6 +366,8 @@ class HeatPumpOperation:
             outlet_temperature_hot_water_in_celsius=conditions.hot_water_return_temperature_in_celsius,
             mass_flow_space_heating_in_kg_per_second=mass_flow_in_kg_per_second,
             mass_flow_hot_water_in_kg_per_second=0.0,
+            cools=True,
+            defrost_heat_to_ambient_in_watt=0.0,
         )
 
     @staticmethod
@@ -340,6 +390,8 @@ class HeatPumpOperation:
             outlet_temperature_hot_water_in_celsius=conditions.hot_water_return_temperature_in_celsius,
             mass_flow_space_heating_in_kg_per_second=0.0,
             mass_flow_hot_water_in_kg_per_second=0.0,
+            cools=False,
+            defrost_heat_to_ambient_in_watt=0.0,
         )
 
 
@@ -348,7 +400,8 @@ class HeatPumpEnergyTotals:
 
     """The heat pump's thermal and electrical energies of one step and its running totals after it, in Wh.
 
-    The running totals grow by the magnitude of each step's energy.
+    A thermal running total grows by the step's heat, net of a defrost's draw, in a heating or idle step and by its
+    magnitude in a cooling step; an electrical running total grows by the step's electricity.
     """
 
     #: The heat of both circuits in the step, in Wh.

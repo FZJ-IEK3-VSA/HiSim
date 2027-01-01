@@ -1,6 +1,5 @@
 """Heat Distribution Module."""
 
-import importlib
 import math
 from enum import Enum, unique
 from typing import Any, ClassVar, List, NamedTuple, Optional, Tuple, assert_never
@@ -13,11 +12,9 @@ import numpy as np
 import hisim.component as cp
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
-from hisim.components.building import Building
 
-# HeatDistributionSystemType and EmitterDesign live in heating_curve, which this module imports; their old import
-# path through this module stays valid for the setups and tests that use it, but new code imports them from there.
-from hisim.components.heating_curve import EmitterDesign, HeatDistributionSystemType, HeatingCurveController
+# EmitterDesign lives in heating_curve; lt.HeatDistributionSystemType is a leaf vocabulary.
+from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
 from hisim.simulationparameters import SimulationParameters
 from hisim.components.configuration import PhysicsConfig
 from hisim import loadtypes as lt
@@ -219,8 +216,8 @@ class HeatDistributionConfig(ConfigBase):
     MAIN_CLASS = "hisim.components.heat_distribution_system.HeatDistribution"
 
     component_id: ComponentID
-    heating_system: Sizable[HeatDistributionSystemType] = sized_field(
-        rule=Size.HEAT_DISTRIBUTION_SYSTEM_TYPE, value_type=HeatDistributionSystemType
+    heating_system: Sizable[lt.HeatDistributionSystemType] = sized_field(
+        rule=Size.HEAT_DISTRIBUTION_SYSTEM_TYPE, value_type=lt.HeatDistributionSystemType
     )
     water_mass_flow_rate_in_kg_per_second: Sizable[float] = sized_field(
         rule=Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)
@@ -482,7 +479,7 @@ class HeatDistribution(cp.PhysicsComponent):
         self.refuse_a_pumping_flag_the_position_contradicts()
         self.refuse_a_design_flow_that_moves_no_water()
         #: The type of emitter the circuit feeds; its design point gives the loop's maximal supply temperature.
-        self.emitter_type: HeatDistributionSystemType = concrete(self.heat_distribution_system_config.heating_system)
+        self.emitter_type: lt.HeatDistributionSystemType = concrete(self.heat_distribution_system_config.heating_system)
         #: The emitters' law, which caps the heat the circuit gives the building; its design point is the one the
         #: distribution loop declares as its design supply limit.
         self.emitter_law = EmitterLaw(
@@ -717,19 +714,19 @@ class HeatDistribution(cp.PhysicsComponent):
         """Get heat distribution controller default connections."""
 
         connections = []
-        heat_distribution_controller_classname = HeatDistributionController.get_classname()
+        heat_distribution_controller_classname = "HeatDistributionController"
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.State,
                 heat_distribution_controller_classname,
-                HeatDistributionController.State,
+                "State",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.RequestedPartLoadRatio,
                 heat_distribution_controller_classname,
-                HeatDistributionController.RequestedPartLoadRatio,
+                "RequestedPartLoadRatio",
             )
         )
         return connections
@@ -740,12 +737,12 @@ class HeatDistribution(cp.PhysicsComponent):
         """Get building default connections."""
 
         connections = []
-        building_classname = Building.get_classname()
+        building_classname = "Building"
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.TheoreticalThermalBuildingDemand,
                 building_classname,
-                Building.TheoreticalThermalBuildingDemand,
+                "TheoreticalThermalBuildingDemand",
             )
         )
 
@@ -755,7 +752,7 @@ class HeatDistribution(cp.PhysicsComponent):
             cp.ComponentConnection(
                 HeatDistribution.ResidenceTemperatureIndoorAir,
                 building_classname,
-                Building.TemperatureIndoorAirAtStartOfStepInCelsius,
+                "TemperatureIndoorAirAtStartOfStepInCelsius",
             )
         )
         return connections
@@ -764,17 +761,13 @@ class HeatDistribution(cp.PhysicsComponent):
         self,
     ) -> List[cp.ComponentConnection]:
         """Get simple hot water storage default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        component_module_name = "hisim.components.simple_water_storage"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "SimpleHotWaterStorage")
         connections = []
-        hws_classname = component_class.get_classname()
+        hws_classname = "SimpleHotWaterStorage"
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.WaterTemperatureInput,
                 hws_classname,
-                component_class.WaterTemperatureToHeatDistribution,
+                "WaterTemperatureToHeatDistribution",
             )
         )
         # the circuit's own flow, passed back by the buffer: the distribution loop's fourth wire
@@ -782,7 +775,7 @@ class HeatDistribution(cp.PhysicsComponent):
             cp.ComponentConnection(
                 HeatDistribution.WaterMassFlowInput,
                 hws_classname,
-                component_class.WaterMassFlowRateToHeatDistributionSystem,
+                "WaterMassFlowRateToHeatDistributionSystem",
             )
         )
         return connections
@@ -791,19 +784,13 @@ class HeatDistribution(cp.PhysicsComponent):
         self,
     ) -> List[cp.ComponentConnection]:
         """Get distrct heating default connections."""
-        # use importlib for importing the other component in order to avoid circular-import errors
-        # for district heating as heating source no
-        component_module_name = "hisim.components.generic_district_heating"
-        component_module = importlib.import_module(name=component_module_name)
-        component_class = getattr(component_module, "DistrictHeating")
-
         connections = []
-        classname = component_class.get_classname()
+        classname = "DistrictHeating"
         connections.append(
             cp.ComponentConnection(
                 HeatDistribution.WaterTemperatureInput,
                 classname,
-                component_class.WaterOutputShTemperature,
+                "WaterOutputShTemperature",
             )
         )
         # the circuit's own flow, passed on by the substation, which heats it: the distribution loop's fourth wire
@@ -811,7 +798,7 @@ class HeatDistribution(cp.PhysicsComponent):
             cp.ComponentConnection(
                 HeatDistribution.WaterMassFlowInput,
                 classname,
-                component_class.WaterOutputShMassFlowRate,
+                "WaterOutputShMassFlowRate",
             )
         )
         return connections
@@ -894,7 +881,7 @@ class HeatDistribution(cp.PhysicsComponent):
         Where the system pumps its own design flow (a buffer in front of it, or a district-heating substation without
         a pump), the pump stops while the controller's valve is shut: the circuit then moves no water, carries no heat
         and returns its effective supply, the inlet capped at the emitters' maximal supply, as the water standing in the
-        emitters (:meth:`pump_stopped_by_the_valve`). Before, it went on pumping the
+        emitters. Before, it went on pumping the
         design flow with the valve shut and returned the inlet cooled by a hundredth of its difference to the room,
         so the buffer booked heat into a circuit that delivered none to the building.
 
@@ -939,7 +926,8 @@ class HeatDistribution(cp.PhysicsComponent):
             else water_temperature_input_in_celsius
         )
 
-        pump_stands = self.pump is not None and self.pump_stopped_by_the_valve(state_controller)
+        # the controller publishes 0 for a shut valve, 1 or -1 for one open for heating or cooling
+        pump_stands = self.pump is not None and state_controller == 0
         if pump_stands:
             emitter_mass_flow_in_kg_per_second = 0.0
         elif self.pump is not None:
@@ -1073,22 +1061,6 @@ class HeatDistribution(cp.PhysicsComponent):
                 f"{self.position_hot_water_storage_in_system.value} the circuit {behaviour}; set "
                 f"pumps_the_distribution_loop: {str(self.pumps_its_design_flow).lower()}."
             )
-
-    @staticmethod
-    def pump_stopped_by_the_valve(valve_state: float) -> bool:
-        """Return whether the controller's valve state stops the circuit's own pump.
-
-        The heat distribution controller publishes 1 for a valve open for heating, -1 for one open for cooling and
-        0 for a shut valve (also outside the heating season). A pump that moves the design flow stands while the
-        valve is shut. For example, 0 stops the pump and 1 and -1 keep it running.
-
-        Args:
-            valve_state: The controller's ``State`` output.
-
-        Returns:
-            True if the valve is shut.
-        """
-        return valve_state == 0
 
     def refuse_a_design_flow_that_moves_no_water(self) -> None:
         """Refuse a circuit that pumps its own design flow when that flow is not above 0 kg/s.
@@ -1279,16 +1251,16 @@ class HeatDistribution(cp.PhysicsComponent):
     ) -> CapexCostDataClass:
         """Returns investment cost, CO2 emissions and lifetime."""
         # consider costs of changing heat distribution system to floor heating
-        if config.heating_system == HeatDistributionSystemType.FLOORHEATING:
+        if config.heating_system == lt.HeatDistributionSystemType.FLOORHEATING:
             component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_FLOORHEATING
-        elif config.heating_system == HeatDistributionSystemType.RADIATOR:
+        elif config.heating_system == lt.HeatDistributionSystemType.RADIATOR:
             component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_RADIATOR
-        elif config.heating_system == HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR:
+        elif config.heating_system == lt.HeatDistributionSystemType.LOW_TEMPERATURE_RADIATOR:
             component_type = lt.ComponentType.HEAT_DISTRIBUTION_SYSTEM_LOW_TEMPERATURE_RADIATOR
         else:
             raise ValueError(
                 f"Unknown heating_system type {config.heating_system!r} in HeatDistributionConfig; "
-                f"expected one of {list(HeatDistributionSystemType)}."
+                f"expected one of {list(lt.HeatDistributionSystemType)}."
             )
 
         kpi_tag = KpiTagEnumClass.HEAT_DISTRIBUTION_SYSTEM
@@ -1576,7 +1548,7 @@ class HeatDistributionControllerConfig(ConfigBase):
         *,
         heating_load_of_building_in_watt: float,
         set_heating_temperature_for_building_in_celsius: float,
-        heating_system: HeatDistributionSystemType,
+        heating_system: lt.HeatDistributionSystemType,
         emitter_design_supply_class: lt.DesignSupplyClass,
     ) -> float:
         """Return the rating at 20 °C of new emitters sized to their house, in W.
@@ -1635,7 +1607,7 @@ class HeatDistributionControllerConfig(ConfigBase):
 
     component_id: ComponentID
     #: Which emitter the water circuit feeds; an author choice, contributed onwards as a fact.
-    heating_system: HeatDistributionSystemType = HeatDistributionSystemType.FLOORHEATING
+    heating_system: lt.HeatDistributionSystemType = lt.HeatDistributionSystemType.FLOORHEATING
     #: Which column of the design point table the emitters are designed for
     #: (:meth:`EmitterDesign.for_type_and_class`): left ``AUTO`` it is the design-supply class of the generator
     #: feeding the circuit, ``CONVENTIONAL`` for a boiler or district heating and ``LOW_TEMPERATURE`` for a heat pump,
@@ -1878,19 +1850,19 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         """Get building default connections: the theoretical demand and the room's start-of-step temperature."""
 
         connections = []
-        building_classname = Building.get_classname()
+        building_classname = "Building"
         connections.append(
             cp.ComponentConnection(
                 HeatDistributionController.TheoreticalThermalBuildingDemand,
                 building_classname,
-                Building.TheoreticalThermalBuildingDemand,
+                "TheoreticalThermalBuildingDemand",
             )
         )
         connections.append(
             cp.ComponentConnection(
                 HeatDistributionController.TemperatureIndoorAirAtStartOfStepInCelsius,
                 building_classname,
-                Building.TemperatureIndoorAirAtStartOfStepInCelsius,
+                "TemperatureIndoorAirAtStartOfStepInCelsius",
             )
         )
         return connections
@@ -1902,19 +1874,16 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         Returns:
             The two connections.
         """
-        # imported here: the storage module imports this one
-        storage_module = importlib.import_module("hisim.components.simple_water_storage")
-        storage_class = getattr(storage_module, "SimpleHotWaterStorage")
         return [
             cp.ComponentConnection(
                 HeatDistributionController.WaterTemperatureAtEndOfStepFromWaterStorageInCelsius,
-                storage_class.get_classname(),
-                storage_class.WaterTemperatureAtEndOfStepInCelsius,
+                "SimpleHotWaterStorage",
+                "WaterTemperatureAtEndOfStepInCelsius",
             ),
             cp.ComponentConnection(
                 HeatDistributionController.WaterTemperatureAtEndOfStepWithoutHeatDistributionFromWaterStorageInCelsius,
-                storage_class.get_classname(),
-                storage_class.WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius,
+                "SimpleHotWaterStorage",
+                "WaterTemperatureAtEndOfStepWithoutHeatDistributionInCelsius",
             ),
         ]
 
@@ -1928,8 +1897,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         return [
             cp.ComponentConnection(
                 HeatDistributionController.ActualPartLoadRatio,
-                HeatDistribution.get_classname(),
-                HeatDistribution.ActualPartLoadRatio,
+                "HeatDistribution",
+                "ActualPartLoadRatio",
             )
         ]
 
@@ -1943,8 +1912,8 @@ class HeatDistributionController(ExplicitStateController[HeatDistributionControl
         return [
             cp.ComponentConnection(
                 HeatDistributionController.HeatingSeason,
-                HeatingCurveController.get_classname(),
-                HeatingCurveController.HeatingSeason,
+                "HeatingCurveController",
+                "HeatingSeason",
             )
         ]
 
@@ -2150,7 +2119,7 @@ class HeatDistributionControllerInformation:
             ValueError: If the room is not below the emitter's design return.
         """
         self.hds_controller_config: HeatDistributionControllerConfig = config
-        self.heat_distribution_system_type: HeatDistributionSystemType = config.heating_system
+        self.heat_distribution_system_type: lt.HeatDistributionSystemType = config.heating_system
         #: The emitters' rating at their design point, in W.
         self.emitter_design_load_in_watt: float = float(concrete(config.emitter_design_load_in_watt))
         emitter_design = EmitterDesign.for_type_and_class(config.heating_system, concrete(config.emitter_design_supply_class))

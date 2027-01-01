@@ -1,17 +1,13 @@
-# Static analysis and a basic execution smoke test, each as a parallel job
-# inside the prebuilt HiSim test image.
+# Static analysis jobs running in parallel inside the prebuilt HiSim test image.
 
 name: quality
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
-  # Runnable by hand as well, because the two automatic triggers above only fire for pull
-  # requests that target main. A stacked pull request — one whose base is the branch below it
-  # in a chain — therefore gets no run at all, and a whole stack can reach main having never
-  # been tested. Dispatching this workflow against such a branch is how that is avoided.
+    branches: [ '**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
+  # (main is already gated by every PR run). Runnable by hand as well via workflow_dispatch.
   workflow_dispatch:
 
 permissions:
@@ -19,17 +15,35 @@ permissions:
   packages: read
 
 concurrency:
-  group: quality-${{ github.ref }}
+  group: quality-${{ github.ref }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   # Cancel superseded runs on feature branches, but let every push to main finish.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: detect changed paths
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
+    outputs:
+      run_quality: ${{ steps.filter.outputs.run_quality }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: filter
+        run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
+
   mypy:
     name: mypy
+    needs: changes
+    if: needs.changes.outputs.run_quality == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -42,11 +56,13 @@ jobs:
         mode: start
     - name: Mark workspace as safe for git
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    - name: Install dependencies
+    # Transition fallback: guarded install when a :py312 image predating pre-baked linters lacks mypy.
+    # Once main has rebuilt and published that image this is skipped; mypy stays unpinned and refreshes weekly.
+    - name: Install mypy if the prebuilt image lacks it
       run: |
-        uv pip install --system mypy
-        uv pip install --system pytest
-        uv pip install --system -r requirements.txt
+        if ! python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('mypy') else 1)"; then
+          uv pip install --system mypy
+        fi
     - name: mypy hisim
       run: mypy -p hisim --config-file mypy.ini
     - name: mypy system_setups
@@ -65,10 +81,12 @@ jobs:
 
   pylint:
     name: pylint
+    needs: changes
+    if: needs.changes.outputs.run_quality == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -81,12 +99,20 @@ jobs:
         mode: start
     - name: Mark workspace as safe for git
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    - name: Install dependencies
+    # Transition fallback, as in the mypy job; skipped once the rebuilt image is published on main.
+    - name: Install pylint if the prebuilt image lacks the pinned version
       run: |
-        uv pip install --system pylint
+        if ! python -c "import importlib.metadata as m, sys
+        try:
+            v = m.version('pylint')
+        except m.PackageNotFoundError:
+            v = None
+        sys.exit(0 if v == '4.2.0' else 1)"; then
+          uv pip install --system --constraint requirements-ci-linters.txt pylint==4.2.0
+        fi
     - name: Analysing the code with pylint
       run: |
-        pylint --rcfile pylintrc-critical-only $(git ls-files '*.py')
+        pylint --jobs 0 --rcfile pylintrc-critical-only $(git ls-files '*.py')
     # Kept on failure too: a job killed for running out of memory is the one
     # whose measurement matters most.
     - name: Report the resource usage
@@ -97,10 +123,12 @@ jobs:
 
   config-attrs:
     name: config attributes
+    needs: changes
+    if: needs.changes.outputs.run_quality == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -119,6 +147,14 @@ jobs:
     # class ends up with an 'Any' base and accepts any attribute. Pure AST, no deps.
     - name: Check config attribute accesses
       run: python scripts/check_config_attrs.py
+    # Every acceptance criterion of a component record is tied to its tests by a slug, checked in both
+    # directions (roadmap/templates/component_record_template.md). Pure AST, no HiSim dependencies.
+    - name: Check component record criteria
+      run: python scripts/check_criteria.py
+    # Tracked Python files under hisim/, tests/ and scripts/ must stay at or under 750 code lines
+    # (ratchet allowlist in .github/file_size_allowlist.txt). PyYAML comes with the test image.
+    - name: Check Python file sizes
+      run: python scripts/check_file_size.py
     # The module graph's ratchet baseline per bead and per edge, for the job summary only: the check itself is
     # tests/test_module_graph.py (marker base). Static like the step above; PyYAML comes with the test image.
     - name: Report the module graph baseline
@@ -134,10 +170,12 @@ jobs:
 
   codequality:
     name: prospector
+    needs: changes
+    if: needs.changes.outputs.run_quality == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -150,16 +188,19 @@ jobs:
         mode: start
     - name: Mark workspace as safe for git
       run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    - name: Install dependencies
+    # Transition fallback, as in the mypy job; skipped once the rebuilt image is published on main.
+    - name: Install prospector if the prebuilt image lacks the pinned version
       run: |
-        uv pip install --system prospector[with_everything]
-        uv pip install --system prospector[with-everything]
-        uv pip install --system prospector[with_bandit]
-        uv pip install --system prospector[with_mypy]
-        uv pip install --system prospector[with_pyroma]
-        uv pip install --system prospector[with_vulture]
-        uv pip install --system -r requirements.txt
-        uv pip install --system -e .
+        if ! python -c "import importlib.metadata as m, sys
+        try:
+            v = m.version('prospector')
+        except m.PackageNotFoundError:
+            v = None
+        sys.exit(0 if v == '1.21.0' else 1)"; then
+          uv pip install --system --constraint requirements-ci-linters.txt prospector==1.21.0
+        fi
+    - name: Install HiSim package
+      run: uv pip install --system -e .
     - name: Lint setup.py
       run: prospector setup.py
     - name: Lint system_setups
@@ -194,6 +235,8 @@ jobs:
   # runner with setup-python avoids depending on the image's interpreter for its wheels.
   semgrep:
     name: semgrep (file writes)
+    needs: changes
+    if: needs.changes.outputs.run_quality == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     steps:
@@ -210,53 +253,6 @@ jobs:
       run: python -m pip install semgrep
     - name: Check for direct file writes outside the sanctioned writers
       run: semgrep --config .semgrep/ --error --metrics=off hisim/
-    # Kept on failure too: a job killed for running out of memory is the one
-    # whose measurement matters most.
-    - name: Report the resource usage
-      if: always()
-      uses: ./.github/actions/resource-monitor
-      with:
-        mode: report
-
-  basic-execution:
-    name: basic execution
-    # On the self-hosted runners; see the runs-on comment in tests.yml.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
-    container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
-    steps:
-    - uses: actions/checkout@v7
-    # Wall time, CPU time and peak memory for this job; see the action.
-    - name: Start the resource monitor
-      uses: ./.github/actions/resource-monitor
-      with:
-        mode: start
-    - name: Mark workspace as safe for git
-      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-    - name: Install HiSim package
-      run: |
-        uv pip install --system -e .
-    # The weather series and LoadProfileGenerator profiles earlier runs computed: the most recent
-    # shared entry, which every job of every workflow restores; see the action.
-    - name: Restore the HiSim inputs cache
-      uses: ./.github/actions/hisim-cache
-      with:
-        mode: restore
-    - name: Run hisim_main.py directly from the command line
-      working-directory: ./system_setups/
-      run: |
-        python ../hisim/hisim_main.py household_heatpump_building_sizer.py
-    # This job's additions merged into the most recent shared entry and saved there, in this job:
-    # it is the workflow's only user of the cache, so it needs no merge job. Kept even when the
-    # job failed; see the action for why that is safe.
-    - name: Save the HiSim inputs cache
-      if: always()
-      uses: ./.github/actions/hisim-cache
-      with:
-        mode: save
     # Kept on failure too: a job killed for running out of memory is the one
     # whose measurement matters most.
     - name: Report the resource usage

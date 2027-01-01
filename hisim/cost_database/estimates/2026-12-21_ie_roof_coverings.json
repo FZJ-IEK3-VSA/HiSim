@@ -1,0 +1,1277 @@
+{
+  "batch": "2026-12-21_ie_roof_coverings",
+  "date": "2026-12-21",
+  "model": "Claude Opus 5.6 (claude-opus-5-6), two separate agent runs with web search and a browser",
+  "brief": "# Cost estimate brief: renovation measures in Ireland, price level 2026\n\nYou estimate 78 prices of building renovation measures for a cost database, with their service lives and a few other values. Two estimators work from this brief separately. **You must not see the other one's work.**\n\n## Your output directory\n\nYou are estimator B and write to `<estimates folder>/ie-remaining-b/`, unless the message that started you says you are estimator A; A writes to `<estimates folder>/ie-remaining-a/`.\n\nRead and write only your own output directory and the folder of this brief, `<estimates folder>/ie-remaining/` (`brief.md`, `items.json`, `fetch.py`, `check.py`). Do not list or read the other estimator's directory, and read no other file on this machine: other files hold earlier estimates of similar things. Start no other agents. Send no personal details, project name or file path to any website.\n\n## Rules of evidence\n\n1. **A page counts as read only if you opened it.** Open pages with\n   `~/pwenv/bin/python <estimates folder>/ie-remaining/fetch.py <your output directory> <url> [<url> ...]`\n   It opens each page in headless Firefox (PDFs too) and saves its text as `pages/p001.txt`, `p002.txt` and so on in your output directory. Read the saved file. You may pass several URLs at once. A page fetched only with another tool, such as WebFetch, does not count.\n2. **Each price rests on at least two opened pages, where they exist.** Look for Irish pages first (price guides, installers' price lists, SEAI, Revenue, trade bodies), then UK pages, then others. One page may serve many items. If you found only one page or none, say so in the reasoning, and say what the price rests on instead.\n3. **An excerpt is copied word for word from the saved page**, short, and contains the number you used. `check.py` compares it with the file.\n4. **A search result is not a source.** If a page you saw only in search results influenced you, list it under `sources_seen_in_search`, never under `sources_read`.\n5. **If a site refuses automated access, move on** to another source. Do not try to get around the refusal.\n6. **Zeros and VAT rates need a stated reason.** For VAT rates, open the page of the Irish tax authority (revenue.ie) that covers the kind of supply or service. If no page covers it, say so.\n7. State what you find. If pages disagree or no price exists, say so; do not hide a weak basis.\n\n## What a price is\n\n- **Final price a private household pays in Ireland in 2026, including VAT, before any grant or subsidy**, in euro. The Irish prices already in the database have the same basis. If a page quotes a price without VAT, add it. If it quotes pounds, an older year or another country, convert it and say how.\n- **Installed**: the finished job with materials, small parts, labour, travel, scaffolding or other access where the job needs it, removing and disposing of what the job replaces, and the certificate where one is required. Exceptions are named at the item.\n- **min and max are the spread between houses and providers** (cheap and expensive cases), not how unsure you are. `best_estimate` is the typical case.\n- The unit is the one named at the item. A price per kW or per m2 is the whole job's price divided by its size, for the reference size given.\n\n**Reference house**, for turning a job price into a unit price and back: a two-storey semi-detached house built around 1980 with 110 m2 floor area (55 m2 per storey), cavity walls, 110 m2 of external wall without openings, a pitched roof of 75 m2 over an unheated attic, 10 windows with 20 m2 in all, 3 wet rooms (kitchen, bathroom, downstairs toilet), 10 radiators, a gas boiler, one single-phase electricity connection.\n\n## Part 1: 45 items with nine fields each\n\n| field | unit | what it is |\n|---|---|---|\n| `specific_investment` | EUR per item unit | the price, as defined above; a band |\n| `service_life_in_years` | a | years until the part is typically renewed. For a job done once (chimney removal, hydraulic balancing, DIY sealing): the years its effect lasts |\n| `maintenance_rate_per_year` | 1/a | yearly maintenance and small repairs as a fraction of the price; a band. No energy costs |\n| `embodied_co2` | kg CO2e per item unit | from producing the installed materials (life-cycle stages A1 to A3). 0 only if nothing is installed |\n| `vat_rate` | 1 | the Irish VAT rate contained in the price, as a fraction |\n| `fixed_installation_cost_in_euro` | EUR | an amount per job the price above does not contain |\n| `planning_cost_in_euro` | EUR | a planner, permit or energy consultant the job needs and the price does not contain |\n| `removal_cost_in_euro` | EUR | removing and disposing of this part itself when it is renewed later, if the price of the renewal does not contain it |\n| `fixed_operation_cost_in_euro_per_year` | EUR/a | a yearly fixed charge, such as a subscription; not energy, not maintenance |\n\nThe price covers the whole job, so the last four are usually 0; state an amount only where one really comes on top, and say what it is.\n\n### Group 1: facade surface, unit m2 of external wall\n\n1. `FACADE_RENDER`: renewing the render of the external walls: hack off or repair the old render, new sand-cement or through-coloured render, painted where the render needs it. No insulation.\n2. `FACADE_IMPERVIOUS_CLADDING`: renewing a wall cladding of tiles, slates, fibre-cement or uPVC boards fixed on battens over the wall. No insulation.\n3. `FACADE_FACING_MASONRY`: renewing the face of a fair-faced brick or stone wall: raking out and repointing all joints, replacing damaged bricks, cleaning. Not a new brick skin.\n4. `VENTILATED_FACADE`: a rainscreen facade: panels hung on a metal or timber substructure with a ventilated gap behind them. No insulation.\n5. `FACADE_HYDROPHOBIC_COATING`: a colourless water-repellent treatment (silane or siloxane cream or impregnation) on brick, stone or render, with the cleaning it needs.\n\n### Group 2: roof covering, unit m2 of roof covering\n\nItems 6 to 11 are the renewal of the whole covering: strip the old one, new underlay, battens where the covering needs them, the covering itself, flashings, and gutters. No insulation and no new roof structure.\n\n6. `ROOF_COVERING_CONCRETE_TILES`\n7. `ROOF_COVERING_CLAY_TILES`\n8. `ROOF_COVERING_SLATE`: natural slate.\n9. `ROOF_COVERING_METAL`: standing-seam or profiled metal sheet, steel, zinc or aluminium.\n10. `ROOF_COVERING_BITUMEN_MEMBRANE`: a torch-on or self-adhesive bitumen membrane on a flat roof.\n11. `GREEN_ROOF`: an extensive green roof (sedum) on a flat roof, with its waterproofing membrane, root barrier, drainage layer and substrate.\n12. `ROOF_REFLECTIVE_PAINT`: a reflective (cool roof) coating on an existing roof covering, with cleaning and primer.\n\n### Group 3: window shading and covers, unit m2 of shaded window\n\nEach item shades all 10 windows of the reference house (20 m2) in one job.\n\n13. `SHADING_OUTSIDE_AUTOMATED_EXTERIOR`: outside, on the face of the wall or window: external venetian blinds, awnings or hinged shutters, motorised with sun or time control.\n14. `SHADING_OUTSIDE_AUTOMATED_IN_WALL`: a motorised, automatically controlled roller shutter whose box is built into the wall above the window.\n15. `SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED`: as item 14, with an insulated shutter box.\n16. `SHADING_OUTSIDE_MANUAL_EXTERIOR`: as item 13, worked by hand.\n17. `SHADING_OUTSIDE_MANUAL_IN_WALL`: as item 14, worked by hand (strap or crank).\n18. `SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED`: as item 17, with an insulated shutter box.\n19. `SHADING_INSIDE_PERMANENT`: a solar-control film fixed on the glass.\n20. `SHADING_INSIDE_MANUAL`: made-to-measure blinds on the room side, worked by hand.\n21. `SHADING_INSIDE_AUTOMATIC`: made-to-measure motorised blinds on the room side with automatic control.\n22. `WINDOW_THERMAL_COVERS`: thermal (insulated, lined) curtains or insulating blinds for the windows, against heat loss, with their rails.\n\n### Group 4: ventilation, unit one system for the reference house\n\n23. `MECHANICAL_EXTRACT_VENTILATION`: continuous extract from the wet rooms (one central fan with ducts, or continuously running fans); replacement air infiltrates.\n24. `DEMAND_CONTROLLED_EXTRACT_VENTILATION`: a central extract fan with humidity-sensing extract grilles and humidity-sensing inlets in the living rooms and bedrooms.\n25. `INTERMITTENT_EXTRACT_VENTILATION`: an extract fan switched by hand in each of the 3 wet rooms, with background ventilators (wall or window vents) in the living rooms and bedrooms.\n26. `WINDOW_TRICKLE_VENTS`: trickle vents fitted into the 10 existing windows.\n27. `PASSIVE_STACK_VENTILATION`: a passive stack duct from each of the 3 wet rooms to the roof, with trickle vents in the windows as inlets.\n\n### Group 5: air leaks, chimney and dehumidifiers\n\n28. `DIY_AIR_LEAK_SEALING`, unit one job for the reference house: the occupants seal air leaks themselves with draught strips, sealant, expanding foam, a letterbox and keyhole cover and a chimney balloon. Materials only; the occupants' time costs nothing.\n29. `CHIMNEY_REMOVAL_COMPLETE`, unit one chimney: a disused chimney removed from the stack above the roof down through both storeys to the ground floor, with the structural support, closing the roof and making good walls, floors and ceilings.\n30. `CHIMNEY_REMOVAL_INTERNAL`, unit one chimney: only the chimney breast inside the house removed; the stack above stays and is supported. With making good.\n31. `DEHUMIDIFIER_STAND_ALONE`, unit one appliance: a portable compressor or desiccant dehumidifier for a house, bought by the household. No installation.\n32. `DEHUMIDIFIER_VENTILATING`, unit one system: a ducted dehumidifier that also brings in filtered outdoor air for the whole house, installed.\n\n### Group 6: heating distribution and controls, unit one job or system for the reference house\n\n33. `HYDRAULIC_BALANCING`: hydraulic balancing of the heating system with its 10 radiators by a heating engineer: a room-by-room calculation, presettable valves where they are missing, setting valves and pump, a written record.\n34. `RADIATOR_REFLECTOR_PANELS`: reflective panels behind the radiators on external walls (assume 7 of the 10), fitted by the household or a handyman.\n35. `TRADITIONAL_THERMOSTATS`: conventional heating controls: a seven-day programmer, room thermostats for two heating zones, a cylinder thermostat, motorised zone valves and thermostatic radiator valves on the radiators, installed.\n36. `SMART_HEATING_CONTROLS`: an internet-connected heating control: two smart room thermostats for two heating zones and hot water control, with the zone valves it needs, installed. No smart radiator valves.\n\n### Group 7: lighting and appliances, unit one set for the reference house\n\n37. `LOW_ENERGY_LIGHTING`: replacing all lamps of the house with LED lamps, 30 lamps, some of them spotlights. Lamps only, fitted by the household; no new luminaires.\n38. `WHITE_APPLIANCES`: replacing the household's large appliances by energy-efficient ones: a fridge-freezer, a washing machine, a dishwasher and a heat-pump tumble dryer, delivered and connected.\n\n### Group 8: cooling, unit kW of rated cooling capacity\n\n39. `AIR_CONDITIONER_SPLIT`: one outdoor and one indoor unit, reference size 3.5 kW.\n40. `AIR_CONDITIONER_MULTI_SPLIT`: one outdoor unit with 3 indoor units, reference size 7 kW.\n41. `AIR_CONDITIONER_VRF`: a variable refrigerant flow system with 6 indoor units, reference size 14 kW, for a large house.\n42. `EVAPORATIVE_COOLER`: a fixed evaporative cooling unit without refrigerant, installed, reference size 5 kW.\n\n### Group 9: small wind and hydro power, unit kW of rated electrical power\n\n43. `WINDTURBINE`: a small wind turbine for one house, on its own mast, with foundation, inverter and grid connection, reference size 5 kW.\n44. `SMALL_HYDRO_TURBINE`: a micro hydro plant with intake, pipe, turbine, generator, control and grid connection, reference size 5 kW.\n\n### Group 10: electric car charging, unit one charger\n\n45. `HOME_CHARGER`: a 7 kW home charger (wallbox) for one electric car, installed outside the house by a registered electrician, with cable, protection and certificate. Never the car.\n\n## Part 2: 33 envelope prices, one field each\n\nField `price_in_euro_per_m2`: EUR per m2 of **insulated surface**, installed as defined above, including the lining, membrane or protective layer the measure needs to be finished. It contains VAT; name the rate. Assume the thickness usual in an Irish retrofit for that element (the level SEAI grants or the building regulations ask for), and **state that thickness in the reasoning**.\n\nA price holds for the group of materials named. If the materials of a group differ a lot in price, the band shows it.\n\n| key | measure | materials |\n|---|---|---|\n| `internal_thermal_plaster_insulation.plaster` | insulating plaster on the inside of the external walls, with finishing coat | insulating plaster of lime, cork and clay |\n| `basement_ceiling_insulation.mineral_wool` | insulation fixed to the underside of the ceiling over an unheated basement | stone wool, glass wool |\n| `basement_ceiling_insulation.foam_board` | the same | EPS, XPS, PIR, phenolic boards |\n| `basement_ceiling_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards |\n| `basement_ceiling_insulation.cellular_glass` | the same | cellular glass boards |\n| `basement_internal_insulation.mineral_wool` | insulation on the inside of basement walls and floor, with lining | stone wool, glass wool |\n| `basement_internal_insulation.foam_board` | the same | XPS, PIR, phenolic boards |\n| `basement_internal_insulation.spray_foam` | the same | open-cell and closed-cell spray foam |\n| `basement_internal_insulation.bio_based` | the same | wood-fibre boards, wood-wool boards, hemp mats, cork boards |\n| `basement_external_insulation.foam_board` | insulation on the outside of basement walls, with excavation, waterproofing, protection layer and backfill | XPS, PIR, phenolic boards |\n| `basement_external_insulation.cellular_glass` | the same | cellular glass boards |\n| `suspended_ground_floor_insulation.mineral_wool` | insulation between the joists of a suspended timber ground floor, with airtight layer; floorboards lifted and relaid where there is no crawl space | stone wool, glass wool |\n| `suspended_ground_floor_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.mineral_wool` | insulating a room in the roof: sloping ceilings, knee walls, flat ceiling and gables, with plasterboard finish | stone wool, glass wool |\n| `room_in_roof_insulation.foam_board` | the same | EPS, XPS, PIR, phenolic boards |\n| `room_in_roof_insulation.spray_foam` | the same | open-cell and closed-cell spray foam |\n| `room_in_roof_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards |\n| `room_in_roof_insulation.natural_flexible` | the same | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `room_in_roof_insulation.hemp_lime_block` | the same | hemp-lime blocks |\n| `warm_roof_insulation.foam_board` | insulation above the rafters of a pitched roof; the covering is taken off and relaid on new battens and underlay, and its reuse is assumed | EPS boards |\n| `warm_roof_insulation.bio_based` | the same | wood-fibre boards, wood-wool boards, cork boards |\n| `warm_roof_insulation.cellular_glass` | the same | cellular glass boards |\n| `rafter_insulation.stone_wool` | insulation between the rafters from inside, with ventilation gap, membrane and plasterboard | stone wool |\n| `rafter_insulation.foam_board` | the same | PIR, phenolic boards |\n| `rafter_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards, cork boards |\n| `rafter_insulation.natural_flexible` | the same | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `rolled_out_attic_insulation.stone_wool` | insulation rolled out on the attic floor between and over the joists, attic not walked on | stone wool |\n| `top_floor_ceiling_insulation.mineral_wool` | insulation of the top-floor ceiling from the attic side, laid on the attic floor | stone wool, glass wool |\n| `top_floor_ceiling_insulation.foam_board` | the same | EPS, XPS, PIR, phenolic boards |\n| `top_floor_ceiling_insulation.wood_board` | the same | wood-fibre boards, wood-wool boards, cork boards |\n| `top_floor_ceiling_insulation.natural_flexible` | the same | hemp, flax, sheep's wool, cellulose, grass or textile mats |\n| `top_floor_ceiling_insulation.blown_in` | the same, blown in | blown wood fibre, blown straw |\n| `top_floor_ceiling_insulation.straw_bale` | the same | straw bales |\n\n## What to write\n\nOne JSON file, `estimate.json` in your output directory:\n\n```json\n{\n  \"items\": {\n    \"FACADE_RENDER\": {\n      \"fields\": {\"specific_investment\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0}, \"...\": \"all nine fields, each a band; all three equal where there is no spread\"},\n      \"reasoning\": {\n        \"specific_investment\": \"how you reached the price: which page says what, conversions, what the band spans\",\n        \"service_life_in_years\": \"...\", \"maintenance_rate_per_year\": \"...\", \"embodied_co2\": \"...\", \"vat_rate\": \"...\",\n        \"zeros\": \"why each zero is zero\"\n      },\n      \"sources_read\": [{\"page\": \"p001.txt\", \"url\": \"...\", \"publisher\": \"...\", \"title\": \"...\", \"published\": \"date on the page, or null\", \"supports\": [\"specific_investment\"], \"excerpts\": [\"copied word for word\"]}],\n      \"sources_seen_in_search\": [{\"url\": \"...\", \"title\": \"...\", \"what_it_seemed_to_say\": \"...\"}]\n    }\n  },\n  \"envelope\": {\n    \"rafter_insulation.stone_wool\": {\n      \"fields\": {\"price_in_euro_per_m2\": {\"min\": 0, \"best_estimate\": 0, \"max\": 0}},\n      \"reasoning\": {\"price_in_euro_per_m2\": \"with the thickness\", \"vat_rate\": \"the rate contained and its page\"},\n      \"sources_read\": [], \"sources_seen_in_search\": []\n    }\n  }\n}\n```\n\nThe numbers above are placeholders for the format only.\n\nWork group by group and save the file after each group. At the end run\n`python3 <estimates folder>/ie-remaining/check.py <your output directory>`\nand repair what it reports. It checks completeness, the order of each band and every excerpt against its saved page; it knows no prices.\n\nWhen the check passes, report only: the path of your file, how many pages you opened, how many tool calls you made, and which items have fewer than two pages behind the price. **State no values in the report.**",
+  "estimates": [
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CONCRETE_TILES@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 85,
+        "best_estimate": 135,
+        "max": 205
+      },
+      "sources_read": [
+        "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela",
+        "src_web_checkatrade_blog_cost_guides_roof_installation_cost"
+      ],
+      "reasoning": "An Irish roofer's guide gives concrete tiles installed at 65 to 120 EUR per m2, but 9,000 to 18,000 EUR for a semi-detached house, which is 120 to 240 EUR per m2 of our 75 m2 roof. The UK guide gives plain tiling at 120 to 230 pounds per m2. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. With stripping, underlay, battens, gutters and scaffold the middle of these is about 135 EUR. The Irish roofer's site is a marketing page of unknown standing.",
+      "second_estimate": {
+        "value": {
+          "min": 85,
+          "best_estimate": 130,
+          "max": 195
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela",
+          "src_web_bookmyroofer_ie_blog_posts_roof_replacement_quote_factors_20",
+          "src_web_bestbuilders_guides_costs_metal_roof_cost",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "Irish pages of one roofing publisher: concrete tile installed 65 to 120 EUR (new-roof page) and 45 to 70 EUR (quote-factors page) per m2; whole semi-detached roofs 9,000 to 18,000 EUR, that is 120 to 240 EUR per m2 over all materials. BestBuilders (GB): £75 to £130 = 90 to 156 EUR. (The roofing publisher does not state the VAT basis on these pages; its prices are taken to include VAT.) The price contains stripping the old covering, underlay, battens, flashings, gutters, scaffold, skip and VAT. The pages' unit prices do not say whether scaffold and gutters are in; about 25 to 30 EUR per m2 is added for them to the middle of the Irish and British ranges (scaffold from 800 EUR per house). Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CONCRETE_TILES@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CONCRETE_TILES@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CONCRETE_TILES@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CONCRETE_TILES@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.001,
+        "best_estimate": 0.004,
+        "max": 0.008
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no page states a rate. Replacing single tiles or slates, clearing gutters.",
+      "second_estimate": {
+        "value": {
+          "min": 0.003,
+          "best_estimate": 0.007,
+          "max": 0.015
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_slate_vs_tile_durability_ireland"
+        ],
+        "reasoning": "The Irish durability study counts 7,600 EUR of ridge work, moss treatment and tiles over 50 years on 150 m2, about 1 EUR per m2 and year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CONCRETE_TILES@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CONCRETE_TILES@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 35,
+        "best_estimate": 50,
+        "max": 60
+      },
+      "sources_read": [
+        "src_web_mybuilder_roofing_price_guides_slate_roof_cost"
+      ],
+      "reasoning": "The Irish guide gives 40 to 60 years, a UK guide 30 to 50.",
+      "second_estimate": {
+        "value": {
+          "min": 40,
+          "best_estimate": 50,
+          "max": 60
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela"
+        ],
+        "reasoning": "The new-roof page gives 40 to 60 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CONCRETE_TILES@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 10,
+        "best_estimate": 15,
+        "max": 24
+      },
+      "sources_read": [
+        "src_web_designingbuildings_wiki_a_carbon_case_for_indigenous_slate"
+      ],
+      "reasoning": "A study quoted by Designing Buildings gives concrete tiles 9.1 kg CO2e per m2 in production; underlay, battens, flashings and gutters add about 6, own estimate.",
+      "second_estimate": {
+        "value": {
+          "min": 9,
+          "best_estimate": 14,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_greencalculus_standards_ice_database_embodied_carbon"
+        ],
+        "reasoning": "About 45 kg of concrete tiles per m2 at 0.15 to 0.2 kg CO2e/kg (8 kg), battens, underlay, and gutters and flashings (5 kg). The page read gives 0.13 for ordinary concrete; tile concrete holds more cement.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CONCRETE_TILES@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_vat_vat_on_property_and_construction_construction"
+      ],
+      "reasoning": "13.5 %: Revenue applies the reduced rate to construction services in dwellings, among them building, plastering, roofing, painting, plumbing, heating and electrical work.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %, the Irish reduced rate: Revenue's manual applies it to construction services, renovation, maintenance and repair of buildings, and the 2026 rate table gives 13.5 %. The materials stay below two thirds of the price, so the two-thirds rule does not raise the rate.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CLAY_TILES@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 105,
+        "best_estimate": 165,
+        "max": 255
+      },
+      "sources_read": [
+        "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela",
+        "src_web_checkatrade_blog_cost_guides_roof_installation_cost"
+      ],
+      "reasoning": "The Irish guide gives clay tiles installed at 85 to 150 EUR per m2, the UK guide 160 to 275 pounds. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. The Irish line leaves out gutters and probably scaffolding, the UK line is for small plain tiles; the typical case lies between. The Irish roofer's site is a marketing page of unknown standing.",
+      "second_estimate": {
+        "value": {
+          "min": 110,
+          "best_estimate": 165,
+          "max": 240
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela",
+          "src_web_bookmyroofer_ie_blog_posts_roof_replacement_quote_factors_20",
+          "src_web_bestbuilders_guides_costs_metal_roof_cost",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "Irish pages of one publisher: 85 to 150 EUR and 70 to 110 EUR per m2 installed; BestBuilders (GB) £100 to £180 = 120 to 216 EUR. (The roofing publisher does not state the VAT basis on these pages; its prices are taken to include VAT.) The price contains stripping the old covering, underlay, battens, flashings, gutters, scaffold, skip and VAT. Middle of the ranges about 135 EUR, plus about 30 EUR for scaffold, stripping and gutters where the unit prices leave them out. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CLAY_TILES@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CLAY_TILES@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CLAY_TILES@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CLAY_TILES@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.001,
+        "best_estimate": 0.003,
+        "max": 0.007
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no page states a rate. Replacing single tiles or slates, clearing gutters.",
+      "second_estimate": {
+        "value": {
+          "min": 0.002,
+          "best_estimate": 0.005,
+          "max": 0.01
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_slate_vs_tile_durability_ireland"
+        ],
+        "reasoning": "Ridge repointing, moss treatment and single tiles: about 1 EUR per m2 and year in the Irish durability study.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CLAY_TILES@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CLAY_TILES@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 40,
+        "best_estimate": 60,
+        "max": 80
+      },
+      "sources_read": [
+        "src_web_mybuilder_roofing_price_guides_slate_roof_cost"
+      ],
+      "reasoning": "The Irish guide gives 50 to 80 years, a UK guide 40 to 60.",
+      "second_estimate": {
+        "value": {
+          "min": 50,
+          "best_estimate": 60,
+          "max": 80
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela"
+        ],
+        "reasoning": "The new-roof page gives 50 to 80 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CLAY_TILES@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 8,
+        "best_estimate": 14,
+        "max": 30
+      },
+      "sources_read": [
+        "src_web_designingbuildings_wiki_a_carbon_case_for_indigenous_slate"
+      ],
+      "reasoning": "The quoted study gives German clay tiles 7.2 kg CO2e per m2; other work puts clay up to 27. Underlay, battens, flashings and gutters add about 6, own estimate.",
+      "second_estimate": {
+        "value": {
+          "min": 12,
+          "best_estimate": 20,
+          "max": 30
+        },
+        "sources_read": [
+          "src_web_climatiq_data_emission_factor_85430517_0f1d_4abe_aba0_dcf518",
+          "src_web_greencalculus_standards_ice_database_embodied_carbon"
+        ],
+        "reasoning": "The German dataset page gives 12.2 kg CO2e/m2 for roofing tiles with accessories; battens, underlay, flashings and gutters add about 5 kg and small plain tiles are heavier.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_CLAY_TILES@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_vat_vat_on_property_and_construction_construction"
+      ],
+      "reasoning": "13.5 %: Revenue applies the reduced rate to construction services in dwellings, among them building, plastering, roofing, painting, plumbing, heating and electrical work.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %, the Irish reduced rate: Revenue's manual applies it to construction services, renovation, maintenance and repair of buildings, and the 2026 rate table gives 13.5 %. The materials stay below two thirds of the price, so the two-thirds rule does not raise the rate.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_SLATE@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 140,
+        "best_estimate": 235,
+        "max": 325
+      },
+      "sources_read": [
+        "src_web_bark_en_ie_home_improvement_hub_roof_installation_or_replace",
+        "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela",
+        "src_web_mybuilder_roofing_price_guides_slate_roof_cost"
+      ],
+      "reasoning": "Bark's Irish guide for 2026 gives natural slate at 180 to 260 EUR per m2 before VAT, 204 to 295 with 13.5 % VAT. The Irish roofer's guide has 95 to 180 EUR and a UK guide 100 to 180 pounds. Bark's figures are the most recent and state their VAT basis, so they weigh most. Low: Spanish slate on a simple roof; high: thick slate, complex roof. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected.",
+      "second_estimate": {
+        "value": {
+          "min": 150,
+          "best_estimate": 235,
+          "max": 330
+        },
+        "sources_read": [
+          "src_web_bark_en_ie_home_improvement_hub_roof_installation_or_replace",
+          "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela",
+          "src_web_bestbuilders_guides_costs_metal_roof_cost",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "Bark Ireland (November 2026): natural slate 180 to 260 EUR per m2 before VAT, with 13.5 % 204 to 295 EUR. The Irish roofing publisher is lower with 95 to 180 EUR, BestBuilders (GB) gives £130 to £220 = 156 to 264 EUR for Spanish slate. The Bark range is weighted most because it states its VAT basis. (The roofing publisher does not state the VAT basis on these pages; its prices are taken to include VAT.) The price contains stripping the old covering, underlay, battens, flashings, gutters, scaffold, skip and VAT. The maximum is thick slate on a cut-up roof. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_SLATE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_SLATE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_SLATE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_SLATE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.001,
+        "best_estimate": 0.003,
+        "max": 0.006
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no page states a rate. Replacing single tiles or slates, clearing gutters.",
+      "second_estimate": {
+        "value": {
+          "min": 0.002,
+          "best_estimate": 0.004,
+          "max": 0.01
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_slate_vs_tile_durability_ireland"
+        ],
+        "reasoning": "Replacing slipped slates and ridge work: about 1 EUR per m2 and year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_SLATE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_SLATE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 60,
+        "best_estimate": 85,
+        "max": 120
+      },
+      "sources_read": [],
+      "reasoning": "The Irish guide gives 70 to 120 years, the UK guide 75 to 100 and more; battens and nails often end it earlier.",
+      "second_estimate": {
+        "value": {
+          "min": 60,
+          "best_estimate": 80,
+          "max": 120
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_how_much_does_new_roof_cost_irela"
+        ],
+        "reasoning": "The new-roof page gives 70 to 120 years; nails and battens may end it earlier.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_SLATE@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 6,
+        "best_estimate": 10,
+        "max": 18
+      },
+      "sources_read": [
+        "src_web_designingbuildings_wiki_a_carbon_case_for_indigenous_slate"
+      ],
+      "reasoning": "The quoted study puts most Spanish slate near 4 kg CO2e per m2 in production; underlay, battens, flashings and gutters add about 6, own estimate.",
+      "second_estimate": {
+        "value": {
+          "min": 5,
+          "best_estimate": 10,
+          "max": 20
+        },
+        "sources_read": [
+          "src_web_greencalculus_standards_ice_database_embodied_carbon"
+        ],
+        "reasoning": "About 30 kg of quarried slate per m2 with small process emissions (assumed 0.1 to 0.3 kg CO2e/kg with transport from Spain), plus battens, nails, flashings and gutters.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_SLATE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_vat_vat_on_property_and_construction_construction"
+      ],
+      "reasoning": "13.5 %: Revenue applies the reduced rate to construction services in dwellings, among them building, plastering, roofing, painting, plumbing, heating and electrical work.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %, the Irish reduced rate: Revenue's manual applies it to construction services, renovation, maintenance and repair of buildings, and the 2026 rate table gives 13.5 %. The materials stay below two thirds of the price, so the two-thirds rule does not raise the rate.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_METAL@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 90,
+        "best_estimate": 155,
+        "max": 240
+      },
+      "sources_read": [
+        "src_web_roofers_334_blog_posts_emergency_roof_leak_what_to_do_irelan",
+        "src_web_myjobquote_costs_metal_roof"
+      ],
+      "reasoning": "An Irish roofers' page gives standing seam at 110 to 180 EUR per m2; a UK guide gives steel sheets at 70 to 90 and zinc at 110 to 140 pounds. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. Stripping the old covering and gutters add about 20 to 30 EUR per m2. Low: profiled steel; high: zinc standing seam. The Irish page is a marketing page of unknown standing.",
+      "second_estimate": {
+        "value": {
+          "min": 105,
+          "best_estimate": 185,
+          "max": 290
+        },
+        "sources_read": [
+          "src_web_bestbuilders_guides_costs_metal_roof_cost",
+          "src_web_ribaj_products_costed_roofing",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "No Irish page found. BestBuilders: £80 to £180 per m2 installed over all metals, profiled steel from £80, standing-seam steel £120 to £160, zinc £150 to £200 or more. RIBA Journal: terne-coated stainless sheet £115 to £140 as a quantity-surveyor rate. Typical is standing-seam steel or aluminium at £135 = 162 EUR plus about 23 EUR for stripping the old roof and part of the scaffold. Minimum profiled sheet, maximum zinc. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_METAL@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_METAL@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_METAL@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_METAL@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.001,
+        "best_estimate": 0.004,
+        "max": 0.008
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no page states a rate. ",
+      "second_estimate": {
+        "value": {
+          "min": 0.002,
+          "best_estimate": 0.004,
+          "max": 0.01
+        },
+        "sources_read": [],
+        "reasoning": "Checking fixings and coating, cleaning gutters. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_METAL@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_METAL@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 30,
+        "best_estimate": 45,
+        "max": 60
+      },
+      "sources_read": [
+        "src_web_fertighaus_ratgeber_finanzierung_kosten_foerderung_lebensdau"
+      ],
+      "reasoning": "The German table gives zinc and galvanised steel sheet 30 to 60 years, mean 45.",
+      "second_estimate": {
+        "value": {
+          "min": 30,
+          "best_estimate": 45,
+          "max": 70
+        },
+        "sources_read": [],
+        "reasoning": "Coated steel about 30 to 40 years, zinc 60 and more (BestBuilders gives more than 60 for zinc); 45 is the middle.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_METAL@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 12,
+        "best_estimate": 22,
+        "max": 45
+      },
+      "sources_read": [],
+      "reasoning": "Own estimate from material masses and typical production factors; no page read. 5 to 7 kg of steel or zinc per m2 at about 2.5 to 3 kg CO2e per kg, and battens or boarding.",
+      "second_estimate": {
+        "value": {
+          "min": 13,
+          "best_estimate": 24,
+          "max": 42
+        },
+        "sources_read": [
+          "src_web_greencalculus_standards_ice_database_embodied_carbon"
+        ],
+        "reasoning": "Steel sheet of 6 kg/m2 at 2.46 gives 15 kg, aluminium of 2.5 kg at 6.67 gives 17 kg; boarding or battens, underlay and flashings add about 7 kg.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_METAL@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_vat_vat_on_property_and_construction_construction"
+      ],
+      "reasoning": "13.5 %: Revenue applies the reduced rate to construction services in dwellings, among them building, plastering, roofing, painting, plumbing, heating and electrical work.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %, the Irish reduced rate: Revenue's manual applies it to construction services, renovation, maintenance and repair of buildings, and the 2026 rate table gives 13.5 %. The materials stay below two thirds of the price, so the two-thirds rule does not raise the rate.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_BITUMEN_MEMBRANE@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 55,
+        "best_estimate": 85,
+        "max": 135
+      },
+      "sources_read": [
+        "src_web_bookmyroofer_ie_blog_posts_felt_roof_cost_per_m2_ireland",
+        "src_web_checkatrade_blog_cost_guides_flat_roof_replacement_costs"
+      ],
+      "reasoning": "The Irish roofer's guide gives three-layer torch-on felt at 55 to 85 EUR per m2; a UK guide gives 65 pounds plus VAT, about 90 EUR. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. Stripping the old felt, edge trims and gutters bring the typical case to the top of the Irish range. High: small or poorly accessible roofs. The Irish roofer's site is a marketing page of unknown standing.",
+      "second_estimate": {
+        "value": {
+          "min": 60,
+          "best_estimate": 95,
+          "max": 145
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_felt_roof_cost_per_m2_ireland",
+          "src_web_bookmyroofer_ie_blog_posts_flat_roof_replacement_cost_irelan",
+          "src_web_ribaj_products_costed_roofing",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "Irish pages of one publisher: three-layer torch-on felt 55 to 85 EUR per m2 (Dublin 60 to 90); a complete 40 to 60 m2 roof 4,500 to 8,500 EUR, about 130 EUR per m2, and 35 to 50 m2 2,000 to 4,200 EUR, about 75 EUR. RIBA Journal: £83 to £120. The typical 95 EUR lies between the unit price and the complete-job price, because stripping, edge trims, gutters and small roofs come on top. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_BITUMEN_MEMBRANE@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_BITUMEN_MEMBRANE@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_BITUMEN_MEMBRANE@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_BITUMEN_MEMBRANE@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.003,
+        "best_estimate": 0.01,
+        "max": 0.02
+      },
+      "sources_read": [],
+      "reasoning": "Own judgement; no page states a rate. Resealing joints, clearing outlets.",
+      "second_estimate": {
+        "value": {
+          "min": 0.005,
+          "best_estimate": 0.01,
+          "max": 0.02
+        },
+        "sources_read": [],
+        "reasoning": "Yearly check, cleaning outlets, patches. No page read gives this figure; it is the estimator's judgement.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_BITUMEN_MEMBRANE@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_BITUMEN_MEMBRANE@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 12,
+        "best_estimate": 20,
+        "max": 28
+      },
+      "sources_read": [
+        "src_web_checkatrade_blog_cost_guides_flat_roof_replacement_costs"
+      ],
+      "reasoning": "Irish guide 15 to 25 years, UK guide 15 to 20.",
+      "second_estimate": {
+        "value": {
+          "min": 15,
+          "best_estimate": 20,
+          "max": 30
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_blog_posts_felt_roof_cost_per_m2_ireland",
+          "src_web_bookmyroofer_ie_blog_posts_flat_roof_replacement_cost_irelan"
+        ],
+        "reasoning": "Both Irish pages give 15 to 25 years.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_BITUMEN_MEMBRANE@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 5,
+        "best_estimate": 9,
+        "max": 15
+      },
+      "sources_read": [],
+      "reasoning": "Own estimate from material masses and typical production factors; no page read. 8 to 10 kg bitumen membrane per m2 at about 0.7 kg CO2e per kg, and flashings.",
+      "second_estimate": {
+        "value": {
+          "min": 6,
+          "best_estimate": 10,
+          "max": 16
+        },
+        "sources_read": [
+          "src_web_climatiq_data_emission_factor_b1d5d748_e799_4a6e_bd0c_799845"
+        ],
+        "reasoning": "The dataset page gives 8.0 kg CO2e/m2 for a roofing membrane system; primer, gas, trims and gutters add about 2 kg.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.ROOF_COVERING_BITUMEN_MEMBRANE@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_vat_vat_on_property_and_construction_construction"
+      ],
+      "reasoning": "13.5 %: Revenue applies the reduced rate to construction services in dwellings, among them building, plastering, roofing, painting, plumbing, heating and electrical work.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %, the Irish reduced rate: Revenue's manual applies it to construction services, renovation, maintenance and repair of buildings, and the 2026 rate table gives 13.5 %. The materials stay below two thirds of the price, so the two-thirds rule does not raise the rate.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GREEN_ROOF@2026.specific_investment",
+      "unit": "EUR/m2",
+      "value": {
+        "min": 95,
+        "best_estimate": 155,
+        "max": 240
+      },
+      "sources_read": [
+        "src_web_bookmyroofer_ie_tools_green_roof_calculator",
+        "src_web_roofers_334_blog_posts_green_roof_benefits_costs_ireland",
+        "src_web_myjobquote_costs_green_roof"
+      ],
+      "reasoning": "Two Irish roofers' pages give extensive green roofs at 75 to 120 and 90 to 160 EUR per m2, without saying whether the waterproofing below is included. A UK guide gives 50 to 100 pounds for a medium extensive roof and prices waterproofing and structural preparation separately. Pounds are converted at 1.15 EUR; UK and Irish trade prices are taken as similar, and the VAT difference (20 % in the UK, 13.5 % here) is neglected. With a new root-resistant membrane, about 155 EUR. The Irish pages are marketing pages of unknown standing.",
+      "second_estimate": {
+        "value": {
+          "min": 95,
+          "best_estimate": 150,
+          "max": 245
+        },
+        "sources_read": [
+          "src_web_roofers_334_blog_posts_green_roof_benefits_costs_ireland",
+          "src_web_bookmyroofer_ie_tools_green_roof_calculator",
+          "src_web_myjobquote_costs_green_roof",
+          "src_web_bbntimes_financial_pound_to_euro_gbp_eur_rate"
+        ],
+        "reasoning": "Irish pages: extensive roof 90 to 160 EUR per m2 depending on build-up and access, and 75 to 120 EUR for a sedum roof. MyJobQuote (GB): £50 to £100 for a medium extensive roof plus £10 to £25 for waterproofing. The typical price is in the upper part of the Irish range because this item contains the full new waterproofing membrane, root barrier, drainage and substrate and the stripping of the old covering. Strengthening of the roof structure is not contained. Pounds are converted at 1.20 EUR (rate page opened). The British pages seldom state their VAT basis; their prices are taken to contain 20 %, which is left in place of the Irish rate as an allowance for the higher Irish price level.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GREEN_ROOF@2026.fixed_installation_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GREEN_ROOF@2026.planning_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GREEN_ROOF@2026.removal_cost_in_euro",
+      "unit": "EUR",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GREEN_ROOF@2026.maintenance_rate_per_year",
+      "unit": "1/a",
+      "value": {
+        "min": 0.012,
+        "best_estimate": 0.03,
+        "max": 0.06
+      },
+      "sources_read": [
+        "src_web_myjobquote_costs_green_roof"
+      ],
+      "reasoning": "The UK guide gives upkeep of 3 to 10 pounds per m2, 2 to 7 % of the price; an extensive roof needs less than the middle of that.",
+      "second_estimate": {
+        "value": {
+          "min": 0.01,
+          "best_estimate": 0.03,
+          "max": 0.05
+        },
+        "sources_read": [
+          "src_web_myjobquote_costs_green_roof"
+        ],
+        "reasoning": "MyJobQuote gives £3 to £10 per m2 for weeding and reseeding visits; the lower half is taken for sedum, 4.5 EUR per m2 and year.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GREEN_ROOF@2026.fixed_operation_cost_in_euro_per_year",
+      "unit": "EUR/a",
+      "value": {
+        "min": 0,
+        "best_estimate": 0,
+        "max": 0
+      },
+      "sources_read": [],
+      "reasoning": "The price covers the whole job, so nothing is added for installation, planning or later removal, and the part carries no fixed yearly charge.",
+      "second_estimate": {
+        "value": {
+          "min": 0,
+          "best_estimate": 0,
+          "max": 0
+        },
+        "sources_read": [],
+        "reasoning": "No fixed installation cost, planning cost or yearly charge: the price is the whole job including travel, access and disposal, the job needs no planner or subscription, and removing the old part is contained in the price of the next renewal.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GREEN_ROOF@2026.service_life_in_years",
+      "unit": "a",
+      "value": {
+        "min": 25,
+        "best_estimate": 38,
+        "max": 50
+      },
+      "sources_read": [
+        "src_web_bookmyroofer_ie_tools_green_roof_calculator"
+      ],
+      "reasoning": "The Irish calculator says 40 to 50 years and more; the membrane under it, 25 to 40 years in practice, decides the renewal.",
+      "second_estimate": {
+        "value": {
+          "min": 25,
+          "best_estimate": 35,
+          "max": 50
+        },
+        "sources_read": [
+          "src_web_bookmyroofer_ie_tools_green_roof_calculator"
+        ],
+        "reasoning": "The Irish calculator page gives more than 25 years and up to 40; the planting protects the membrane.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GREEN_ROOF@2026.embodied_co2",
+      "unit": "kg/m2",
+      "value": {
+        "min": 14,
+        "best_estimate": 26,
+        "max": 45
+      },
+      "sources_read": [],
+      "reasoning": "Own estimate from material masses and typical production factors; no page read. Membrane 8, drainage and root layers 6, substrate and plants 10 kg CO2e per m2.",
+      "second_estimate": {
+        "value": {
+          "min": 14,
+          "best_estimate": 23,
+          "max": 38
+        },
+        "sources_read": [
+          "src_web_climatiq_data_emission_factor_b1d5d748_e799_4a6e_bd0c_799845"
+        ],
+        "reasoning": "Membrane 8 kg (dataset page), root barrier and drainage board about 2 kg of plastic at 2 to 3 kg CO2e/kg, substrate 80 kg with expanded clay or crushed brick at about 0.1.",
+        "agrees": true
+      }
+    },
+    {
+      "parameter": "devices_IE.GREEN_ROOF@2026.vat_rate",
+      "unit": "1",
+      "value": {
+        "min": 0.135,
+        "best_estimate": 0.135,
+        "max": 0.135
+      },
+      "sources_read": [
+        "src_web_revenue_en_vat_vat_on_property_and_construction_construction"
+      ],
+      "reasoning": "13.5 %: Revenue applies the reduced rate to construction services in dwellings, among them building, plastering, roofing, painting, plumbing, heating and electrical work.",
+      "second_estimate": {
+        "value": {
+          "min": 0.135,
+          "best_estimate": 0.135,
+          "max": 0.135
+        },
+        "sources_read": [
+          "src_web_revenue_en_tax_professionals_tdm_value_added_tax_part11_immo",
+          "src_web_revenue_en_vat_vat_rates_search_vat_rates_current_vat_rates",
+          "src_web_revenue_en_vat_vat_on_services_two_thirds_rule_index_aspx"
+        ],
+        "reasoning": "13.5 %, the Irish reduced rate: Revenue's manual applies it to construction services, renovation, maintenance and repair of buildings, and the 2026 rate table gives 13.5 %. The materials stay below two thirds of the price, so the two-thirds rule does not raise the rate.",
+        "agrees": true
+      }
+    }
+  ]
+}

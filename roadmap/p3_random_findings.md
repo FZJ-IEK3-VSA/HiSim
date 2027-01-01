@@ -122,13 +122,19 @@ Recorded so the spec is corrected rather than quietly worked around.
 
 ## 5. Tooling that cannot be trusted as-is
 
-### F-16 — `golden_validate.py --scan-all` is not deterministic **[reported]** → hisim-declarative-systems-b3b.5
+### F-16 — `golden_validate.py --scan-all` is not deterministic **[reported, closed]** → hisim-declarative-systems-b3b.5
 In a full 21-setup scan, `automatic_default_connections` and `household_district_heating_building_sizer` were
 reported **non-deterministic** (12 and 16 differing KPIs), yet both PASS when re-run in isolation with
 `--setup`. Cross-run LPG/cache interference inside one long scan session, not a property of the setups.
 **Consequence:** `--scan-all` is unusable as a gate, and the eligibility table in
 `declarative_energy_systems/p3_setup_inventory.md` §4f — which came from one such scan — should be read as
-indicative, not authoritative. Per-setup runs are the reliable form. **Open.**
+indicative, not authoritative. Per-setup runs are the reliable form.
+**Closed 2026-12-19 (owner decision, Option A):** `--scan-all` and `_scan_all_setups` were retired from
+`scripts/golden_validate.py`, keeping `--config` and requiring `--setup <id>` for per-setup probes; the
+non-determinism was a property of the retired sequential scan, not of the setups. The underlying CSV cache
+round-trip is tracked under `hisim-caching-hi1.2`, and `scripts/golden_check.py` is the authoritative
+tolerance-based gate: it runs pairs in child processes when `--jobs` is above 1 (as CI does), sequentially in
+this process at the default `--jobs 1`.
 
 ### F-21 — the golden gate cannot compare a KPI that is numerically zero **[verified]** → hisim-declarative-systems-b3b.6
 A full-fleet `golden_check.py` run fails one pair of sixteen:

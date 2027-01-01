@@ -1,5 +1,6 @@
 # Tier 1 of the golden-reference gate: re-runs the short (one-week) pairs on every
-# PR and push to main, comparing KPIs against the committed golden references, first
+# simulation-relevant PR (selected by scripts/ci_changes.py) and push to main,
+# comparing KPIs against the committed golden references, first
 # from the Python setups and then from their recorded '.energy_system.yaml' twins.
 #
 # BOTH STEP LENGTHS. The week horizon holds every parameter set built by the one_week_only factory,
@@ -48,16 +49,12 @@
 name: golden-check
 
 on:
-  push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
-  # Runnable by hand as well, because the two automatic triggers above only fire for pull
-  # requests that target main. A stacked pull request — one whose base is the branch below it
-  # in a chain — therefore gets no run at all, and a whole stack can reach main having never
-  # been tested. Dispatching this workflow against such a branch is how that is avoided.
-  # A dispatch can also choose the July week (july_week), or the full year for a heavier parity run
-  # of both modes. The automatic triggers check the January week only.
+    branches: [ '**' ]
+    types: [ opened, synchronize, reopened, ready_for_review, labeled ]
+  # Runs on pull requests targeting main, and on stacked pull requests once labeled 'run-ci'
+  # (main is verified nightly by nightly-main.yml and Monday mornings by weekly-cold-cache.yml).
+  # Runnable by hand as well for july_week/year runs.
   workflow_dispatch:
     inputs:
       horizon:
@@ -79,29 +76,42 @@ permissions:
 
 concurrency:
   # The weekly cold run (cold_cache) has a group of its own, so it neither waits for nor cancels a push's run.
-  group: golden-check-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}
+  group: golden-check-${{ github.ref }}${{ inputs.cold_cache && '-cold' || '' }}${{ (github.event_name == 'pull_request' && ((github.event.action == 'labeled' && github.event.label.name != 'run-ci') || (github.event.action != 'labeled' && github.base_ref != 'main' && !contains(github.event.pull_request.labels.*.name, 'run-ci')))) && '-noop' || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   discover:
     name: discover golden shards
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'run-ci') ||
+      (github.event.action != 'labeled' && (github.base_ref == 'main' || contains(github.event.pull_request.labels.*.name, 'run-ci')))
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     outputs:
+      run_goldens: ${{ steps.filter.outputs.run_goldens }}
       matrix: ${{ steps.gen.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       # Wall time, CPU time and peak memory for this job; see the action.
       - name: Start the resource monitor
         uses: ./.github/actions/resource-monitor
         with:
           mode: start
+      - id: filter
+        run: python3 scripts/ci_changes.py --event "${{ github.event_name }}" --github-output "$GITHUB_OUTPUT"
       - id: gen
         # week for automatic triggers; the chosen horizon for a manual dispatch.
         # golden_matrix.py is stdlib-only, so no dependency install is needed here.
         env:
           HORIZON: ${{ inputs.horizon || 'week' }}
         run: |
+          if [ "${{ steps.filter.outputs.run_goldens }}" != "true" ]; then
+            echo 'matrix={"include":[{"name":"skipped","pairs":"","jobs":1,"count":0}]}' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "horizon=$HORIZON"
           matrix="$(python3 scripts/golden_matrix.py --horizon "$HORIZON" --shards 4 --with-yaml --with-composed)"
           echo "$matrix" | python3 -m json.tool
@@ -117,10 +127,11 @@ jobs:
   golden:
     name: golden ${{ matrix.name }} (${{ matrix.count }} pairs)
     needs: discover
+    if: needs.discover.outputs.run_goldens == 'true'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -195,13 +206,13 @@ jobs:
   # Not for a fork's pull request, which saves no cache, nor for the weekly cold run, whose caller saves.
   inputs-cache:
     name: merge the inputs cache
-    needs: golden
-    if: always() && !github.event.pull_request.head.repo.fork && !inputs.cold_cache
+    needs: [discover, golden]
+    if: always() && needs.discover.outputs.run_goldens == 'true' && !github.event.pull_request.head.repo.fork && !inputs.cold_cache
     # On the self-hosted runners, and in the image of the jobs it merges, whose HISIM_LPG_BINARY_ROOT
     # decides whether the LoadProfileGenerator binaries stay in the cache.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     container:
-      image: ghcr.io/fzj-iek3-vsa/hisim-test:py311
+      image: ghcr.io/fzj-iek3-vsa/hisim-test:py312
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -226,10 +237,15 @@ jobs:
 
   summary:
     name: golden-check summary
-    needs: golden
-    if: always()
+    needs: [discover, golden]
+    if: always() && needs.discover.result != 'skipped'
     # On the self-hosted runners; see the runs-on comment in tests.yml.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","hisim-local"]') }}
     steps:
       - name: Fail if any pair diverged or failed to run, in any mode
-        run: '[ "${{ needs.golden.result }}" = "success" ] || exit 1'
+        run: |
+          if [ "${{ needs.discover.outputs.run_goldens }}" != "true" ]; then
+            echo "No simulation/golden-relevant files changed; golden-check skipped."
+            exit 0
+          fi
+          [ "${{ needs.golden.result }}" = "success" ] || exit 1

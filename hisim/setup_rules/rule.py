@@ -28,9 +28,12 @@ if TYPE_CHECKING:
 class RuleStage(str, Enum):
     """When a setup rule runs, in the order of a calculation.
 
-    ``LOAD`` runs on the document before any component class is imported (declarative mode only). ``BUILD`` runs on
-    the built, wired system before the first step, in both modes. ``AFTER_RUN`` runs on the result table in the
-    post-processing, before anything is written. The values are the words a JSON report and the command line spell.
+    ``LOAD`` runs on an energy-system document (declarative mode only): on the file as read when it is only loaded,
+    or, in a run, after its imports and groups were expanded; expanding the imports of a schema-4 file can import
+    component classes before those rules run. ``BUILD`` runs on a file's imports during their expansion, on its
+    bound, configured and built documents, and on the simulator's components as added and after connection, before
+    the first step, in both modes. ``AFTER_RUN`` runs on the result table in the post-processing. The values are the
+    words a JSON report and the command line spell.
     """
 
     LOAD = "load"

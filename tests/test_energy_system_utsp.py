@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
-from utspclient.helpers.lpgdata import (
+from pylpg.lpgdata import (
     ChargingStationSets,
     Households,
     TransportationDeviceSets,
@@ -130,7 +130,7 @@ def test_a_named_constructors_catalogue_references_survive_the_record_round_trip
 def test_the_written_block_spells_the_references_the_way_their_class_reads_them() -> None:
     """Catches the snake-case spelling of the older scenario files leaking into this format.
 
-    ``Name``/``Guid``/``StrVal`` is what ``utspclient`` declares and therefore what its
+    ``Name``/``Guid``/``StrVal`` is what ``pylpg`` declares and therefore what its
     deserializer reads. The older format writes ``name``/``guid``/``str_val`` and repairs it with a
     hard-coded special case in its executor; this format needs no such case, and the absence of the
     lower-case spelling is what proves it.
@@ -180,8 +180,8 @@ def test_the_predefined_mode_refuses_a_household_whose_profile_is_not_shipped() 
     household reference — decides what is simulated. Accepting any household there would mean
     that asking for a family of three quietly produces the profile of the shipped couple: a run
     that finishes, reports plausible numbers and answers a different question than the one the
-    file asked. The refusal has to name the household, the shipped alternatives and the modes
-    that can compute it, because the author's next step is to pick one of the three.
+    file asked. The refusal has to name the household, the shipped alternatives and the mode
+    that can compute it, because the author's next step is to pick one of them.
     """
     with pytest.raises(ValueError) as refused:
         UtspLpgConnectorConfig.for_household(
@@ -192,7 +192,6 @@ def test_the_predefined_mode_refuses_a_household_whose_profile_is_not_shipped() 
     assert "CHR03 Family, 1 child, both at work" in message
     assert "CHR01 Couple both at Work" in message
     assert LpgDataAcquisitionMode.USE_LOCAL_LPG.value in message
-    assert LpgDataAcquisitionMode.USE_UTSP.value in message
 
 
 @pytest.mark.base

@@ -77,7 +77,7 @@ Ready to contribute? Here's how to set up `hisim` for local development.
    Now you can make your changes locally.
 
 5. When you're done making changes, check that your changes pass flake8 and the
-   tests on Python 3.11::
+   tests on Python 3.12::
 
     $ flake8 hisim tests
     $ pytest
@@ -101,8 +101,8 @@ Before you submit a pull request, check that it meets these guidelines:
 2. If the pull request adds functionality, the docs should be updated. Put
    your new functionality into a function with a docstring, and
    mention it in README.md.
-3. The pull request has to pass on Python 3.11, the version the GitHub Actions
-   checks run: the ``quality`` and ``tests`` workflows both use the ``py311`` test
+3. The pull request has to pass on Python 3.12, the version the GitHub Actions
+   checks run: the ``quality`` and ``tests`` workflows both use the ``py312`` test
    image. Check the checks on your pull request and make sure they are green.
 
 

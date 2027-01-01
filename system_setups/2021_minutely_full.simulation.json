@@ -30,7 +30,8 @@
         "EXPORT_RESULTS_IN_ONE_FILE",
         "COMPUTE_LIFECYCLE_COSTS",
         "LIFECYCLE_COST_REPORT",
-        "EXPORT_ENERGY_BALANCE"
+        "EXPORT_ENERGY_BALANCE",
+        "LIFECYCLE_COST_AUDIT_HEATMAP"
     ],
     "logging_level": 3,
     "skip_finished_results": false,

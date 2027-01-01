@@ -368,7 +368,6 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
                 continue
             connections.append(
                 DynamicComponentConnection(
-                    source_component_class=type(source_component),
                     source_class_name=source_component.get_classname(),
                     source_component_field_name=output.field_name,
                     source_load_type=output.load_type,

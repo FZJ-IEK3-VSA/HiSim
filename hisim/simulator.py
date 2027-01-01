@@ -23,6 +23,8 @@ from hisim.simulationparameters import SimulationParameters
 from hisim import utils
 from hisim import postprocessingoptions
 from hisim.loadtypes import OutputAggregation
+from hisim.preparation.phase import PreparationPhase
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.result_path_provider import ResultPathProviderSingleton
 from hisim.write_guard import CalculationDirectories
 from hisim.setup_rules.kinds import SetupKind
@@ -134,6 +136,7 @@ class Simulator:
         my_module_config: Optional[str] = None,
         force_log_connections: bool = False,
         simulation_repository: Optional[sim_repository.SimRepository] = None,
+        prepared_series: Optional[PreparedSeriesStore] = None,
     ) -> None:
         """Initializes the simulator with module path, parameters, and setup config.
 
@@ -143,12 +146,17 @@ class Simulator:
             my_simulation_parameters: Simulation parameters controlling timesteps,
                 duration, etc. May be None if set later via set_simulation_parameter.
             setup_function: Name of the setup function to call within the module.
-            my_module_config: Optional module configuration identifier.
+            my_module_config: Optional path to the module configuration JSON file, as a string,
+                or None when no module configuration was given. A setup reads it through
+                ``read_in_configs`` and leaves it unchanged; it never holds a decoded config.
             force_log_connections: If True, forces logging of component connections.
             simulation_repository: The run's repository, which every added component shares
                 (:meth:`add_component`). A caller that sizes the system before it builds the simulator creates it first
                 and hands it in, so the run has one repository from its sizing on; ``None`` creates a new one, which is
                 what a Python setup needs, since its simulator exists before the setup sizes anything.
+            prepared_series: The calculation's prepared series, which every added component shares
+                (:meth:`add_component`). An energy-system run prepares them before it sizes and hands the store in;
+                ``None`` creates an empty one, which :meth:`prepare_series` and :meth:`prepare_calculation` fill.
         """
 
         # When set, the simulation parameters used for this run always log component
@@ -176,7 +184,10 @@ class Simulator:
         self.setup_function = setup_function
         self.module_filename = module_filename
         self.module_directory = module_directory
-        self.my_module_config = my_module_config
+        #: The path to the module configuration JSON file, or ``None`` when no configuration was
+        #: given. It holds only a path string or ``None``, never a decoded configuration: a setup
+        #: reads it through ``read_in_configs`` and does not replace it.
+        self.my_module_config: Optional[str] = my_module_config
         #: Name of the scenario this run represents, carried into post-processing as the
         #: pyam "scenario" column. A Python setup
         #: function sets it on the simulator it is handed (the building-sizer setups write
@@ -199,6 +210,8 @@ class Simulator:
         self.simulation_repository: sim_repository.SimRepository = (
             simulation_repository if simulation_repository is not None else sim_repository.SimRepository()
         )
+        #: The calculation's prepared series, dropped with the simulator.
+        self.prepared_series: PreparedSeriesStore = prepared_series if prepared_series is not None else PreparedSeriesStore()
         self.results_data_frame: pd.DataFrame
         self.iteration_logging_path: str = ""
         self.config_dictionary: Dict[str, Any] = {}
@@ -348,8 +361,9 @@ class Simulator:
         # ensure result directory exists before any connect_input calls log to it
         if not self._simulation_parameters.result_directory:
             self.prepare_simulation_directory()
-        # set the repository
+        # set the repository and the prepared series
         component.set_sim_repo(self.simulation_repository)
+        component.set_prepared_series(self.prepared_series)
 
         # set the wrapper
         wrap = ComponentWrapper(component, is_cachable, connect_automatically=connect_automatically)
@@ -370,11 +384,41 @@ class Simulator:
             wrapped_component.connect_inputs(self.all_outputs)
         self._evaluation_plan = None
 
+    def prepare_series(self, configurations: Sequence[Any]) -> None:
+        """Runs the preparation phase for the configurations given, filling the simulator's prepared series.
+
+        A Python setup that reads a prepared result before the run calls it before it sizes, as the setups that size a
+        battery from the household's yearly electricity do::
+
+            my_sim.prepare_series([my_occupancy_config])
+
+        A configuration prepared already is left as it is, so :meth:`prepare_calculation` prepares only the rest. The
+        households the LoadProfileGenerator computes are seeded 1, 2, 3, ... over the whole calculation, so a setup with
+        several occupancies hands them over in one call, in the order it adds them. Prepared one by one, both would have
+        seed 1; :meth:`prepare_calculation` then refuses the second.
+
+        Args:
+            configurations: the configurations to prepare, in the order whose LPG households are numbered.
+
+        Raises:
+            ValueError: If simulation parameters are not initialized.
+            PreparationPlanError: If the steps cannot be planned.
+            PreparationError: If a producer failed, listing every failed request of its kind, or if a configuration
+                prepared earlier would now get other numbers.
+        """
+        # The attribute is only annotated until the parameters are set, so it is read with a default here.
+        simulation_parameters = getattr(self, "_simulation_parameters", None)
+        if simulation_parameters is None:
+            raise ValueError("Simulation Parameters were not initialized")
+        PreparationPhase.run(configurations, simulation_parameters, self.prepared_series)
+
     @utils.measure_execution_time
     def prepare_calculation(self) -> None:
         """Prepares all components for the simulation run.
 
-        For each wrapped component, if automatic connection is enabled, attempts to
+        First the preparation phase runs for every added component's configuration not yet prepared
+        (:meth:`prepare_series`), so each component finds its series in ``i_prepare_simulation``. For each wrapped
+        component, if automatic connection is enabled, attempts to
         connect it to matching source components via default connections. Then calls
         `prepare_calculation` on every wrapped component so they can initialise
         internal state before the timestep loop begins.
@@ -385,6 +429,7 @@ class Simulator:
         ports are registered here, while `run_all_timesteps` has still to size its values vector
         from the global output list.
         """
+        self.prepare_series([wrapped_component.my_component.config for wrapped_component in self.wrapped_components])
         for wrapped_component in self.wrapped_components:
             # check if component should be connected to default connections automatically
             if wrapped_component.connect_automatically is True:
@@ -1171,7 +1216,9 @@ class Simulator:
 
         A target that declares no default connections, or none from any source of the run, is
         connected to nothing here; the setup rule ``CB-07`` (``hisim/setup_rules/components.py``)
-        refuses it before the first step.
+        refuses it before the first step. If more than one source of a class matches a static
+        default connection, applying them all would let the last source overwrite the earlier ones
+        on the same target inputs, so the ambiguity is refused rather than silently resolved.
 
         Args:
             source_component_list: Candidate source components to connect from, in the order of the run.
@@ -1179,12 +1226,32 @@ class Simulator:
 
         Raises:
             TypeError: If target_component is not a Component or DynamicComponent.
+            ValueError: If more than one source component matches one class-keyed default connection.
         """
         if not isinstance(target_component, cp.Component):
             raise TypeError(
                 f"Type {type(target_component)} of target_component should be Component or Dynamic Component."
             )
         target_default_connection_dict: Dict[str, List[cp.ComponentConnection]] = target_component.default_connections
+        matches_by_class: Dict[str, List[cp.Component]] = {}
+        for source_component in source_component_list:
+            source_classname = source_component.get_classname()
+            if source_classname in target_default_connection_dict:
+                matches_by_class.setdefault(source_classname, []).append(source_component)
+        for source_classname, matching_sources in matches_by_class.items():
+            if len(matching_sources) <= 1:
+                continue
+            source_names = ", ".join(sorted(source.component_name for source in matching_sources))
+            target_inputs = sorted(
+                {connection.target_input_name for connection in target_default_connection_dict[source_classname]}
+            )
+            raise ValueError(
+                f"Ambiguous automatic default connections for {target_component.component_name}: "
+                f"{len(matching_sources)} components of class '{source_classname}' ({source_names}) "
+                f"match its default connections to {target_inputs}. Connecting them all would let one "
+                "silently overwrite another. Wire the intended source explicitly and add the target "
+                "with connect_automatically=False."
+            )
         # go through all registered components; a source whose class the target names is connected
         for source_component in source_component_list:
             if source_component.get_classname() in target_default_connection_dict:

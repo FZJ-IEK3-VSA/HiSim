@@ -51,7 +51,7 @@
     },
     "tag": "Building",
     "unit": "W",
-    "value": 7780.752200000001
+    "value": 7727.012300000001
   },
   "BUI1.Building.Conditioned floor area (building)": {
     "building": "BUI1",
@@ -81,7 +81,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 240.39117105145024
+    "value": 244.4241208702356
   },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (building)": {
     "building": "BUI1",
@@ -156,7 +156,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 31.30840674917613
+    "value": 31.33945819933223
   },
   "BUI1.Building.Minimum building indoor air temperature in the heating season (building)": {
     "building": "BUI1",
@@ -186,7 +186,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 20.782929491291817
+    "value": 20.79316300034308
   },
   "BUI1.Building.Rooftop area (building)": {
     "building": "BUI1",
@@ -231,7 +231,7 @@
     },
     "tag": "Building",
     "unit": "W/m2",
-    "value": 64.19762541254126
+    "value": 63.754226897689776
   },
   "BUI1.Building.Tabula reference energy need for heating (building)": {
     "building": "BUI1",
@@ -261,7 +261,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 343.7939062649063
+    "value": 348.122591379218
   },
   "BUI1.Building.Temperature deviation of building indoor air temperature being below set temperature 20.0 Celsius (building)": {
     "building": "BUI1",
@@ -291,7 +291,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -407.8822876673236
+    "value": -413.0179051254647
   },
   "BUI1.Building.Theoretical heating demand (building)": {
     "building": "BUI1",
@@ -362,7 +362,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 9.03
+    "value": 9.0
   },
   "BUI1.Costs.Investment costs for equipment per simulated period minus subsidies": {
     "building": "BUI1",
@@ -370,7 +370,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 8.51
+    "value": 8.48
   },
   "BUI1.Costs.Investment costs for equipment without heatpump per simulated period": {
     "building": "BUI1",
@@ -378,7 +378,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 9.03
+    "value": 9.0
   },
   "BUI1.Costs.Investment costs for equipment without heatpump per simulated period minus subsidies": {
     "building": "BUI1",
@@ -386,7 +386,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 8.51
+    "value": 8.48
   },
   "BUI1.Costs.Investment costs upfront for equipment period minus subsidies": {
     "building": "BUI1",
@@ -394,7 +394,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 12956.38
+    "value": 12922.33
   },
   "BUI1.Costs.Maintenance costs for simulated period": {
     "building": "BUI1",
@@ -402,7 +402,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 4.77
+    "value": 4.74
   },
   "BUI1.Costs.Maintenance costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -418,7 +418,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 4.77
+    "value": 4.74
   },
   "BUI1.Costs.Total costs for simulated period": {
     "building": "BUI1",
@@ -426,7 +426,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 32.68629
+    "value": 32.62629
   },
   "BUI1.Costs.Total costs only heatpump for simulated period": {
     "building": "BUI1",
@@ -442,7 +442,7 @@
     "source": null,
     "tag": "Costs",
     "unit": "EUR",
-    "value": 32.68629
+    "value": 32.62629
   },
   "BUI1.Electricity Meter.CO2 footprint of electricity consumption from grid (meter)": {
     "building": "BUI1",
@@ -679,7 +679,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "kg",
-    "value": 423.41
+    "value": 420.48
   },
   "BUI1.Gas Boiler.CAPEX - Investment cost (boiler)": {
     "building": "BUI1",
@@ -694,7 +694,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "EUR",
-    "value": 4929.88
+    "value": 4895.83
   },
   "BUI1.Gas Boiler.Energy Gas consumption for doemstic hot water (boiler)": {
     "building": "BUI1",
@@ -769,7 +769,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "EUR",
-    "value": 3.03
+    "value": 3.0
   },
   "BUI1.Gas Boiler.Thermal energy delivered for domestic hot water (boiler)": {
     "building": "BUI1",
@@ -829,7 +829,7 @@
     },
     "tag": "Gas Boiler",
     "unit": "EUR",
-    "value": 8.28
+    "value": 8.219999999999999
   },
   "BUI1.Gas Boiler.Total Gas consumption (energy) (boiler)": {
     "building": "BUI1",

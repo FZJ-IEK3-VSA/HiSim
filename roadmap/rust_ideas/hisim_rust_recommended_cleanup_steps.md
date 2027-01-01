@@ -165,7 +165,7 @@ own terms. If only one tier is ever done, it should be this one.
   module databases at import. Relocate to `hisim/components/` and make the read lazy. **Payoff now:**
   import time, and the data directory becomes purely data.
 
-- [ ] **Separate tracked reference data from generated cache.** `hisim/inputs/` holds ~319 MB of → hisim-caching-hi1.8
+- [ ] **Separate tracked reference data from generated cache.** `hisim/inputs/` holds ~319 MB of → hisim-caching-hi1.8 (the cache), hisim-distribute-reference-data-p6wd (the download)
   git-tracked reference data; on a working copy it reaches 1.7 GB because generated caches live in
   the same tree. Move the cache out of `hisim/inputs/`, and consider distributing the reference data
   as a versioned package or download. **Payoff now:** clone size, and cache from one branch stops

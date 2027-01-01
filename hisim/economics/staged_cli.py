@@ -16,16 +16,17 @@ import argparse
 import json
 import os
 import re
-import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 
+from hisim import log
 from hisim.calculation_progress import Phase, ProgressWriter
 from hisim.economics.calculators.energy import StatedPriceError
 from hisim.economics.database import CostDatabase, CostDataError
 from hisim.economics.evaluator import UnresolvableSubjectsError
 from hisim.economics.exports import ExportFileNames, write_provenance_ledgers
+from hisim.economics.input_labels import InputLabelError
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective, load_default_bundle
 from hisim.economics.serialization import (
@@ -47,6 +48,8 @@ from hisim.economics.staged_document import (
     StagedDocument,
     SubsidyReconciliationError,
 )
+from hisim.economics.staged_inputs import InputListError
+from hisim.economics.staged_parameter_origins import StagedParameterOrigins
 from hisim.economics.staged_parameters import (
     ParameterKeys,
     ParameterProblem,
@@ -60,6 +63,7 @@ from hisim.economics.staged_record import (
     StageCatalogue,
     StageRecordError,
 )
+from hisim.economics.staged_renewal_prices import RenewalPrices
 from hisim.economics.subsidies import SubsidyCatalog
 from hisim.loadtypes import ComponentType
 
@@ -76,6 +80,8 @@ class StageMapping:
         catalogue: The translator's measure tables, which every stage states alike.
         replaces: Measure subject -> the reference subjects it replaces, which its ``by_subject``
             row carries as ``replaces_subjects``.
+        energy_effect_not_simulated: Per stage, its measures that change energy use without HiSim simulating
+            it.
     """
 
     measure_ids: Dict[str, Optional[str]]
@@ -84,6 +90,14 @@ class StageMapping:
     notes: Dict[str, str]
     catalogue: StageCatalogue
     replaces: Dict[str, List[str]] = field(default_factory=dict)
+    energy_effect_not_simulated: List[Tuple[str, ...]] = field(default_factory=list)
+
+    def with_priced(self, notes: Mapping[str, str]) -> "StageMapping":
+        """Return the mapping with the given subjects no longer unpriced, each with its new note.
+
+        Example: ``{"envelope_window": "... costs what the plan states for its successor 'windows' ..."}``.
+        """
+        return replace(self, unpriced=[subject for subject in self.unpriced if subject not in notes], notes={**self.notes, **notes})
 
 
 class StagedCli:
@@ -347,9 +361,11 @@ class StagedCli:
         Each stage directory must have the translator's `mapping_report.json`, in itself or its parent, with its
         `economics_stage` record: `subjects` says which catalogue measure created which cost subject,
         `unpriced_subjects` which have no price, `costless_subjects` which stand for a measure that costs nothing,
-        `subject_notes` why, and `replaces_subjects` which reference subjects each measure subject replaces. Later
-        stages win. A directory without a report is refused: an unpriced subject reaches the engine with an investment
-        of zero, and only the flag tells that apart from a real price of nothing.
+        `subject_notes` why, `replaces_subjects` which reference subjects each measure subject replaces, and
+        `energy_effect_not_simulated` which measures' effect on energy use HiSim does not simulate. Later stages win;
+        the subject lists are merged, the last list is kept per stage. A directory without a report is refused: an
+        unpriced subject reaches the engine with an investment of zero, and only the flag tells that apart from a real
+        price of nothing.
 
         Args:
             directories: The stage directories, in stage order.
@@ -368,6 +384,7 @@ class StagedCli:
         costless: List[str] = []
         notes: Dict[str, str] = {}
         replaces: Dict[str, List[str]] = {}
+        not_simulated: List[Tuple[str, ...]] = []
         catalogue: Optional[StageCatalogue] = None
         for index, directory in enumerate(directories):
             record = cls.read_record(directory, index, spelled[index])
@@ -400,6 +417,7 @@ class StagedCli:
             for subject in record.costless_subjects:
                 if subject not in costless:
                     costless.append(subject)
+            not_simulated.append(record.energy_effect_not_simulated)
             notes.update(record.subject_notes)
             replaces.update({subject: list(names) for subject, names in record.replaces_subjects.items()})
         if catalogue is None:
@@ -411,6 +429,7 @@ class StagedCli:
             notes=notes,
             catalogue=catalogue,
             replaces=replaces,
+            energy_effect_not_simulated=not_simulated,
         )
 
     @classmethod
@@ -643,7 +662,8 @@ class StagedCli:
 
         The stages' stored assumptions are the base, the file states what may change
         (`staged_parameters.ParameterKeys`), and `--perspective` is reconciled with the file's `perspective_id`. All
-        faults are collected and reported at once.
+        faults are collected and reported at once. Every assumption the file sets carries the file as its stated
+        origin (`StagedParameterOrigins`), so the ledger records it as a CONFIG_OVERRIDE even at the engine's default.
 
         Args:
             args: The parsed namespace, for `--parameters` and `--perspective`.
@@ -668,7 +688,8 @@ class StagedCli:
                 cls.PARAMETERS_REFUSED_MESSAGE.format(count=len(problems)),
                 [problem.to_json() for problem in problems],
             )
-        return parsed, perspective_id
+        # The command builds the plan's parameters from the block, so it states where each value it sets comes from.
+        return StagedParameterOrigins.applied(parsed, raw), perspective_id
 
     #: What the stderr line says when a quote does not fit the plan's stages.
     QUOTES_REFUSED_MESSAGE: ClassVar[str] = (
@@ -831,7 +852,7 @@ class StagedCli:
             parameters, perspective = parsed.applied_to(cls.perspective(perspective_id))
         except StagedEvaluationError as error:
             path = cls.write_problems(args.out, error)
-            print(f"{error} (problems written to {path})", file=sys.stderr)
+            log.console(f"{error} (problems written to {path})", error=True)
             return cls.PLAN_REFUSED
 
         # Which catalogue a plan is priced under: `--subsidy-catalog` wins, then a path the stages'
@@ -847,13 +868,16 @@ class StagedCli:
             )
             database = CostDatabase(parameters.cost_database_path)
         except CostDataError as error:
-            print(str(error), file=sys.stderr)
+            log.console(str(error), error=True)
             return cls.ENGINE_FAILED
 
         progress.enter(Phase.EVALUATING)
         try:
             mapping = cls.read_mapping(directories, args.stage)
             overrides = cls.investment_overrides(parsed, stages, mapping)
+            renewals = RenewalPrices.of_plan(stages, mapping.replaces, mapping.notes, overrides, parameters, database)
+            stages = list(renewals.stages)
+            mapping = mapping.with_priced(renewals.notes)
             result = StagedEvaluator(database).evaluate(
                 stages,
                 parameters,
@@ -864,7 +888,7 @@ class StagedCli:
             )
         except StagedEvaluationError as error:
             path = cls.write_problems(args.out, error)
-            print(f"{error} (problems written to {path})", file=sys.stderr)
+            log.console(f"{error} (problems written to {path})", error=True)
             return cls.PLAN_REFUSED
         except (
             UnresolvableSubjectsError,
@@ -875,7 +899,7 @@ class StagedCli:
         ) as error:
             # A stated price the evaluator's own checks let through and the calculator then refused
             # (`StatedPriceError`) is the engine disagreeing with itself, like a `StagedEngineError`.
-            print(str(error), file=sys.stderr)
+            log.console(str(error), error=True)
             return cls.ENGINE_FAILED
         document = StagedDocument(
             result=result,
@@ -887,21 +911,22 @@ class StagedCli:
             costless_subjects=mapping.costless,
             subject_notes=mapping.notes,
             replaces_subjects=mapping.replaces,
+            energy_effect_not_simulated=mapping.energy_effect_not_simulated,
         )
         progress.enter(Phase.WRITING)
         try:
             document.write(Path(args.out))
-        except (SubsidyReconciliationError, BandOrderError, MeasureWithoutRowError) as error:
-            # All three are ValueErrors, which `main` would report as a mistyped invocation (exit 2).
+        except (SubsidyReconciliationError, BandOrderError, MeasureWithoutRowError, InputListError, InputLabelError) as error:
+            # All of them are ValueErrors, which `main` would report as a mistyped invocation (exit 2).
             # They are engine errors, and write() refuses before the file exists.
-            print(str(error), file=sys.stderr)
+            log.console(str(error), error=True)
             return cls.ENGINE_FAILED
         # `write` created the directory; the ledger goes beside the document it explains.
         ledger = result.ledger
         write_provenance_ledgers(
             {perspective.id: ledger} if ledger is not None else {}, os.path.dirname(os.path.abspath(args.out))
         )
-        print(f"Wrote {args.out} for {len(stages)} stages under perspective {perspective.id}.")
+        log.console(f"Wrote {args.out} for {len(stages)} stages under perspective {perspective.id}.")
         return 0
 
     @classmethod

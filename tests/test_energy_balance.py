@@ -801,7 +801,7 @@ def test_a_view_with_nothing_to_draw_stays_in_the_json_and_gets_no_html(tmp_path
     report(columns).write(str(tmp_path))
 
     written = json.loads((tmp_path / "energy_sankeys" / "energy_sankey.json").read_text())
-    assert set(written) == {"overall", "electricity", "cooling"}
+    assert set(written) == {"overall", "electricity", "cooling", "cooling_subsystem"}
     assert written["cooling"]["links"][0]["value_kwh"] == pytest.approx(0.0005)
     assert {path.name for path in (tmp_path / "energy_sankeys").glob("*.html")} == {"overall.html", "electricity.html"}
 

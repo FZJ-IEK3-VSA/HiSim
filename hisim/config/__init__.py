@@ -59,6 +59,24 @@ so a module-level import in the other direction would close an import cycle. A f
 appearance is not an import at all: :mod:`hisim.config.channels` names ``hisim.component``
 in annotations under ``TYPE_CHECKING``, which no runtime import follows.
 
+**ConfigBase annotations rule.** ``dataclasses_json`` calls ``typing.get_type_hints`` on
+every config subclass, walking the MRO and evaluating each class's own annotations in that
+class's defining module:
+
+- Annotations declared on ``ConfigBase`` itself are evaluated in :mod:`hisim.config.base`'s
+  globals for every subclass, so never put a ``TYPE_CHECKING``-only name or unresolvable
+  forward reference on ``ConfigBase`` — it raises ``NameError`` in every config class, even
+  when the subclass's own module imports that name.
+- Annotations declared on a subclass — and any shared type aliases expanded inside them — are
+  evaluated in the subclass's defining module, so define shared aliases with live references
+  rather than string forward references.
+
+Where :mod:`hisim.config.base` deliberately avoids importing a type at runtime — as with
+``ConfigBase.SIZING_CONTRIBUTIONS``, whose elements are
+:class:`~hisim.config.contributions.FactContribution` objects consumed by the engine — keep
+the annotation's element type ``Any`` instead of naming a type that :mod:`hisim.config.base`
+does not import at runtime.
+
 Importing the names from this package — ``from hisim.config import ConfigBase`` — is the
 canonical spelling; the submodules are equally importable for code that prefers the
 fully-qualified path.
@@ -82,6 +100,7 @@ from hisim.config.laws import (
     Cardinality,
     ConfigSizingError,
     Many,
+    Min,
     NothingToSizeError,
     Self,
     SizingError,
@@ -92,13 +111,17 @@ from hisim.config.laws import (
 from hisim.config.context import ContributionContext, Size, SizingContext
 from hisim.config.sizing import (
     AUTO,
+    AutoSize,
     OwnFields,
     Sizable,
+    SizedTogether,
     SizingRecordEntry,
     auto_fields,
     concrete,
     describe_auto_fields,
+    encode_sizable,
     field_notes,
+    is_auto,
     resolve_config,
     sizable_fields,
     sized_field,
@@ -128,6 +151,7 @@ from hisim.config.introspection import (
 
 __all__ = [
     "AUTO",
+    "AutoSize",
     "AddressStep",
     "BuilderKind",
     "Cardinality",
@@ -147,6 +171,7 @@ __all__ = [
     "declared_facts_of",
     "FieldInfo",
     "Many",
+    "Min",
     "NameSyntax",
     "NothingToSizeError",
     "OwnFields",
@@ -160,6 +185,7 @@ __all__ = [
     "Sizable",
     "SizableFieldInfo",
     "SizableFieldKind",
+    "SizedTogether",
     "Size",
     "SizingContext",
     "ContributionContext",
@@ -176,7 +202,9 @@ __all__ = [
     "constructors_of",
     "describe_auto_fields",
     "describe_config",
+    "encode_sizable",
     "field_notes",
+    "is_auto",
     "law",
     "preset",
     "preset_provenance",

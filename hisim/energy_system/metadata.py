@@ -21,12 +21,9 @@ teach readers to ignore the file.
 from __future__ import annotations
 
 import os
-import subprocess  # nosec B404 - one fixed-argv git query for the metadata block, never a shell
 from importlib import metadata as importlib_metadata
 from typing import Any, ClassVar, Dict, Mapping, Optional
 
-import hisim
-from hisim import log
 from hisim.hisim_commit import HiSimCommit
 
 
@@ -52,11 +49,6 @@ class RunMetadata:
     #: Version reported when the package metadata cannot be read at all, which happens when
     #: HiSim runs from a plain source checkout that was never installed.
     UNKNOWN_VERSION: ClassVar[str] = "unknown"
-
-    #: Seconds after which the git query is abandoned. Collecting metadata must never stall a
-    #: simulation, so a timeout simply means "no commit". The same limit as :class:`HiSimCommit`'s
-    #: lookup, so the two git queries of a run give up after the same time.
-    GIT_TIMEOUT_SECONDS: ClassVar[int] = HiSimCommit.GIT_TIMEOUT_SECONDS
 
     #: Key holding the version of HiSim that wrote the record.
     HISIM_VERSION_KEY: ClassVar[str] = "hisim_version"
@@ -91,49 +83,15 @@ class RunMetadata:
     def git_commit(cls) -> Optional[str]:
         """Returns the commit of the HiSim checkout the running package comes from.
 
-        Two guards keep the answer honest: git must report a repository at all, and the
-        repository it reports must *be* the directory holding the ``hisim`` package, so an
-        installation that happens to sit inside an unrelated working tree answers ``None``
-        rather than that tree's commit.
+        The git lookup lives in :class:`HiSimCommit`, whose guard requires git's reported top level
+        to be the directory holding the ``hisim`` package, so an installation inside an unrelated
+        working tree answers ``None`` rather than that tree's commit. Unlike :meth:`HiSimCommit.of`,
+        this method queries git only (not ``hisim/COMMIT`` or ``HISIM_COMMIT``).
 
         Returns:
             The full commit hash, or ``None`` when it cannot be determined honestly.
         """
-        root = os.path.dirname(os.path.dirname(os.path.abspath(hisim.__file__)))
-        toplevel = cls._run_git(root, "rev-parse", "--show-toplevel")
-        if toplevel is None or os.path.normpath(toplevel) != os.path.normpath(root):
-            return None
-        return cls._run_git(root, "rev-parse", "HEAD")
-
-    @classmethod
-    def _run_git(cls, repository_directory: str, *arguments: str) -> Optional[str]:
-        """Runs one git query and returns its stripped output, or ``None`` on any failure.
-
-        Every failure mode — git missing, no repository, a timeout, a non-zero exit — collapses
-        to ``None``, because the caller treats "no answer" and "no repository" identically.
-
-        Args:
-            repository_directory: Directory to run git in.
-            *arguments: The git arguments after the executable name.
-
-        Returns:
-            The stripped standard output, or ``None``.
-        """
-        try:
-            completed = subprocess.run(  # nosec B603 B607 - fixed argv, no shell, short timeout
-                ["git", *arguments],
-                cwd=repository_directory,
-                capture_output=True,
-                text=True,
-                timeout=cls.GIT_TIMEOUT_SECONDS,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError) as error:
-            log.debug(f"git {' '.join(arguments)} failed while collecting run metadata: {error!r}")
-            return None
-        if completed.returncode != 0:
-            return None
-        return completed.stdout.strip() or None
+        return HiSimCommit.full_commit()
 
     @classmethod
     def collect(cls, source_energy_system: str, source_simulation_parameters: str) -> Dict[str, Any]:

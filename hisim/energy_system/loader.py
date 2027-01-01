@@ -368,9 +368,10 @@ def run_load_rules(model: EnergySystemFile, document: Mapping[str, Any], file: O
 
     :func:`load_energy_system` calls it on the file as the reader built it, and a tool that expanded a file itself
     (``hisim energy-system render``, the translator's economics stage) on the expanded file, with an empty
-    ``document``. A run calls the rules itself, on the file after its imports and groups were expanded
-    (:meth:`hisim.energy_system.executor.EnergySystemExecutor.construct`), because a file that imports assemblies
-    names their members only once they are expanded. Example: ``run_load_rules(expanded, {}, None)``.
+    ``document``. A run calls the rules itself twice (:meth:`hisim.energy_system.executor.EnergySystemExecutor.construct`):
+    first on the declared file as read, so disabled groups and unselected options are checked too, then on the file
+    after its imports and groups were expanded, because a file that imports assemblies names their members only once
+    they are expanded. Example: ``run_load_rules(expanded, {}, None)``.
 
     Args:
         model: The file the rules check.

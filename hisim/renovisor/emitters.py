@@ -18,9 +18,8 @@ The decisions are D2, D3, D5, D6, D11 and D12 of ``roadmap/emitters_and_room_tem
   new emitters take the class of the generator beside them. The translator writes the class of every origin as
   ``HeatDistributionController.config.emitter_design_supply_class``, so no translated file leaves it ``AUTO``.
   Radiators are 70/55 °C under a boiler and 55/45 °C under a heat pump.
-* The heat pump is rated at the supply its emitters need on the design day, ``T_dd`` (§4.3 of the spec), but not
-  below the twins' 52 °C until hisim-renovisor-drop-52c-rating-floor-3c7r (owner decision 2026-12-01): the translator
-  writes max(T_dd, 52 °C) as its ``flow_temperature_in_celsius`` (§4.6).
+* The heat pump is rated at the supply its emitters need on the design day, ``T_dd`` (§4.3 of the spec), which the
+  translator writes as its ``flow_temperature_in_celsius`` (§4.6).
 * After the run, ``result.json`` compares ``T_dd`` with the hottest supply the generator can deliver on the
   design day and flags a generator that cannot reach it; the run is never refused for it (D6).
 
@@ -32,16 +31,18 @@ derives ``T_dd`` by calling the functions the run itself calls (owner decision 2
 built. A test holds the two to the same ``T_dd``.
 """
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, ClassVar, Mapping, NamedTuple, Optional
 
-from hisim.components.heat_distribution_system import HeatDistributionControllerConfig, HeatDistributionSystemType
+from hisim.components.heat_distribution_system import HeatDistributionControllerConfig
 from hisim.components.heating_curve import EmitterDesign, HeatingCurveController
-from hisim.loadtypes import DesignSupplyClass
+from hisim.loadtypes import DesignSupplyClass, HeatDistributionSystemType
 from hisim.renovisor.layers import SimulatedEnvelope
 from hisim.renovisor.vocabulary import HeatGenerator
+from hisim.renovisor.whitelist import TranslatorError
 
 
 class HouseDesignCondition(NamedTuple):
@@ -94,8 +95,8 @@ class HouseDesignCondition(NamedTuple):
 class EmitterOrigin(Enum):
     """Where the emitters of a translated house come from, which decides their rating Q_n (emitter spec D2, D3).
 
-    ``OWN``: a request without measures is its own base case and keeps its own emitters. ``KEPT``: a package without
-    the emitter measure keeps the emitters of the house before any measure. ``NEW_BY_MEASURE``: the
+    ``OWN``: a request with no acted-on measures is its own base case and keeps its own emitters. ``KEPT``: a package
+    without the emitter measure keeps the emitters of the house before any measure. ``NEW_BY_MEASURE``: the
     ``heat_distribution_system`` measure installs new emitters. ``FIRST_WATER_CIRCUIT``: the house before any measure
     has no water circuit (direct electric heating), so the emitters of a package that brings one are new, with or
     without the measure (owner decision 2026-12-05).
@@ -168,7 +169,7 @@ class EmitterRating:
         (``KEPT``), but gives a directly electrically heated house new ones (``FIRST_WATER_CIRCUIT``).
 
         Args:
-            own_base_case: Whether the request has no measures, so that its house is its own base case.
+            own_base_case: Whether the request has no acted-on measures, so that its house is its own base case.
             emitter_measure: Whether the package carries the emitter measure.
             base_case_has_water_circuit: Whether the twin of the house before any measure has a heat distribution
                 controller; not read for a request that is its own base case.
@@ -395,25 +396,22 @@ class DesignDay:
     #: The mapping report's path for the design-day supply of the emitters: a derived value.
     REPORT_PATH: ClassVar[str] = "house.heating.design_day_supply_temperature_in_celsius"
 
-    #: The lowest flow temperature a heat pump is rated at, in °C: the rating point every recorded heat-pump twin
-    #: carries (``MoreAdvancedHeatPumpHPLibConfig.flow_temperature_in_celsius``, the A-7/W52 point). Source: owner
-    #: decision 2026-12-01. The floor was introduced because the former capacity surface rated a machine at W35
-    #: 23.5 % smaller than at W52 and left the mockup's floor-heating house 160 h below its set temperature. The
-    #: sourced relative-capacity law now rates a W35 machine only about 6 % above its W52 rating, but the floor stays
-    #: so that the recorded twins' rating point, mapping reports and capability document do not move with this model
-    #: change; dropping the floor is tracked in hisim-renovisor-drop-52c-rating-floor-3c7r. No heat pump is rated
-    #: smaller than today's twins.
-    HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 52.0
+    #: The lowest and highest flow temperature the heat pump assemblies declare for
+    #: ``flow_temperature_in_celsius``, in °C. The lower end is the room set point's 12 °C bound (T_dd is strictly
+    #: above the room temperature); the upper end is the stated design-flow bound of 90 °C. The capacity law is
+    #: evidenced from 24 to 65 °C and extrapolates outside that band, refusing a non-positive capacity loudly.
+    MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 12.0
+    MAXIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS: ClassVar[float] = 90.0
 
     #: The report's note; ``{emitter}``, ``{rating}``, ``{design_supply}``, ``{design_return}``, ``{design_class}``,
-    #: ``{load}``, ``{room}``, ``{supply}``, ``{target}`` and ``{flow}`` are the emitters, their rating, their design
-    #: supply and return, their design-supply class, the house's load, its room set temperature, T_dd, the heat pump's
-    #: rating field and the value written there.
+    #: ``{load}``, ``{room}``, ``{supply}`` and ``{target}`` are the emitters, their rating, their design supply and
+    #: return, their design-supply class, the house's load, its room set temperature, T_dd and the heat pump's rating
+    #: field T_dd is written to.
     NOTE: ClassVar[str] = (
         "the supply the {emitter} emitters of {rating:.0f} W at {design_supply:g}/{design_return:g} °C (the "
         "{design_class} column, emitter spec D11) need on the design day in a house of {load:.0f} W "
         "heated to {room:g} °C, {supply:.1f} °C, the heating curve at the heating reference temperature (emitter spec §4.3); {target} is "
-        "written as max(T_dd, 52 °C) = {flow:.1f} °C (owner decision 2026-12-01)"
+        "written as T_dd = {supply:.1f} °C (emitter spec §4.6)"
     )
 
     building_heating_load_in_watt: float
@@ -442,29 +440,35 @@ class DesignDay:
             emitter_design=self.emitter_design(),
         )
 
-    @classmethod
-    def heat_pump_rating_flow_temperature_in_celsius(cls, design_day_supply_temperature_in_celsius: float) -> float:
-        """Return the flow temperature a heat pump on these emitters is rated at, in °C: max(T_dd, 52 °C).
+    def rating_flow_temperature_in_celsius(self) -> float:
+        """Return the flow temperature a heat pump on these emitters is rated at, in °C: T_dd, checked against its range.
 
-        The translator rates the machine so that it delivers the house's heating load at this outlet and the design
-        temperature. Emitters that need more than 52 °C on the design day rate it there; emitters that need less keep
-        the twins' 52 °C (:attr:`HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS`, until
-        ``hisim-renovisor-drop-52c-rating-floor-3c7r``). For example,
-        kept 70/55 °C radiators needing 75.0 °C rate it at 75.0 °C; new floor heating needing 35 °C at 52 °C.
-
-        Args:
-            design_day_supply_temperature_in_celsius: T_dd of the emitters, in °C.
+        The translator rates the machine so that it delivers the house's heating load at the supply the heating curve
+        asks for on the design day. For example, kept 70/55 °C radiators needing 75.0 °C rate it at 75.0 °C; new floor
+        heating needing 35 °C rates it at 35 °C.
 
         Returns:
-            The rating point, in °C.
+            The rating point, in °C: the value of :meth:`supply_temperature_in_celsius`.
+
+        Raises:
+            TranslatorError: If T_dd is not finite or lies outside the 12 to 90 °C the heat pump assemblies declare.
         """
-        return max(design_day_supply_temperature_in_celsius, cls.HEAT_PUMP_MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS)
+        supply = self.supply_temperature_in_celsius()
+        low, high = self.MINIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS, self.MAXIMAL_RATING_FLOW_TEMPERATURE_IN_CELSIUS
+        if not math.isfinite(supply) or not low <= supply <= high:
+            raise TranslatorError(
+                f"the derived design-day supply {supply!r} °C is outside the heat pump assemblies' "
+                f"flow_temperature_in_celsius range [{low:g}, {high:g}] °C",
+                "the translator rates the heat pump at the emitters' design-day supply, which must stay inside "
+                "the assembly parameter range before it is written",
+            )
+        return supply
 
     def note(self, rating_target: str) -> str:
         """Return the mapping report's sentence for the design-day supply, with this house's numbers.
 
-        The report's line carries T_dd as its value and no target, because the heat pump's field holds the rating
-        point, max(T_dd, 52 °C), not T_dd; the sentence names that field and the value written there.
+        The report's line carries T_dd as its value and the heat pump's flow-temperature field as its target; the
+        sentence names that field and the value written there.
 
         Args:
             rating_target: The heat pump's rating field, ``<component>.config.flow_temperature_in_celsius``.
@@ -484,7 +488,6 @@ class DesignDay:
             room=self.room_set_temperature_in_celsius,
             supply=supply,
             target=rating_target,
-            flow=self.heat_pump_rating_flow_temperature_in_celsius(supply),
         )
 
 

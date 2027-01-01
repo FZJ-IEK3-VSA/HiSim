@@ -262,8 +262,10 @@ class BatteryLaw:
     """How a battery's two pinned numbers follow from the one the request states."""
 
     # Source: hisim/components/advanced_battery_bslib.py — the class's own C-rate of 0.5 means
-    # an inverter of 500 W per kilowatt hour of capacity. Pinning both keeps them consistent
-    # when the request pins the capacity; it is a HiSim law, not an estimate. It is also the rule
+    # an inverter of 500 W per kilowatt hour of capacity (the inverter law follows the rounded
+    # capacity, owner decision 2026-12-19). Pinning both keeps them consistent when the request
+    # pins the capacity; it is a HiSim law, not an estimate. The translator leaves the class's
+    # consumption-and-PV capacity law untouched by always writing both numbers. It is also the rule
     # measures.yaml states for the battery_system measure at contract 882a8c1: "power from the
     # capacity at the usual 0.5 C, which is the same rule HiSim applies when power is left unset".
     INVERTER_WATT_PER_KILOWATT_HOUR: ClassVar[float] = 500.0
@@ -313,7 +315,7 @@ class PredefinedHousehold:
     silently into an empty reference and only ``Name``/``Guid.StrVal`` round-trips.
     """
 
-    # Source: utspclient.helpers.lpgdata.Households.CHR01_Couple_both_at_Work — the only
+    # Source: pylpg.lpgdata.Households.CHR01_Couple_both_at_Work — the only
     # household HiSim ships a precomputed profile for (hisim/utils.py).
     NAME: ClassVar[str] = "CHR01 Couple both at Work"
     GUID: ClassVar[str] = "516a33ab-79e1-4221-853b-967fc11cc85a"

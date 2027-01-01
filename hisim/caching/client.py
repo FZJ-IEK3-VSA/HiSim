@@ -3,15 +3,13 @@
 ``roadmap/cache_service_spec.md`` §4 describes ``CacheClient`` as the object that walks the tiers --
 the local directories, then the server -- and falls back to computing (the shared-directory tier of
 §5.1 was dropped on 2026-11-25: an ordered ``HISIM_CACHE_DIRECTORIES`` list covers it). This phase implements the
-local tier only. It is already shaped as the client, and ``hisim.utils.get_cache_file`` already
-delegates to it, so that the later tiers can be added behind :meth:`CacheClient.lookup` without any
-component changing. A component that has been extracted into a producer goes through
-:meth:`CacheClient.lookup_producer` instead, which names the entry after the producer and its
-fingerprints (§3) rather than after the component and its configuration JSON.
+local tier only. It is already shaped as the client, so that the later tiers can be added behind
+:meth:`CacheClient.lookup` without any producer changing. A producer goes through
+:meth:`CacheClient.lookup_producer`, which names the entry after the producer and its fingerprints (§3).
 
-The local tier does what ``get_cache_file`` used to do inline: derive the filename from the component
-key and the hash of the key material, create the directory, and count an existing file as a hit only if
-its ``.meta`` companion hashes to the filename. A file that fails that check is deleted and reported as
+The local tier derives the filename from the component key and the hash of the key material, creates
+the directory, and counts an existing file as a hit only if its ``.meta`` companion hashes to the
+filename. A file that fails that check is deleted and reported as
 a miss, which is how entries from an older key scheme clean themselves up.
 
 This module imports the standard library, ``hisim.log`` and its own package only.
@@ -161,9 +159,7 @@ class CacheClient:
     def lookup_across(self, component_key: str, key_material: str, locations: "CacheLocations") -> CacheEntry:
         """Look an entry up in the locations in order; a miss lands in the first writable directory.
 
-        The one walk both entry points (this client's :meth:`lookup_producer` and
-        :func:`hisim.utils.get_cache_file`) share, so the read order and the write target cannot
-        drift between them (hisim-renovisor-translator-epc.22). A hit in a later directory is returned at its own
+        A hit in a later directory is returned at its own
         path: the entry is content-keyed, so what the seed lacks the volume may hold, and what
         the volume holds is the same artifact the first directory would have produced.
 
@@ -198,10 +194,8 @@ class CacheClient:
     ) -> CacheEntry:
         """Look a producer's artifact up under the key scheme of spec §3.
 
-        This is the entry point a migrated component uses instead of :func:`hisim.utils.get_cache_file`.
-        The difference is entirely in what names the entry: the artifact kind rather than the component
-        instance, and a digest over the producer's code fingerprint, its libraries and its calculation
-        DTO rather than over a configuration JSON. The entry therefore changes when the calculation
+        The entry is named after the artifact kind and a digest over the producer's code fingerprint, its
+        libraries and its calculation DTO. It therefore changes when the calculation
         changes, and it is the same on every machine that runs the same code on the same inputs.
 
         The locations are used as given: ``SimulationParameters.cache_locations()`` has already

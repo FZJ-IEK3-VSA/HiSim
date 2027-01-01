@@ -16,6 +16,7 @@ catalogue.
 
 import re
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple, cast
 
 import pandas as pd
@@ -25,6 +26,7 @@ from hisim.components.building.config import BuildingConfig
 from hisim.components.building.description import (
     BuildingDescription,
     ElementDescription,
+    ElementOrigin,
     OpaqueElementDescription,
     WindowDescription,
 )
@@ -137,8 +139,10 @@ class TabulaBuildingDerivation:
         #: area-weighted U-value average pairs each U-value with its own sub-area.
         u_value_columns: Tuple[str, ...]
         #: TABULA columns holding the element's transmission adjustment factors
-        #: (``b_Transmission_*``); the largest one is used when the U-value comes from
-        #: TABULA. Empty for window and door, whose factor is never taken from TABULA.
+        #: (``b_Transmission_*``); when the U-value comes from TABULA, the element's factor
+        #: is the U-value-times-area-weighted average of these over its sub-elements with
+        #: positive reference area. Empty for window and door, whose factor is never taken
+        #: from TABULA.
         transmission_adjustment_columns: Tuple[str, ...]
         #: Name of the ``BuildingConfig`` field whose non-``None`` value replaces the
         #: scaled TABULA area for this element (the ``*_area_in_m2`` fields).
@@ -159,22 +163,6 @@ class TabulaBuildingDerivation:
         #: both zero (hisim-component-physics-4g9.1). A zero-area element has zero conductance either way,
         #: so the kept raw U-value is the material's property, unused by the physics.
         keep_u_value_when_reference_area_is_zero: bool = False
-
-    @dataclass(frozen=True)
-    class ElementOrigin:
-        """Where the U-value and the adjustment factor of one element of a TABULA building came from.
-
-        The values themselves are in the description; this record holds what only the derivation knows about them.
-        """
-
-        #: Where the U-value came from: ``configured``, the TABULA row's columns, or for a door
-        #: the row does not state the estimate that replaced it.
-        u_value_origin: str
-        #: The descriptor's fixed factor, the one used whenever the U-value is configured.
-        fixed_adjustment_factor: float
-        #: Whether the adjustment factor is the row's largest ``b_Transmission`` column
-        #: rather than the fixed factor: true for floor, wall and roof with a U-value from TABULA.
-        adjustment_factor_from_tabula_row: bool
 
     # The envelope-element table: one descriptor per element, consumed by the explicit
     # area and heat-transfer pipelines in get_building_area_parameters and
@@ -258,13 +246,15 @@ class TabulaBuildingDerivation:
     WINDOWS_DIRECTIONS: ClassVar[Tuple[str, ...]] = ("South", "East", "North", "West", "Horizontal")
     #: The azimuth in degrees of each TABULA window direction, 180 being south; ``None`` for the
     #: horizontal direction, which has no azimuth.
-    WINDOW_DIRECTION_AZIMUTHS_IN_DEGREES: ClassVar[Mapping[str, Optional[float]]] = {
-        "South": 180.0,
-        "East": 90.0,
-        "North": 0.0,
-        "West": 270.0,
-        "Horizontal": None,
-    }
+    WINDOW_DIRECTION_AZIMUTHS_IN_DEGREES: ClassVar[Mapping[str, Optional[float]]] = MappingProxyType(
+        {
+            "South": 180.0,
+            "East": 90.0,
+            "North": 0.0,
+            "West": 270.0,
+            "Horizontal": None,
+        }
+    )
     #: The name of the horizontal direction in :attr:`WINDOWS_DIRECTIONS`.
     HORIZONTAL_WINDOW_DIRECTION: ClassVar[str] = "Horizontal"
     #: The tilt against the horizontal, in degrees, of a window in a facade and of a roof light.
@@ -515,7 +505,7 @@ class TabulaBuildingDerivation:
         the element's table descriptor; the door has its own origin rules. Where each
         U-value came from is recorded in :attr:`element_origins`.
         """
-        self.element_origins: Dict[str, TabulaBuildingDerivation.ElementOrigin] = {}
+        self.element_origins: Dict[str, ElementOrigin] = {}
 
         u_value, b_factor = self._recorded_element_values(self.FLOOR_ELEMENT)
         self.floor_u_value_in_watt_per_m2_per_kelvin = u_value
@@ -894,7 +884,7 @@ class TabulaBuildingDerivation:
     def _record_element_origin(self, element: EnvelopeElement, origin: str) -> None:
         """Record where one element's U-value and adjustment factor came from, in :attr:`element_origins`."""
         configured = getattr(self.buildingconfig, element.configured_u_value_field) is not None
-        self.element_origins[element.element_name] = self.ElementOrigin(
+        self.element_origins[element.element_name] = ElementOrigin(
             u_value_origin=origin,
             fixed_adjustment_factor=element.fixed_adjustment_factor,
             adjustment_factor_from_tabula_row=bool(element.transmission_adjustment_columns) and not configured,
@@ -913,9 +903,17 @@ class TabulaBuildingDerivation:
         float no-op — it shifts the last mantissa bit for 164 TABULA codes (findings log
         entries 7 and 17) — so it must not be simplified algebraically. The guard skips
         the division only when the reference area is zero (door and window, hisim-component-physics-4g9.1
-        for the window's two columns) and keeps the raw first U-value. The
-        adjustment factor is the largest of the ``b_Transmission`` columns when the
-        descriptor names any, and the fixed factor otherwise (window and door).
+        for the window's two columns) and keeps the raw first U-value.
+
+        The adjustment factor of an element whose descriptor names ``b_Transmission``
+        columns is ``sum_i(U_i * A_i * b_i) / sum_i(U_i * A_i)`` over its sub-elements
+        with ``A_i > 0``, summed left to right in column order. When all those sub-elements
+        share one factor it is returned directly without dividing, so single-factor rows
+        stay bit-identical; a row without any positive-area sub-element keeps today's largest
+        column factor. When positive-area sub-elements have differing factors and their total
+        ``U_i * A_i`` is zero, the method raises ``ValueError`` naming the building code,
+        element, columns and values instead of dividing by zero. Descriptors without such
+        columns (window and door) use the fixed factor.
         """
         configured_u_value: Optional[float] = getattr(self.buildingconfig, element.configured_u_value_field)
         if configured_u_value is not None:
@@ -938,15 +936,44 @@ class TabulaBuildingDerivation:
                 / total_reference_area_in_m2
             )
 
-        if element.transmission_adjustment_columns:
-            adjustment_factor = max(
-                float(self.buildingdata_ref[adjustment_column].values[0])
-                for adjustment_column in element.transmission_adjustment_columns
-            )
-        else:
-            adjustment_factor = element.fixed_adjustment_factor
+        if not element.transmission_adjustment_columns:
+            return u_value, element.fixed_adjustment_factor
 
-        return u_value, adjustment_factor
+        adjustment_factors = [
+            float(self.buildingdata_ref[adjustment_column].values[0])
+            for adjustment_column in element.transmission_adjustment_columns
+        ]
+        positive_area_sub_elements = [
+            (sub_u_value, sub_area_in_m2, sub_adjustment_factor)
+            for sub_u_value, sub_area_in_m2, sub_adjustment_factor in zip(
+                u_values, reference_areas_in_m2, adjustment_factors
+            )
+            if sub_area_in_m2 > 0
+        ]
+        if not positive_area_sub_elements:
+            return u_value, max(adjustment_factors)
+        if all(
+            sub_adjustment_factor == positive_area_sub_elements[0][2]
+            for _, _, sub_adjustment_factor in positive_area_sub_elements
+        ):
+            return u_value, positive_area_sub_elements[0][2]
+
+        total_weight_in_watt_per_kelvin = self._left_associated_float_sum(
+            sub_u_value * sub_area_in_m2
+            for sub_u_value, sub_area_in_m2, _ in positive_area_sub_elements
+        )
+        if total_weight_in_watt_per_kelvin == 0.0:
+            raise ValueError(
+                f"building code {self.buildingconfig.building_code}: element {element.element_name} has "
+                f"zero total U-value-times-area over its positive-area sub-elements; "
+                f"columns {element.u_value_columns + element.area_columns + element.transmission_adjustment_columns} "
+                f"have U-values {u_values}, areas {reference_areas_in_m2} and adjustment factors {adjustment_factors}"
+            )
+        weighted_adjustment_sum = self._left_associated_float_sum(
+            sub_u_value * sub_area_in_m2 * sub_adjustment_factor
+            for sub_u_value, sub_area_in_m2, sub_adjustment_factor in positive_area_sub_elements
+        )
+        return u_value, weighted_adjustment_sum / total_weight_in_watt_per_kelvin
 
     def get_number_of_apartments(
         self,

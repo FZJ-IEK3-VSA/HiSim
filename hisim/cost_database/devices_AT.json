@@ -20,13 +20,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_38",
-        "src_capex_39",
-        "src_capex_40",
-        "src_capex_41"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_38", "src_capex_39", "src_capex_40", "src_capex_41"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -49,13 +57,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_39",
-        "src_capex_41",
-        "src_capex_42",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_39", "src_capex_41", "src_capex_42", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -78,13 +94,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_37",
-        "src_capex_41",
-        "src_capex_42",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -107,13 +131,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_37",
-        "src_capex_41",
-        "src_capex_42",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_42", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -136,12 +168,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_37",
-        "src_capex_41",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -164,13 +205,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_20",
-        "src_capex_37",
-        "src_capex_41",
-        "src_capex_43"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_20", "src_capex_37", "src_capex_41", "src_capex_43"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -193,13 +242,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_37",
-        "src_capex_41",
-        "src_capex_44",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_37", "src_capex_41", "src_capex_44", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -222,12 +279,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_41",
-        "src_capex_45",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_41", "src_capex_45", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -250,13 +316,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_19",
-        "src_capex_20",
-        "src_capex_32",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -279,13 +353,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_19",
-        "src_capex_20",
-        "src_capex_32",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band). The space-heating buffer vessel's row, copied unchanged from THERMAL_ENERGY_STORAGE when the buffer and the hot-water cylinder became two asset classes (the existing-asset register matches by class); a price law of its own is hisim-4wo2."
     },
     {
@@ -308,13 +390,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_19",
-        "src_capex_20",
-        "src_capex_32",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_19", "src_capex_20", "src_capex_32", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band). The domestic-hot-water cylinder's row, copied unchanged from THERMAL_ENERGY_STORAGE when the buffer and the hot-water cylinder became two asset classes (the existing-asset register matches by class); a price law of its own is hisim-4wo2."
     },
     {
@@ -337,13 +427,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_46",
-        "src_capex_20",
-        "src_capex_47",
-        "src_capex_41"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_46", "src_capex_20", "src_capex_47", "src_capex_41"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -366,11 +464,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_34",
-        "src_capex_23"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_23"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -393,13 +501,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_34",
-        "src_capex_35",
-        "src_capex_23",
-        "src_capex_36"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_34", "src_capex_35", "src_capex_23", "src_capex_36"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -422,11 +538,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_26",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_26", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -449,11 +575,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_27",
-        "src_expert_migration"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_27", "src_expert_migration"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     },
     {
@@ -476,10 +612,21 @@
       },
       "vat_rate": 0.2,
       "price_basis": "AS_LEGACY",
-      "legacy_flat_subsidy_share": 0,
-      "source_ids": [
-        "src_capex_28"
-      ],
+      "price_scope": "installed",
+      "provenance": {
+        "specific_investment": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "scaling_exponent": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "fixed_installation_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "planning_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "removal_cost_in_euro": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "maintenance_rate_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "fixed_operation_cost_in_euro_per_year": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "service_life_in_years": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "embodied_co2": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "vat_rate": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "energy_related_cost_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]},
+        "anyway_threshold_years_override": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_capex_28"]}
+      },
       "notes": "Migrated 1:1 from configuration.py capex_techno_economic_parameters (degenerate band)."
     }
   ]

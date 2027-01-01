@@ -28,7 +28,6 @@ calculation needs, so the backend may delete it whole once it has copied the art
 
 import json
 import os
-import sys
 import traceback
 from dataclasses import dataclass
 from enum import IntEnum
@@ -37,6 +36,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Protocol, Sequence, Tupl
 
 import yaml
 
+from hisim import log
 from hisim.calculation_progress import Phase, ProgressWriter
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.executor import build_energy_system, write_records
@@ -338,9 +338,9 @@ class Calculation:
         try:
             Request.parse(RequestFile.read(self._request_path))
         except RequestError as error:
-            print(json.dumps(error.to_json(), indent=2, ensure_ascii=False))
+            log.console(json.dumps(error.to_json(), indent=2, ensure_ascii=False))
             return ExitCode.REQUEST_INVALID
-        print(json.dumps({"problems": []}, indent=2))
+        log.console(json.dumps({"problems": []}, indent=2))
         return ExitCode.FINISHED
 
     def _guarded(self, work: Any) -> ExitCode:
@@ -361,10 +361,10 @@ class Calculation:
         except (TranslatorError, ReportError) as error:
             outcome = self._translator_error(error)
             self._write_json(Outputs.TRANSLATOR_ERROR, outcome)
-            print(outcome["message"], file=sys.stderr)
+            log.console(outcome["message"], error=True)
             return ExitCode.TRANSLATOR_ERROR
         except BaseException as error:  # pylint: disable=broad-except  # no silent death
-            print(self._last_line(error), file=sys.stderr)
+            log.console(self._last_line(error), error=True)
             return ExitCode.SIMULATION_ERROR
         return ExitCode.FINISHED
 

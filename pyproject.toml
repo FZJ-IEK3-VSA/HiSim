@@ -1,2 +1,3 @@
 [tool.black]
 line-length = 170
+target-version = ["py312"]

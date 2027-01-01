@@ -41,12 +41,14 @@ from pathlib import Path
 from typing import Any, Dict, Sequence
 
 from hisim import loadtypes as lt
-from hisim.config.introspection import ConfigDescription, describe_config
+from hisim.config.introspection import ConfigDescription, PresetInfo, describe_config
 from hisim.config.presets import constructors_of
 from hisim.energy_system.assemblies.model import AssemblyFile
 from hisim.energy_system.bindings import facts_read_by
+from hisim.energy_system.imports_model import ImportEntry, InstallationYearBounds
 from hisim.energy_system.model import ComponentEntry, EnergySystemFile, Group, Variant, VariantOption
 from hisim.energy_system.names import NameRules
+from hisim.energy_system.repository import RepositoryLayout
 from hisim.energy_system.schema_classes import ComponentClassScan, JsonTypes
 from hisim.setup_rules.kinds import SetupKind
 
@@ -69,7 +71,7 @@ class SchemaBuilder:
     DIALECT: str = "https://json-schema.org/draft/2020-12/schema"
 
     #: Name of the committed schema file, which is what the mockups' editor line points at.
-    FILENAME: str = "energy_system_v3.schema.json"
+    FILENAME: str = RepositoryLayout.ENERGY_SYSTEM_SCHEMA_FILENAME
 
     #: Indentation of the written file, and a trailing newline, so that a diff of two exports
     #: reads line by line rather than as one changed line.
@@ -346,7 +348,15 @@ class SchemaBuilder:
         }
         site_keys = ("partner", "wires", "circuit", "carrier", "outputs", "optional")
         reserved = {
-            "installation_year": {"type": "integer", "description": "Recorded for the economics, never read (D18)."},
+            "installation_year": {
+                "type": "integer",
+                "minimum": InstallationYearBounds.MINIMUM,
+                "maximum": InstallationYearBounds.MAXIMUM,
+                "description": "The installation year: recorded for the economics and passed by the expansion to every "
+                "member whose config declares an installation_year field, authoritative over a member's own config "
+                "or constructor year; no line is written when a preset or default member already resolves to it "
+                f"(D18). A plausible calendar year, {InstallationYearBounds.MINIMUM}..{InstallationYearBounds.MAXIMUM}.",
+            },
             "quote": {"type": "object", "description": "Recorded for the economics, never read (D22)."},
         }
         return {
@@ -370,11 +380,25 @@ class SchemaBuilder:
                 "type": "object",
                 "additionalProperties": False,
                 "required": ["assembly"],
-                "not": {"required": ["instances", "parameters"]},
+                "not": {
+                    "anyOf": [
+                        {"required": ["instances", "parameters"]},
+                        {"required": ["instances", "installation_year"]},
+                        {"required": ["instances", "quote"]},
+                    ]
+                },
                 "properties": {
                     "assembly": {"type": "string", "pattern": cls.ASSEMBLY_PATTERN},
                     "order": cls.ORDER,
-                    "parameters": {"type": "object", "propertyNames": {"$ref": "#/$defs/name"}},
+                    "parameters": {
+                        "type": "object",
+                        "propertyNames": {
+                            "allOf": [
+                                {"$ref": "#/$defs/name"},
+                                {"not": {"enum": list(ImportEntry.RESERVED_KEYS)}},
+                            ]
+                        },
+                    },
                     "instances": {
                         "type": "object",
                         "minProperties": 1,
@@ -552,7 +576,9 @@ class SchemaBuilder:
         strings the description carries, because an annotation is only a type once it is
         resolved and the enumerations are what make a completion list worth having. A field
         whose metadata declares a ``minimum`` gets it as the JSON Schema ``minimum``, the
-        bound its configuration class refuses below.
+        bound its configuration class refuses below. ``component_id`` is omitted because the
+        entry's key is the component's identity and rule ``EF-17`` forbids writing it inside
+        ``config``.
 
         Args:
             config_class: The configuration dataclass.
@@ -573,6 +599,8 @@ class SchemaBuilder:
         }
         properties = {}
         for field in description.fields:
+            if field.name == PresetInfo.IDENTITY_FIELD:
+                continue
             schema = JsonTypes.of(hints.get(field.name, field.type_name), sizable=field.name in sizable)
             if field.name in minimums:
                 # JSON Schema applies a minimum to numbers only, so it may stand beside any type the field admits
@@ -639,7 +667,7 @@ def default_schema_path() -> Path:
     Returns:
         ``hisim/energy_system_v3.schema.json``, which is what the mockups' editor line names.
     """
-    return Path(__file__).resolve().parents[1] / SchemaBuilder.FILENAME
+    return RepositoryLayout.default_schema_path()
 
 
 def export_schema(path: Any = None) -> Path:

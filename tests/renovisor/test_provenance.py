@@ -9,11 +9,14 @@ is divided by exactly that number.
 """
 
 import datetime
+from dataclasses import replace
 
 import pytest
 
 from hisim.renovisor.provenance import MissingField, Period, ProvenancedValue, Range
-from hisim.renovisor.vocabulary import Provenance
+from hisim.economics.evidence_vocabulary import EvidenceAuthor, EvidenceClass
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance
+from hisim.renovisor.vocabulary import PartialReason, Provenance
 
 pytestmark = pytest.mark.base
 
@@ -24,7 +27,7 @@ def test_a_provenance_object_carries_value_provenance_and_source() -> None:
         value=12.5, provenance=Provenance.SIMULATED, source="all_kpis.json: 'x'"
     ).to_json()
 
-    assert document == {"value": 12.5, "provenance": "SIMULATED", "source": "all_kpis.json: 'x'"}
+    assert document == {"value": 12.5, "provenance": "SIMULATED", "source": "all_kpis.json: 'x'", "partial_reasons": []}
     assert "period" not in document
 
 
@@ -33,7 +36,7 @@ def test_a_period_bound_value_carries_its_period() -> None:
     period = Period.from_dates(datetime.datetime(2021, 1, 1), datetime.datetime(2021, 1, 2))
 
     document = ProvenancedValue(
-        value=1.0, provenance=Provenance.PARTIAL, source="scaled", period=period
+        value=1.0, provenance=Provenance.PARTIAL, source="scaled", period=period, partial_reasons=(PartialReason.SHORT_RUN,)
     ).to_json()
 
     assert document["period"]["start"] == "2021-01-01T00:00:00"
@@ -47,10 +50,81 @@ def test_a_range_is_one_value_and_not_three_fields() -> None:
         value=Range(low=1.0, best_estimate=2.0, high=4.0),
         provenance=Provenance.PARTIAL,
         source="the engine",
+        partial_reasons=(PartialReason.UNREVIEWED_INPUT,),
     ).to_json()
 
     assert document["value"] == {"low": 1.0, "best_estimate": 2.0, "high": 4.0}
-    assert set(document) == {"value", "provenance", "source"}
+    assert set(document) == {"value", "provenance", "source", "partial_reasons"}
+
+
+class TestThePartialReasons:
+    """A leaf is PARTIAL exactly when it states a reason."""
+
+    @staticmethod
+    def factor(author: EvidenceAuthor, origin: ParameterOrigin = ParameterOrigin.DATABASE_ENTRY) -> ParameterProvenance:
+        """An emission factor of the cost database, set by `author`."""
+        return ParameterProvenance(
+            parameter="energy_prices_IE.ELECTRICITY@2026.emission_factor_in_kg_per_kwh", value=0.28, origin=origin, unit="kg/kWh",
+            evidence_class=EvidenceClass.JUDGEMENT, author=author,
+        )
+
+    @pytest.mark.parametrize(
+        "provenance, reasons",
+        [
+            (Provenance.PARTIAL, ()),
+            (Provenance.SIMULATED, (PartialReason.SHORT_RUN,)),
+            (Provenance.MOCKED, (PartialReason.UNREVIEWED_INPUT,)),
+            (Provenance.PARTIAL, (PartialReason.UNREVIEWED_INPUT, PartialReason.SHORT_RUN)),
+            (Provenance.PARTIAL, (PartialReason.SHORT_RUN, PartialReason.SHORT_RUN)),
+        ],
+    )
+    def test_reasons_and_provenance_must_agree(self, provenance, reasons) -> None:
+        """No reason beside another label, none missing on PARTIAL, each once and in the enum's order."""
+        with pytest.raises(ValueError):
+            ProvenancedValue(value=1.0, provenance=provenance, source="x", partial_reasons=reasons)
+
+    @pytest.mark.parametrize(
+        "short_run, author, expected",
+        [
+            (False, EvidenceAuthor.HUMAN, ()),
+            (False, EvidenceAuthor.AI_CHECKED_BY_HUMAN, ()),
+            (False, EvidenceAuthor.AI, (PartialReason.UNREVIEWED_INPUT,)),
+            (True, EvidenceAuthor.HUMAN, (PartialReason.SHORT_RUN,)),
+            (True, EvidenceAuthor.AI, (PartialReason.SHORT_RUN, PartialReason.UNREVIEWED_INPUT)),
+        ],
+    )
+    def test_a_computed_value_states_its_reasons(self, short_run, author, expected) -> None:
+        """`computed`: a short run, an unreviewed input, both, or neither."""
+        value = ProvenancedValue.computed(1.0, "x", short_run=short_run, inputs=[self.factor(author)])
+        assert value.partial_reasons == expected
+        assert value.provenance is (Provenance.PARTIAL if expected else Provenance.SIMULATED)
+
+    @pytest.mark.parametrize(
+        "short_run, author, expected",
+        [
+            (False, EvidenceAuthor.HUMAN, (PartialReason.ENERGY_EFFECT_NOT_SIMULATED,)),
+            (True, EvidenceAuthor.AI, (PartialReason.SHORT_RUN, PartialReason.UNREVIEWED_INPUT, PartialReason.ENERGY_EFFECT_NOT_SIMULATED)),
+        ],
+    )
+    def test_the_missing_energy_effect_is_the_last_reason(self, short_run, author, expected) -> None:
+        """`computed` with a measure HiSim does not simulate: PARTIAL, that reason after the others."""
+        value = ProvenancedValue.computed(1.0, "x", short_run=short_run, inputs=[self.factor(author)], energy_effect_not_simulated=True)
+        assert (value.provenance, value.partial_reasons) == (Provenance.PARTIAL, expected)
+
+    def test_only_a_cost_database_value_by_an_ai_is_unreviewed(self) -> None:
+        """The rule reads the origin and the author, not the evidence class; a value the owner decided is the next test's."""
+        assert ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.AI))
+        assert not ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.HUMAN))
+        assert not ProvenancedValue.is_unreviewed(self.factor(EvidenceAuthor.AI, ParameterOrigin.ENGINE_DEFAULT))
+        request = ParameterProvenance(parameter="envelope.facade.area_in_m2", value=140.0, origin=ParameterOrigin.REQUEST, unit="m2", source_text="the request")
+        assert not ProvenancedValue.is_unreviewed(request)
+
+    def test_a_value_the_owner_chose_between_two_estimates_is_unreviewed(self) -> None:
+        """Its author is ``human``, which would hide that nobody checked the sources of either estimate."""
+        decided = replace(self.factor(EvidenceAuthor.HUMAN), source_ids=("src_ai_2026_12_21_nl", "src_owner_decision_2027_01_20"))
+        value = ProvenancedValue.computed(1.0, "x", short_run=False, inputs=[decided])
+
+        assert (value.provenance, value.partial_reasons) == (Provenance.PARTIAL, (PartialReason.UNREVIEWED_INPUT,))
 
 
 def test_a_mocked_value_may_be_null_or_an_object() -> None:

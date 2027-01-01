@@ -27,6 +27,7 @@ from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import Perspective
 from hisim.economics.results import LifecycleCostResult
 from hisim.economics.subsidies import SubsidyCatalog
+from hisim.economics.uncertainty import Slot
 from hisim.loadtypes import ComponentType
 
 
@@ -252,7 +253,9 @@ def apply_parameter_overrides(base: EconomicParameters, overrides: Dict[str, Any
 
     Deep-copies first, so cube cells never share state. Supports a dotted path setting one key of a dict field, a whole
     dict merged key by key into a dict field, and plain attribute assignment. The result is re-validated by re-running
-    `EconomicParameters.__post_init__`, so e.g. a negative interest rate is refused.
+    `EconomicParameters.__post_init__`, so e.g. a negative interest rate is refused. A field the scenario changes loses
+    the origin its builder stated (`EconomicParameters.stated_origins`): the value is the scenario's now, and the
+    ledger records it by comparison with the engine's default, as for any field nobody states.
 
     Args:
         base: The run's parameters; left untouched.
@@ -267,6 +270,7 @@ def apply_parameter_overrides(base: EconomicParameters, overrides: Dict[str, Any
     """
     params = copy.deepcopy(base)
     for fieldname, value in overrides.items():
+        params.stated_origins.pop(fieldname.split(".", 1)[0], None)
         if "." in fieldname:
             root, key = fieldname.split(".", 1)
             container = getattr(params, root)
@@ -574,24 +578,24 @@ def find_break_even(
     _validate_parameter_path(axis_field)
     base_database = database or CostDatabase(base_parameters.cost_database_path)
 
-    def delta_at(value: float, slot: str) -> float:
+    def delta_at(value: float, slot: Slot) -> float:
         """Return A minus B at one axis value in one slot, the function being rooted.
 
-        The best-estimate slot uses `kpi_getter`; the minimum and maximum slots read the equivalent annual cost band,
-        the only KPI guaranteed to carry a band.
+        The best-estimate slot uses `kpi_getter`; the LOW and HIGH slots read the equivalent annual cost band, the only
+        KPI guaranteed to carry a band.
         """
         params = apply_parameter_overrides(base_parameters, {axis_field: value})
         evaluator = EconomicEvaluator(base_database, params, subsidy_catalog)
         result_a = evaluator.evaluate(inputs_a, perspective)
         result_b = evaluator.evaluate(inputs_b, perspective)
-        if slot == "best_estimate":
+        if slot == Slot.BEST_ESTIMATE:
             return kpi_getter(result_a) - kpi_getter(result_b)
-        getter = (lambda band: band.minimum) if slot == "low" else (lambda band: band.maximum)
         return float(
-            getter(result_a.equivalent_annual_cost_in_euro) - getter(result_b.equivalent_annual_cost_in_euro)
+            result_a.equivalent_annual_cost_in_euro.slot(slot)
+            - result_b.equivalent_annual_cost_in_euro.slot(slot)
         )
 
-    def bisect(slot: str) -> Optional[float]:
+    def bisect(slot: Slot) -> Optional[float]:
         """Bisect `delta_at` in one slot; return None when the range ends have the same sign.
 
         Bisection is used because the KPI has kinks (subsidy caps, replacement years, tier tables). The halving is
@@ -604,13 +608,13 @@ def find_break_even(
             tolerance=tolerance,
         )
 
-    crossing = bisect("best_estimate")
+    crossing = bisect(Slot.BEST_ESTIMATE)
     return {
         "axis": axis_field,
         "range": list(search_range),
         "break_even": crossing,
-        "bracket_low_slot": bisect("low"),
-        "bracket_high_slot": bisect("high"),
+        "bracket_low_slot": bisect(Slot.LOW),
+        "bracket_high_slot": bisect(Slot.HIGH),
         "no_crossing_in_range": crossing is None,
     }
 

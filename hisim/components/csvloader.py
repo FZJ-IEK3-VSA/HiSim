@@ -92,7 +92,9 @@ class CSVLoaderConfig(ConfigBase):
     sep: str = ","
     #: Decimal separator the file uses.
     decimal: str = "."
-    #: Factor applied to every loaded value before it reaches the output.
+    #: Factor applied to every loaded value before it reaches the output. The default 1.0 is an
+    #: estimate: it is the multiplicative identity, resting on the column already being recorded in
+    #: the unit named by :attr:`unit`, so no rescaling applies unless the caller states one.
     multiplier: float = 1.0
     #: Description text of the output channel.
     output_description: str = "Values from CSV"
@@ -139,7 +141,8 @@ class CSVLoaderConfig(ConfigBase):
             column_name: Human-readable name of the column, shown on the output channel.
             sep: Column separator the file uses; a comma by default.
             decimal: Decimal separator the file uses; a full stop by default.
-            multiplier: Factor applied to every value; 1.0 leaves the profile as written.
+            multiplier: Factor applied to every value; the default 1.0 is an estimate (the
+                multiplicative identity) that leaves the profile as written in :attr:`unit`.
             output_description: Description of the output channel.
             time_column: Zero-based index of the column holding each row's time label, or
                 ``None`` for a file without one; see the class docstring for the label format.

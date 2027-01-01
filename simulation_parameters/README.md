@@ -60,6 +60,20 @@ leave it out (`ComponentTraceSettings` in `hisim/simulationparameters.py`). Leav
 directory; put it in a copy for a debugging run. `python -m hisim.component_trace diff-traces A B` names the first
 call where two traces of one component part.
 
+## Where the LoadProfileGenerator's households are computed
+
+Two optional keys choose who computes a household that is not in the cache yet:
+
+```yaml
+lpg_source: PYLPG_SERVICE      # LOCAL_PYLPG, the default, computes on this machine, about two minutes a household
+lpg_service_address: https://its11205.its.kfa-juelich.de/renoapi   # the default; or unix:///path/of/the.sock
+```
+
+The service is the RenoVisor backend's pylpg engine. Over `https` it needs a key in the environment variable
+`RENOVISOR_LPG_KEY` (a `.env` file works), never in a file here. A failure of the service fails the run; nothing is
+computed locally instead. Like `component_trace`, the two keys change no result and are left out of the comparison, the name
+and the file a run writes, so leave them out of the files in this directory.
+
 ## The names are derived, not invented
 
 `<horizon>_<resolution>_<purpose>.simulation.yaml`, built by

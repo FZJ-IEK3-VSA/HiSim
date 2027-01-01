@@ -11,11 +11,13 @@ dependency, typically) must not silently shrink the scanned set, so the import f
 collected and reported by their own test instead of being swallowed.
 """
 
+import ast
 import dataclasses
 import importlib
 import inspect
 import pkgutil
 import re
+from pathlib import Path
 from typing import Any, Dict, List, Set, Tuple
 
 import pytest
@@ -823,3 +825,46 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
             for fact in contribution.facts
         )
         assert declared == expected_facts
+
+
+@pytest.mark.base
+def test_hisim_config_exposes_public_sizing_names() -> None:
+    """The AUTO predicate, sentinel type and sizable encoder are public names of ``hisim.config``.
+
+    Failure mode caught: energy_system and setup_rules reaching into ``config.sizing`` for a
+    leading-underscore name, which the module graph forbids across groups.
+    """
+    from hisim.config import AUTO, AutoSize, encode_sizable, is_auto, law
+
+    assert isinstance(AUTO, AutoSize)
+    assert AutoSize() is AUTO
+    assert is_auto(AUTO)
+    assert not is_auto(5.0)
+    assert not is_auto(law(1.0))
+    assert encode_sizable(AUTO) == AutoSize.WIRE_SPELLING
+    assert encode_sizable(5) == 5
+
+
+@pytest.mark.base
+def test_no_hisim_module_outside_config_imports_a_private_config_name() -> None:
+    """No module under ``hisim/`` outside ``hisim.config`` imports a private name of the config layer.
+
+    Failure mode caught: a consumer importing an underscore helper from ``hisim.config`` or
+    one of its submodules instead of the public spelling the config layer offers.
+    """
+    hisim_root = Path(__file__).resolve().parent.parent / "hisim"
+    offenders = []
+    for path in sorted(hisim_root.rglob("*.py")):
+        relative = path.relative_to(hisim_root.parent)
+        if relative.parts[:2] == ("hisim", "config"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom) or node.module is None:
+                continue
+            if node.module != "hisim.config" and not node.module.startswith("hisim.config."):
+                continue
+            for alias in node.names:
+                if alias.name.startswith("_") and not alias.name.startswith("__"):
+                    offenders.append(f"{relative}:{node.lineno} imports {alias.name}")
+    assert not offenders

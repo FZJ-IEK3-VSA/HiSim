@@ -17,7 +17,7 @@ jobs:
       with:
         mode: start
     - name: Build the Docker image
-      run: docker build . --file Dockerfile --tag hisim_utsp:$(date +%s)
+      run: docker build . --file Dockerfile --tag hisim:$(date +%s)
     # Kept on failure too: a job killed for running out of memory is the one
     # whose measurement matters most.
     - name: Report the resource usage

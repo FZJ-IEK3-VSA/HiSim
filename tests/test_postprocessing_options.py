@@ -577,6 +577,25 @@ def test_postprocessing_option_lifecycle_cost_report(
     )
 
 
+def test_postprocessing_option_lifecycle_cost_audit_heatmap(
+    postprocessing_option_framework: PostProcessingOptionTestFramework,
+) -> None:
+    """Test that PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP implies the computation and asks for the heatmap.
+
+    The baseline fleet is free of cost, so the ledger has no flow and the heatmap has nothing to draw: the evidence
+    that it was asked for is the skip note beside the audit tables, which a run without the option does not write.
+    The drawn PNG is checked on a priced fleet in `tests/test_economics_bridge.py`.
+    """
+    postprocessing_option_framework.run(
+        PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP,
+        expected_files=[
+            "lifecycle_costs.json",
+            "cost_audit.csv",
+            "lifecycle_plots_not_drawn.txt",
+        ],
+    )
+
+
 def test_postprocessing_option_export_energy_balance(
     postprocessing_option_framework: PostProcessingOptionTestFramework,
 ) -> None:

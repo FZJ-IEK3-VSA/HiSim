@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Optional, TextIO, Tuple
 
+from hisim import log
 from hisim.energy_system.assemblies.model import NO_DEFAULT, ParameterDeclaration
 from hisim.energy_system.assemblies.resolver import ResolvedAssembly
 from hisim.energy_system.imports_model import Port, PortKind
@@ -37,54 +38,54 @@ class AssemblyDescription:
     def render(cls, assembly: ResolvedAssembly, out: TextIO) -> None:
         """Writes the description."""
         model = assembly.model
-        print(f"{assembly.path} — {model.description or '(no description)'}", file=out)
-        print(f"  file {assembly.file}, sha256 {assembly.sha256}", file=out)
-        print("\ninterface", file=out)
+        log.console(f"{assembly.path} — {model.description or '(no description)'}", stream=out)
+        log.console(f"  file {assembly.file}, sha256 {assembly.sha256}", stream=out)
+        log.console("\ninterface", stream=out)
         for port in model.ports.values():
             cls._line(f"{port.section}: {port.name}", cls._port(port), out)
         if not model.ports:
-            print("  no ports", file=out)
-        print("  (the members' default connections, inputs and outputs are checked when a system is built)", file=out)
-        print("\nparameters", file=out)
+            log.console("  no ports", stream=out)
+        log.console("  (the members' default connections, inputs and outputs are checked when a system is built)", stream=out)
+        log.console("\nparameters", stream=out)
         for name, declaration in model.parameters.items():
             cls._line(name, cls._parameter(declaration), out)
-        print("\nconstraints", file=out)
+        log.console("\nconstraints", stream=out)
         for constraint in model.constraints:
-            print(f"  {constraint.kind.value}: [{', '.join(constraint.names)}]", file=out)
+            log.console(f"  {constraint.kind.value}: [{', '.join(constraint.names)}]", stream=out)
         if not model.constraints:
-            print("  none", file=out)
-        print("\nmembers", file=out)
+            log.console("  none", stream=out)
+        log.console("\nmembers", stream=out)
         for name, member in model.components.items():
             cls._line(name, member.entry.class_path, out)
         for variant in model.variants.values():
-            print(f"  variant {variant.name}, selected by {variant.selected_by}:", file=out)
+            log.console(f"  variant {variant.name}, selected by {variant.selected_by}:", stream=out)
             for option in variant.options.values():
                 members = ", ".join(f"{name} ({member.entry.class_path})" for name, member in option.components.items())
-                print(f"    {option.name} when {list(option.when)}: {members or 'nothing'}", file=out)
+                log.console(f"    {option.name} when {list(option.when)}: {members or 'nothing'}", stream=out)
         tests = model.tests
         if tests is None:
-            print("\ntest contract: none (the library check refuses an assembly without one)", file=out)
+            log.console("\ntest contract: none (the library check refuses an assembly without one)", stream=out)
             return
-        print(
+        log.console(
             f"\ntest contract: {len(tests.bounds)} bounds, {len(tests.monotone)} monotone, {len(tests.expect)} expect",
-            file=out,
+            stream=out,
         )
         for bounds in tests.bounds:
             subject = bounds.output or f"{bounds.kpi} of {bounds.member or 'the building (derived)'}"
             unit = f" [{bounds.unit}]" if bounds.unit else ""
-            print(f"  bounds    {subject}{unit}: {band(bounds.min, bounds.max)}", file=out)
+            log.console(f"  bounds    {subject}{unit}: {band(bounds.min, bounds.max)}", stream=out)
         for monotone in tests.monotone:
             subject = f"{monotone.kpi} of {monotone.member or 'the building (derived)'}"
             condition = f" (applies when {cls._conditions(monotone.applies_when)})" if monotone.applies_when else ""
-            print(f"  monotone  {monotone.parameter} rises: {subject} {monotone.direction.value}{condition}", file=out)
+            log.console(f"  monotone  {monotone.parameter} rises: {subject} {monotone.direction.value}{condition}", stream=out)
         for expect in tests.expect:
             subject = f"{expect.kpi} of {expect.member or 'the building (derived)'}"
-            print(f"  expect    at the defaults: {subject} {band(expect.min, expect.max)}", file=out)
+            log.console(f"  expect    at the defaults: {subject} {band(expect.min, expect.max)}", stream=out)
 
     @classmethod
     def _line(cls, name: str, text: str, out: TextIO) -> None:
         """One line: a padded name and its text."""
-        print(f"  {name.ljust(cls.NAME_WIDTH) if len(name) < cls.NAME_WIDTH else name + '  '}{text}", file=out)
+        log.console(f"  {name.ljust(cls.NAME_WIDTH) if len(name) < cls.NAME_WIDTH else name + '  '}{text}", stream=out)
 
     @classmethod
     def _port(cls, port: Port) -> str:

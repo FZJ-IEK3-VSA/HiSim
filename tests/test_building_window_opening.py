@@ -14,6 +14,10 @@ OpenWindow flipped along until the simulator gave up. The owner's rules decide b
 outside the heating season (2026-12-02), and the demand heats only in the heating season and cools only outside it
 (2026-12-05), so the two set points may overlap and every building reads the heating season, a daily signal of the
 heating curve that cannot change within a step.
+
+The opening rule reads what is fixed when the step starts, never the pass's solved air, so it cannot flip within a
+step. What airing does to the room, and how long the windows stay open, is tested in
+``tests/test_building_window_airing.py``.
 """
 
 import dataclasses
@@ -45,15 +49,16 @@ from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayPro
 def test_the_windows_open_only_clearly_above_the_cooling_set_temperature(
     indoor_in_celsius: float, outside_in_celsius: float, expected: bool
 ) -> None:
-    """With a 22 °C initial and a 25 °C cooling set temperature outside the heating season: aired above 25.01 °C with a cooler outside only.
+    """With a 22 °C closing temperature and a 25 °C cooling set temperature outside the heating season: aired above 25.01 °C with a cooler outside only.
 
     The rows near 25 °C are absolute temperatures, not multiples of the margin, so a margin shrunk toward the
     simulator's convergence tolerance of 1e-4 K, which would let float noise flip the windows again, fails the test.
     """
     assert (
-        Building.occupants_open_the_windows(
+        Building.occupants_have_the_windows_open(
+            windows_were_open=False,
             is_heating_season=False,
-            initial_temperature_in_celsius=22.0,
+            window_closing_temperature_in_celsius=22.0,
             set_cooling_temperature_in_celsius=25.0,
             indoor_air_temperature_in_celsius=indoor_in_celsius,
             outside_temperature_in_celsius=outside_in_celsius,
@@ -63,16 +68,18 @@ def test_the_windows_open_only_clearly_above_the_cooling_set_temperature(
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("windows_were_open", [False, True])
 @pytest.mark.parametrize("indoor_in_celsius", [25.5, 27.0, 35.0])
-def test_the_windows_stay_shut_in_the_heating_season(indoor_in_celsius: float) -> None:
+def test_the_windows_stay_shut_in_the_heating_season(indoor_in_celsius: float, windows_were_open: bool) -> None:
     """A room heated above a 25 °C cooling set temperature in the heating season, with 10 °C outside, is not aired.
 
     Catches: the decision ignoring the heating season, which lets a room heated above the cooling set temperature
     flip the windows between the passes of one step.
     """
-    assert not Building.occupants_open_the_windows(
+    assert not Building.occupants_have_the_windows_open(
+        windows_were_open=windows_were_open,
         is_heating_season=True,
-        initial_temperature_in_celsius=22.0,
+        window_closing_temperature_in_celsius=22.0,
         set_cooling_temperature_in_celsius=25.0,
         indoor_air_temperature_in_celsius=indoor_in_celsius,
         outside_temperature_in_celsius=10.0,
@@ -80,11 +87,38 @@ def test_the_windows_stay_shut_in_the_heating_season(indoor_in_celsius: float) -
 
 
 @pytest.mark.base
-def test_a_cooling_set_temperature_below_the_initial_temperature_never_opens_the_windows() -> None:
-    """An aired room falls back to the initial temperature, so a cooling set temperature below it never airs."""
-    assert not Building.occupants_open_the_windows(
+@pytest.mark.parametrize(
+    ("indoor_in_celsius", "outside_in_celsius", "expected"),
+    [(25.0, 18.0, True), (22.0, 18.0, True), (21.0, 18.0, True), (22.0, 22.0, False), (22.0, 23.0, False), (30.0, 31.0, False)],
+)
+def test_windows_left_open_stay_open_while_the_outside_is_cooler(
+    indoor_in_celsius: float, outside_in_celsius: float, expected: bool
+) -> None:
+    """Windows the previous step left open stay open below the 25 °C cooling set temperature, with a cooler outside only.
+
+    Catches: a rule that shuts the windows once airing has brought the air below the opening threshold.
+    """
+    assert (
+        Building.occupants_have_the_windows_open(
+            windows_were_open=True,
+            is_heating_season=False,
+            window_closing_temperature_in_celsius=22.0,
+            set_cooling_temperature_in_celsius=25.0,
+            indoor_air_temperature_in_celsius=indoor_in_celsius,
+            outside_temperature_in_celsius=outside_in_celsius,
+        )
+        is expected
+    )
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("windows_were_open", [False, True])
+def test_a_cooling_set_temperature_below_the_window_closing_temperature_never_opens_the_windows(windows_were_open: bool) -> None:
+    """Airing cools toward the window closing temperature, so a cooling set temperature below it never airs."""
+    assert not Building.occupants_have_the_windows_open(
+        windows_were_open=windows_were_open,
         is_heating_season=False,
-        initial_temperature_in_celsius=22.0,
+        window_closing_temperature_in_celsius=22.0,
         set_cooling_temperature_in_celsius=21.0,
         indoor_air_temperature_in_celsius=30.0,
         outside_temperature_in_celsius=10.0,
@@ -104,13 +138,14 @@ class AiredDay(NamedTuple):
 class EmitterDay:
     """Drives the snapshot's scaled building through the synthetic day, heated by emitters that read its published air temperature.
 
-    The scaled variant enables opening windows, starts at 19 °C and cools from 20 °C, so heat on the synthetic winter
-    day drives it above its cooling set temperature. Its heating set temperature is raised to 28 °C, 8 K above the
-    cooling set temperature, as a RenoVisor request at 28 °C asks of a 25 °C building. The emitters deliver ``UA (T_supply - T_air)``, where ``T_air``
-    is the indoor air temperature the building published in the pass before, so an aired room, whose published
-    temperature falls to the initial one, gets more heat: the strongest feedback a device reading the room within the
-    step could close. Each step is iterated, restoring the state before every pass as the simulator does, until the
-    delivered heat stops changing.
+    The scaled variant enables opening windows, starts at 19 °C, closes its windows at 19 °C and cools from 20 °C, so
+    heat on the synthetic winter day drives it above its cooling set temperature. Its heating set temperature is raised
+    to 28 °C, 8 K above the cooling set temperature, as a RenoVisor request at 28 °C asks of a 25 °C building. The
+    emitters deliver ``UA (T_supply - T_air)``, where ``T_air`` is the indoor air temperature the building published in
+    the pass before, so an aired room gets less heat than an overheated one because airing cools toward the closing
+    temperature above the heating set point: the strongest feedback a device reading the room within the step could
+    close. Each step is iterated, restoring the state before every pass as the simulator does, until the delivered
+    heat stops changing.
     """
 
     #: The emitters' heat transfer coefficient, in W/K, and their water temperature, in °C: 12 kW into a room at
@@ -128,7 +163,12 @@ class EmitterDay:
 
     @classmethod
     def run(
-        cls, *, is_heating_season: bool, uses_emitters: bool, building_temperature_modifier_in_kelvin: float = 0.0
+        cls,
+        *,
+        is_heating_season: bool,
+        uses_emitters: bool,
+        building_temperature_modifier_in_kelvin: float = 0.0,
+        enable_opening_windows: bool = True,
     ) -> AiredDay:
         """Simulate the scaled building through the synthetic day and record its windows, room temperature and passes.
 
@@ -136,12 +176,16 @@ class EmitterDay:
             is_heating_season: The heating season the building reads on every step.
             uses_emitters: True to heat with the emitters' feedback, False to heat with the snapshot's fixed profile.
             building_temperature_modifier_in_kelvin: The energy manager's raise of the heating set temperature, in K.
+            enable_opening_windows: Whether the building may air through open windows.
 
         Returns:
             The windows, the air temperature in °C and the pass count of every step.
         """
+        config = OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME)
+        if not enable_opening_windows:
+            config = dataclasses.replace(config, enable_opening_windows=False)
         building = Building(
-            config=OneDaySnapshot.config_for(OneDaySnapshot.SCALED_VARIANT_NAME),
+            config=config,
             my_simulation_parameters=OneDaySnapshot.simulation_parameters(),
         )
         building.set_sim_repo(OneDaySnapshot.repository_with_synthetic_weather())
@@ -233,8 +277,8 @@ def test_a_building_heated_above_its_cooling_set_temperature_in_the_heating_seas
 ) -> None:
     """In the heating season, emitters heat the room above the cooling set temperature, and every step converges with the windows shut.
 
-    Catches: the windows opening in the heating season, which overwrites the published air temperature with the
-    initial temperature, raises the emitters' heat, and flips the windows between passes until the step gives up.
+    Catches: the windows opening in the heating season, which would cool the air through the solve, raise the
+    emitters' heat, and flip the windows between passes until the step gives up.
     """
     del redirected_solar_gain_cache
     day = EmitterDay.run(is_heating_season=True, uses_emitters=True)
@@ -279,10 +323,14 @@ def test_in_the_heating_season_the_building_is_heated_and_never_cooled(redirecte
 def test_outside_the_heating_season_the_building_is_cooled_and_never_heated(redirected_solar_gain_cache) -> None:
     """With 28 °C heating and 20 °C cooling outside the heating season, the building asks for cooling and never for heating.
 
+    The building is tested with its windows shut: in an airing step cooling toward a closing temperature below the
+    cooling set, the effective ventilation conductance already leaves the free room below the cooling set and no ideal
+    cooling is asked for instead of removing the same heat twice.
+
     Catches: a demand that still holds the heating set temperature outside the heating season.
     """
     del redirected_solar_gain_cache
-    day = EmitterDay.run(is_heating_season=False, uses_emitters=False)
+    day = EmitterDay.run(is_heating_season=False, uses_emitters=False, enable_opening_windows=False)
 
     assert all(value == 0.0 for value in day.theoretical_heating_demand_in_watt_per_step)
     assert min(day.theoretical_cooling_demand_in_watt_per_step) < 0.0

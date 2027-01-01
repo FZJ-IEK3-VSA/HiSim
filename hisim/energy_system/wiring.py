@@ -517,7 +517,7 @@ def wire_energy_system(
 ) -> WiredSystem:
     """Builds every component of a configured energy system and plans its connections as the file says.
 
-    The seventh and eighth stages of the lifecycle in one call, because they are one unit from
+    The construction and wiring stage of the lifecycle in one call, because they are one unit from
     outside: a component's ports exist only once it is constructed, so nothing about the
     connections can be decided before construction, and nothing should be constructed that is
     not going to be connected. The connections are planned, not made: the wiring rules of the setup

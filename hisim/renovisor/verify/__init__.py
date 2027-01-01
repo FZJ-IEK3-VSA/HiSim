@@ -69,16 +69,16 @@ def verify(out: Path, base_files_directory: Optional[Path] = None) -> VerifyExit
     document = ReportWriter.write(report, out)
     elapsed = time.perf_counter() - started
     summary = document["summary"]
-    print(
+    log.console(
         f"path verification, tier 1: {summary['probes']} probes, {summary['translations']} translations "
         f"in {elapsed:.1f} s ({1000 * elapsed / max(summary['probes'], 1):.0f} ms per probe)"
     )
     for stage, counts in summary["cells"].items():
-        print(f"  {stage}: " + ", ".join(f"{state} {count}" for state, count in counts.items() if count))
-    print(f"  {summary['failures']} failure(s), {summary['findings']} finding(s); report in {out}")
+        log.console(f"  {stage}: " + ", ".join(f"{state} {count}" for state, count in counts.items() if count))
+    log.console(f"  {summary['failures']} failure(s), {summary['findings']} finding(s); report in {out}")
     for issue in document["failures"]:
         where = f"{issue['probe']}: " if issue.get("probe") else ""
-        print(f"FAILED {issue['code']}: {where}{issue['message']}")
+        log.console(f"FAILED {issue['code']}: {where}{issue['message']}")
     return VerifyExitCode.FAILED if summary["failures"] else VerifyExitCode.PASSED
 
 

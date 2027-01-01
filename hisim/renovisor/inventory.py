@@ -19,7 +19,7 @@ contract carries it (bead hisim-route-e-missing-inputs-db0d).
 
 import re
 from dataclasses import dataclass
-from typing import Any, ClassVar, Dict, Optional, Tuple
+from typing import Any, ClassVar, Dict, Mapping, Optional, Tuple
 
 from hisim.renovisor.vocabulary import ThermalElement
 
@@ -89,6 +89,9 @@ class InventoryPaths:
     #: one item of the not-implemented list.
     INDEX: ClassVar["re.Pattern[str]"] = re.compile(r"\[\d+\]")
 
+    #: One segment of a dotted request path: a key and the list indices after it, e.g. ``measures[2]``.
+    SEGMENT: ClassVar["re.Pattern[str]"] = re.compile(r"(?P<key>[^.\[\]]+)(?P<indices>(?:\[\d+\])*)")
+
     @classmethod
     def occurrence(cls, measure_id: str) -> str:
         """Return the path of one ``already_performed_measures`` key, e.g. ``…already_performed_measures.windows``."""
@@ -144,6 +147,53 @@ class InventoryPaths:
     def package_measure(cls, index: int) -> str:
         """Return the path of one measure of the package, e.g. ``package.measures[2]``."""
         return f"{cls.PACKAGE_MEASURES}[{index}]"
+
+    @classmethod
+    def package_measure_of(cls, document: Mapping[str, Any], measure_id: str) -> str:
+        """Return the path of the package's measure of one id in a request, e.g. ``package.measures[2]``.
+
+        The request checks refuse a package naming a measure twice (``measure.duplicate``), so the id names one entry.
+
+        Args:
+            document: The request as read.
+            measure_id: The catalogue measure.
+
+        Returns:
+            The path of its entry.
+
+        Raises:
+            ValueError: If the package has no entry of that id, or more than one.
+        """
+        measures = document.get(cls.PACKAGE, {}).get("measures", [])
+        indices = [index for index, raw in enumerate(measures) if isinstance(raw, Mapping) and raw.get("id") == measure_id]
+        if len(indices) != 1:
+            raise ValueError(f"the request's package has {len(indices)} entries of the measure {measure_id!r}, not one")
+        return cls.package_measure(indices[0])
+
+    @classmethod
+    def pointer(cls, path: str) -> str:
+        """Return the RFC 6901 JSON Pointer of a dotted request path, which the cost inputs name a request field by.
+
+        Example: ``pointer("package.measures[2].cost")`` is ``/package/measures/2/cost``. A "~" in a key is written
+        "~0" and a "/" is written "~1", as RFC 6901 escapes them.
+
+        Args:
+            path: A request path as this class spells it, every list index stated.
+
+        Returns:
+            The pointer.
+
+        Raises:
+            ValueError: If a segment is no key with list indices, e.g. ``faces[]``, which names every record and no
+                field.
+        """
+        tokens = []
+        for segment in path.split("."):
+            match = cls.SEGMENT.fullmatch(segment)
+            if match is None:
+                raise ValueError(f"the request path {path!r} has the segment {segment!r}, which names no one field")
+            tokens += [match["key"], *re.findall(r"\d+", match["indices"])]
+        return "".join("/" + token.replace("~", "~0").replace("/", "~1") for token in tokens)
 
 
 @dataclass(frozen=True)

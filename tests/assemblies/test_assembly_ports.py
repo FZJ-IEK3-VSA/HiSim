@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Tuple
 
 import pytest
@@ -11,7 +12,7 @@ from hisim.energy_system.assemblies.record import ImportRecord
 from hisim.energy_system.errors import EnergySystemAssemblyError
 from hisim.energy_system.imports_model import BindingVerbs, Port, PortKind, PortState
 from hisim.energy_system.model import DefaultInputs, ExplicitWire
-from tests.assemblies.helpers import Mocks, Real, expand_text, site
+from tests.assemblies.helpers import Library, Mocks, Real, expand_text, site
 
 TANK = "tank: {assembly: mock/wired_tank"
 HEATER = "heater: {assembly: mock/variant_heater"
@@ -300,3 +301,46 @@ def test_a_partner_the_file_does_not_declare_is_refused_whatever_the_verb(verb: 
     text = site(Mocks.OCCUPANCY, imports=f"{TANK}}}\n{HEATER}, {verb}: {{ems_modifier: control}}}}")
     message = refused(text, "EF-7D", "'control'", "declares no import or component")
     assert "Occupancy, heater, tank" in message
+
+
+@pytest.mark.assemblies
+def test_a_port_required_when_an_enum_is_none_follows_the_selection(tmp_path: Path) -> None:
+    """Catches a ``[none]`` port condition not holding at the default, or staying active once the enum is stated."""
+    library = Library(tmp_path)
+    library.add(
+        "test/none_condition",
+        f"""\
+schema_version: 4
+kind: assembly
+name: test/none_condition
+description: A tank whose demand is required only while its mode is unstated.
+parameters:
+  mode: {{type: enum, values: [eco, boost], default: none, description: Mode.}}
+components:
+  Tank:
+    class: {Mocks.CLASSES}.MockTank
+    preset: standard
+    inputs:
+      - {{$port: demand}}
+      - {{$port: signal}}
+interface:
+  needs:
+    demand: {{into: [Tank], partner: MockOccupancy, required_when: {{mode: [none]}}}}
+    signal: {{into: [Tank], partner: MockController, optional: true, active_when: {{mode: [eco]}}}}
+tests: {{bounds: [], monotone: []}}
+""",
+    )
+    resolver = library.resolver()
+    with pytest.raises(EnergySystemAssemblyError, match="EF-7A") as refusal:
+        expand_text(site(Mocks.WEATHER, imports="tank: {assembly: test/none_condition}"), resolver)
+    assert "demand" in str(refusal.value) and "import 'tank'" in str(refusal.value)
+    _flat, record = expand_text(
+        site(Mocks.WEATHER, Mocks.OCCUPANCY, imports="tank: {assembly: test/none_condition}"), resolver
+    )
+    port = {item.port: item for item in record.instance("tank").ports}["demand"]
+    assert (port.state, port.decision, port.partner) == ("required", "bound", "Occupancy")
+    _flat, record = expand_text(
+        site(Mocks.WEATHER, imports="tank: {assembly: test/none_condition, parameters: {mode: boost}}"), resolver
+    )
+    port = {item.port: item for item in record.instance("tank").ports}["demand"]
+    assert (port.state, port.decision, port.lowered_to) == ("inactive", "inactive", ())

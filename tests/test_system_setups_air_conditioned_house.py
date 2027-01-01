@@ -1,11 +1,11 @@
 """Test for the air_conditioned_house system setup.
 
-This module contains a single integration test that loads the
-air_conditioned_house.py setup, runs it for one day with the KPI and cost
-post-processing switched on, and verifies that a complete KPI collection comes
-out the other side.
+This module checks that the setup names its location once and runs it for one day
+with the KPI and cost post-processing switched on, verifying that a complete KPI
+collection comes out the other side.
 """
 
+import ast
 import json
 from pathlib import Path
 import pytest
@@ -33,6 +33,33 @@ class ExpectedKpis:
         "Self-sufficiency rate according to solar htw berlin",
         "Self-consumption rate according to solar htw berlin",
     )
+
+
+@pytest.mark.base
+def test_the_setup_names_its_location_once() -> None:
+    """Catches a second, independent spelling of Seville that could drift from the weather station.
+
+    The setup must derive the PV system's location from the one weather configuration it names,
+    rather than repeating the place as a separate string or station member.
+    """
+    path = Path(__file__).resolve().parents[1] / "system_setups" / "air_conditioned_house.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    spellings = [
+        node
+        for node in ast.walk(tree)
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and node.value.casefold() == "seville"
+        )
+        or (isinstance(node, ast.Attribute) and node.attr == "SEVILLE")
+    ]
+
+    assert len(spellings) == 1, (
+        f"air_conditioned_house names its location {len(spellings)} times; "
+        "it must be named once and derived everywhere else"
+    )
+    assert isinstance(spellings[0], ast.Attribute) and spellings[0].attr == "SEVILLE"
 
 
 @pytest.mark.system_setups

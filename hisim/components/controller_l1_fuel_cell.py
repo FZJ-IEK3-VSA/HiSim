@@ -317,7 +317,6 @@ class FuelCellController(L1ControllerComponent):
         )
 
         # pdb.set_trace
-        # print("self.current_state: ", self.current_state)
         if self.current_state in ["OFF", "Starting from OFF", "Switching OFF"]:
             stsv.set_output_value(self.power_target, 0.0)
             stsv.set_output_value(self.current_mode_fuel_cell, -1)

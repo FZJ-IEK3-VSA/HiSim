@@ -100,6 +100,7 @@ The `post_processing_options` array accepts any combination of the following str
 | `PROVIDE_DETAILED_ITERATION_LOGGING`            | Write per-timestep convergence details to a log file                |
 | `COMPUTE_LIFECYCLE_COSTS`                       | Run the lifecycle cost engine (`roadmap/cost_spec.md`); writes new files only |
 | `LIFECYCLE_COST_REPORT`                         | Also write the lifecycle reports (`cost_summary.md`, `lifecycle_report.html`, charts); implies `COMPUTE_LIFECYCLE_COSTS` |
+| `LIFECYCLE_COST_AUDIT_HEATMAP`                  | Also draw the ledger heatmap `cost_audit_timeline_heatmap.png` beside `cost_audit.csv`; implies `COMPUTE_LIFECYCLE_COSTS` |
 
 ### Pre-defined simulation JSON files
 

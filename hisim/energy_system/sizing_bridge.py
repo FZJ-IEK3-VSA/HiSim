@@ -28,7 +28,7 @@ from hisim.config.report import ResolutionReport
 from hisim.energy_system.model import EnergySystemFile, SourceReference
 
 if TYPE_CHECKING:
-    from hisim.sim_repository import SimRepository
+    from hisim.preparation.store import PreparedSeriesStore
 
 #: One entry of the kernel's per-consumer sources mapping: a qualified reference or a list of
 #: them. Spelled here so the bridge's signature says what it produces.
@@ -91,7 +91,7 @@ def resolve_sizing(
     sources: Mapping[str, Mapping[str, KernelSourceValue]],
     names: Sequence[str],
     year: Optional[int] = None,
-    simulation_repository: Optional["SimRepository"] = None,
+    prepared_series: Optional["PreparedSeriesStore"] = None,
 ) -> SizingOutcome:
     """Runs the sizing kernel over the whole system and records what it resolved or the failure it stopped at.
 
@@ -109,15 +109,15 @@ def resolve_sizing(
         year: The calendar year the run simulates, seeded as the one fact no component provides
             (``SizingContext.simulation_year``); ``None`` when sizing without a run, where a fact
             computed from a profile is then refused as provided by nobody.
-        simulation_repository: The repository of the run being sized, handed to every contribution
-            (``ContributionContext.simulation_repository``), so that what one loads, the occupancy's profile, stays
-            there for the run; ``None`` when sizing without a run.
+        prepared_series: The prepared series of the calculation being sized, handed to every contribution
+            (``ContributionContext.prepared_series``), where the occupancy's yearly electricity reads its households'
+            profiles; ``None`` when sizing without a run.
 
     Returns:
         The resolved configurations in input order and the report of the run, or the kernel's failure.
     """
     engine = SizingFactEngine(
-        seed=None if year is None else SizingContext(simulation_year=year), sources=sources, simulation_repository=simulation_repository
+        seed=None if year is None else SizingContext(simulation_year=year), sources=sources, prepared_series=prepared_series
     )
     try:
         resolved = engine.resolve_all(list(configs))

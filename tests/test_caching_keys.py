@@ -284,7 +284,14 @@ def test_the_closure_follows_package_imports_and_records_third_parties(
 
     closure = package.closure("producer")
 
-    assert closure.package_modules == ("acme.producer", "acme.shapes", "acme.sub.helper", "acme.tables")
+    assert closure.package_modules == (
+        "acme",
+        "acme.producer",
+        "acme.shapes",
+        "acme.sub",
+        "acme.sub.helper",
+        "acme.tables",
+    )
     assert closure.third_party_top_levels == ("numpy", "pandas")
     assert not closure.dynamic_import_sites
 
@@ -309,6 +316,55 @@ def test_a_relative_import_in_the_root_init_is_followed(
     assert "acme.helper" in closure.package_modules
     assert "helper" not in closure.third_party_top_levels
     assert closure.third_party_top_levels == ("numpy",)
+
+
+@pytest.mark.base
+def test_parent_package_initializers_are_part_of_the_closure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Importing ``acme.sub.helper`` executes ``acme.sub.__init__``, so its imports belong to the closure.
+
+    Catches: an eager re-export or side effect in a parent package initializer escaping the
+    fingerprint and the layering check, as an eager ``hisim.components.shared`` initializer once did
+    for the car-profile producer.
+    """
+    package = SyntheticPackage(tmp_path, monkeypatch)
+    package.write("sub.helper", "VALUE = 1\n")
+    (tmp_path / SyntheticPackage.ROOT / "sub" / "__init__.py").write_text("import numpy\n", encoding="utf-8")
+    package.write("producer", "from acme.sub.helper import VALUE\n")
+
+    closure = package.closure("producer")
+
+    assert "acme" in closure.package_modules
+    assert "acme.sub" in closure.package_modules
+    assert "acme.sub.helper" in closure.package_modules
+    assert closure.third_party_top_levels == ("numpy",)
+
+
+@pytest.mark.base
+def test_a_lazy_package_getattr_is_not_a_dynamic_import_violation(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A PEP 562 lazy facade in a package initializer is fingerprinted, not rejected as a dynamic import.
+
+    Catches: a package facade that resolves public names on first access being treated like a
+    producer hiding an import, which would make every producer under that package fail layering.
+    """
+    package = SyntheticPackage(tmp_path, monkeypatch)
+    package.write("helper", "VALUE = 1\n")
+    (tmp_path / SyntheticPackage.ROOT / "__init__.py").write_text(
+        "import importlib\n"
+        "def __getattr__(name):\n"
+        "    return getattr(importlib.import_module('acme.helper'), name)\n",
+        encoding="utf-8",
+    )
+    package.write("producer", "import json\n")
+
+    closure = package.closure("producer")
+
+    assert "acme" in closure.package_modules
+    assert "acme.helper" not in closure.package_modules
+    assert not closure.dynamic_import_sites
 
 
 @pytest.mark.base

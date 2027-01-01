@@ -11,6 +11,12 @@ components:
   BatteryController2:
     class: hisim.components.controller_l1_battery.BatteryController
     preset: pass_through
+  CHPController1:
+    class: hisim.components.controller_l1_chp.CHPController
+    preset: pass_through
+  CHPController2:
+    class: hisim.components.controller_l1_chp.CHPController
+    preset: pass_through
   Battery1:
     class: hisim.components.advanced_battery_bslib.Battery
     preset: sized_to_pv
@@ -33,9 +39,13 @@ components:
   CHP1:
     class: hisim.components.advanced_fuel_cell.CHP
     preset: hydrogen
+    inputs:
+      - CHPController1
   CHP2:
     class: hisim.components.advanced_fuel_cell.CHP
     preset: hydrogen
+    inputs:
+      - CHPController2
   L2EMSElectricityController:
     class: hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem
     preset: optimize_own_consumption
@@ -82,14 +92,16 @@ components:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 3
         dispatch:
-          target_input: ElectricityFromCHPTarget
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: CHPController1
       - from: CHP2.ElectricityOutput
         component_type: FUEL_CELL
         tags:
           - ELECTRICITY_CONSUMPTION_EMS_CONTROLLED
         weight: 4
         dispatch:
-          target_input: ElectricityFromCHPTarget
+          target_input: ElectricityOfferFromEMSInWatt
+          target_component: CHPController2
       - from: PVSystem.ElectricityOutput
         tags:
           - ELECTRICITY_PRODUCTION

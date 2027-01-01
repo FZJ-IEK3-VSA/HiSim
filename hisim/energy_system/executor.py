@@ -1,18 +1,26 @@
 """Running an energy-system file: the lifecycle from a path on disk to a finished simulation.
 
-This is the module that puts the whole package together. Reading a file, expanding its groups,
-checking its structure, checking it against the classes it names, building and sizing every
-configuration, constructing the components, connecting them and finally running the simulation
-are eight separate stages with eight separate failure modes, each owned by its own module. What
-lives here is the order they run in, the small number of decisions that only make sense once the
-whole sequence is in view, and the two entry points a caller reaches for.
+This is the module that puts the whole package together. Reading a file, running the setup rules
+of the ``LOAD`` stage on the declared file, expanding its imports and then its groups, running the
+``LOAD`` rules again on the expanded file, binding its entries to their classes, building and
+sizing every configuration, constructing the components and planning their connections, running the
+setup rules of the built file, connecting the components and finally running the simulation are
+separate stages with separate failure modes, each owned by its own module. What lives here is the
+order they run in, the small number of decisions that only make sense once the whole sequence is in
+view, and the two entry points a caller reaches for.
 
-The order is not arbitrary. Groups are expanded before anything is validated, so that a
-switched-off component's class never has to import and the off rule cannot leak into a later
-stage. The structural rules (``hisim/setup_rules/document.py``) run on the expanded file before any
-class is imported, so that a file can be checked for shape without HiSim's component tree. Sizing completes before the first component exists, so
-that a contradiction is reported with nothing built. And the connections are checked only after
-construction, because a component's ports come into being inside its constructor.
+The order is not arbitrary. The structural rules (``hisim/setup_rules/document.py``) run first on
+the file as declared, so a disabled group or an unselected option cannot hide an invalid entry that
+only fails when someone switches the variant. Imports are then expanded before groups, and both
+before the ``LOAD`` rules run again on the expanded document, so that a switched-off component's
+class never has to be imported and the off rule cannot leak into a later stage while imported
+members are checked as well. For a schema-4 file the expansion of imports runs the assembly rules
+of the setup rules and may import component classes to resolve a member's configuration, facts and
+ports, so the expanded structural pass does not run before every class is imported in that case;
+the declared pass and ``load_energy_system`` check the file as read without expanding imports.
+Sizing completes before the first component exists, so that a contradiction is reported with
+nothing built. And the connections are checked only after construction, because a component's ports
+come into being inside its constructor.
 
 One thing belongs to this module alone. The **simulation parameters** — the period, the
 resolution, the post-processing to run — live in their own file, because the same energy system
@@ -34,7 +42,7 @@ import yaml
 
 from hisim import log
 from hisim import simulator as sim
-from hisim.sim_repository import SimRepository
+from hisim.preparation.store import PreparedSeriesStore
 from hisim.calculation_scope import CalculationScope
 from hisim.energy_system.assemblies.expansion import expand_imports
 from hisim.energy_system.assemblies.record import ImportRecord
@@ -64,8 +72,10 @@ from hisim.setup_rules.subjects import BoundDocument, BuiltDocument, ConfiguredD
 from hisim.setup_rules.wiring import UnconsumedSource
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulationparameters import (
+    CacheDirectoriesError,
     ComponentTraceSettings,
     ComponentTraceSettingsError,
+    LpgServiceSettingsError,
     PartLoadThresholdError,
     SimulationParameters,
     SimulationWindowError,
@@ -153,8 +163,9 @@ class SimulationParametersReader:
             EnergySystemFormatError: ``EF-07`` if a date or an option cannot be interpreted, if
                 ``PLOT_SANKEY`` comes without ``COMPUTE_KPIS``, if a key is not a parameter at all, if the window breaks the window contract
                 (:meth:`SimulationParameters.validated_window`), if ``weather_year`` is not a year in
-                range, if ``part_load_above_seconds`` is not a step length, or if ``component_trace`` is not a
-                valid :class:`ComponentTraceSettings` mapping.
+                range, if ``part_load_above_seconds`` is not a step length, if a cache directory is not an absolute
+                path, if ``component_trace`` is not a valid :class:`ComponentTraceSettings` mapping, or if
+                ``lpg_source`` or ``lpg_service_address`` is unusable.
         """
         prepared = dict(values)
         for key in cls.DATE_KEYS:
@@ -166,7 +177,10 @@ class SimulationParametersReader:
             if prepared.get(cls.COMPONENT_TRACE_KEY) is not None:
                 prepared[cls.COMPONENT_TRACE_KEY] = ComponentTraceSettings.from_mapping(prepared[cls.COMPONENT_TRACE_KEY])
             return SimulationParameters(**prepared)
-        except (TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, ComponentTraceSettingsError) as error:
+        except (
+            TypeError, SimulationWindowError, WeatherYearError, PartLoadThresholdError, CacheDirectoriesError, ComponentTraceSettingsError,
+            LpgServiceSettingsError,
+        ) as error:
             raise EnergySystemFormatError(
                 EnergySystemErrorId.MALFORMED_BLOCK,
                 location,
@@ -341,10 +355,10 @@ class EnergySystemExecutor:
         self.assembly_resolver = assembly_resolver
         self.source_lines = source_lines
         self.document = document
-        #: The run's repository, the store its components share. It is created with the executor, before anything is
-        #: sized; the sizing gets it (``configure_energy_system``), and :meth:`register` hands it to the simulator, so
-        #: the run has this one repository from its sizing to its last step.
-        self.simulation_repository = SimRepository()
+        #: The calculation's prepared series. It is created with the executor, before anything is prepared or sized;
+        #: the preparation phase fills it and the sizing reads it (``configure_energy_system``), and the simulator gets
+        #: it, so the run has this one store from its preparation to its last step.
+        self.prepared_series = PreparedSeriesStore()
 
     def build(self) -> BuiltEnergySystem:
         """Runs every stage from the loaded file to a registered simulator, then the build rules of the file, then connects it.
@@ -360,8 +374,9 @@ class EnergySystemExecutor:
             EnergySystemError: For any condition of the error catalogue; the file is rejected at
                 the earliest stage that can decide it, and nothing is constructed before the
                 sizing of the whole system has succeeded.
-            SetupRuleViolation: Listing every fault of the ``LOAD`` rules on the expanded file, or of the ``BUILD``
-                rules that read the built file, as an ``EnergySystemWiringError`` when only the wiring rules found faults.
+            SetupRuleViolation: Listing every fault of the ``LOAD`` rules on the declared or the expanded file, or
+                of the ``BUILD`` rules that read the built file, as an ``EnergySystemWiringError`` when only the
+                wiring rules found faults.
         """
         built = self.construct()
         try:
@@ -392,21 +407,25 @@ class EnergySystemExecutor:
             built.simulator.add_component(component, connect_automatically=cls.CONNECT_AUTOMATICALLY)
 
     def construct(self) -> BuiltEnergySystem:
-        """Runs every stage from the loaded file to a registered simulator, without the setup rules of the build.
+        """Runs every stage from the loaded file to a registered simulator, without the build rules of the built file.
 
-        :meth:`build` is this followed by the build rules and the connection of the planned wires; ``hisim
-        setup-rules check`` calls it to run the rules itself, so that it can report every fault instead of stopping
-        at the first stage that refuses. The wires are planned, not connected: what the wiring could not do is
-        recorded in the wired system for the rules to refuse.
+        It runs the ``LOAD`` rules on the declared document, the assembly rules during import
+        expansion, the ``LOAD`` rules again on the expanded document, the binding rules of the
+        class-bound document and the binding and sizing rules of the configured document. :meth:`build` is this followed by the build rules of the
+        ``BuiltDocument`` and the connection of the planned wires; ``hisim setup-rules check`` calls
+        it to run the rules itself, so that it can report every fault instead of stopping at the
+        first stage that refuses. The wires are planned, not connected: what the wiring could not do
+        is recorded in the wired system for the rules to refuse.
 
         Returns:
             The built system, its components not yet connected and its simulator still empty (:meth:`connect`).
 
         Raises:
             EnergySystemError: For any condition of the error catalogue.
-            SetupRuleViolation: Listing every fault of the ``LOAD`` rules, the structural rules of the expanded file
-                among them (:meth:`loaded_document`).
+            SetupRuleViolation: Listing every fault of the ``LOAD`` rules, the structural rules of the declared
+                file (:meth:`declared_document`) and of the expanded file (:meth:`loaded_document`) among them.
         """
+        SetupRuleRegistry.collect().run(RuleStage.LOAD, self.declared_document(), self.model.setup_kind)
         expanded, expansion, imports = self.expand()
         SetupRuleRegistry.collect().run(RuleStage.LOAD, self.loaded_document(expanded, imports), self.model.setup_kind)
         file = self.source_energy_system or None
@@ -418,8 +437,8 @@ class EnergySystemExecutor:
                 path_resolver=self.path_resolver,
                 file=file,
                 source_map=imports.source_map,
-                year=self.simulation_parameters.year,
-                simulation_repository=self.simulation_repository,
+                simulation_parameters=self.simulation_parameters,
+                prepared_series=self.prepared_series,
             )
             wired = wire_energy_system(
                 expanded,
@@ -457,7 +476,12 @@ class EnergySystemExecutor:
         )
 
     def expand(self) -> Tuple[EnergySystemFile, ExpansionRecord, ImportRecord]:
-        """Expands the file's imports, then its groups and variants: the file the run builds, before any class is imported.
+        """Expands the file's imports, then its groups and variants: the file the run builds.
+
+        The expansion of imports calls the assembly rules of the ``BUILD`` stage on the assemblies
+        it found and on what it could not select, bind or order. Expanding a schema-4 file's
+        imports may import component classes to resolve a member's configuration, facts and ports;
+        expanding a schema-3 file imports no class.
 
         Returns:
             The expanded file, what the expansion of the groups resolved and what the expansion of the imports did.
@@ -470,12 +494,29 @@ class EnergySystemExecutor:
         expanded, expansion = expand_groups(imported)
         return expanded, expansion, imports
 
-    def loaded_document(self, expanded: EnergySystemFile, imports: ImportRecord) -> LoadedDocument:
-        """Returns the subject of the ``LOAD`` rules in a run: the expanded file, its source map and whether the run is a re-run.
+    def declared_document(self) -> LoadedDocument:
+        """Returns the subject of the first ``LOAD`` pass in a run: the file as read, before any expansion.
 
-        A run checks the file it builds, the selected world after its imports and groups were expanded, which is what
-        the structural validator checked before the rules moved: a file that imports assemblies names their members
-        only once they are expanded. ``load_energy_system`` checks the file as read instead.
+        The structural rules check every declared entry, also those of disabled groups and unselected options, so
+        every variant of a file is refused at once, as ``load_energy_system`` refuses it. A file that imports
+        assemblies has its imported members checked in the second pass (:meth:`loaded_document`).
+
+        Returns:
+            The subject of the declared file.
+        """
+        return LoadedDocument(
+            model=self.model,
+            document=self.document or {},
+            file=self.source_energy_system or None,
+            rerun=self.rerun,
+        )
+
+    def loaded_document(self, expanded: EnergySystemFile, imports: ImportRecord) -> LoadedDocument:
+        """Returns the subject of the second ``LOAD`` pass in a run: the expanded file, its source map and whether the run is a re-run.
+
+        A run also checks the file it builds, the selected world after its imports and groups were expanded, because
+        a file that imports assemblies names their members only once they are expanded. The declared entries the
+        expansion dropped were already checked by :meth:`declared_document`.
 
         Args:
             expanded: The file after :meth:`expand`.
@@ -534,7 +575,7 @@ class EnergySystemExecutor:
             expansion: What the expansion resolved, for the variant selections that name the
                 run alongside the file's own name.
 
-        The simulator shares the executor's repository (:attr:`simulation_repository`) rather than creating its own.
+        The simulator shares the executor's prepared series (:attr:`prepared_series`) rather than creating its own.
 
         Returns:
             The simulator, holding no component yet.
@@ -545,7 +586,7 @@ class EnergySystemExecutor:
             setup_function=model.name,
             my_module_config=None,
             my_simulation_parameters=self.simulation_parameters,
-            simulation_repository=self.simulation_repository,
+            prepared_series=self.prepared_series,
         )
         simulator.scenario_name = self.scenario_name_of(model, expansion)
         simulator.description = model.description or ""

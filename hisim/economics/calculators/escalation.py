@@ -5,14 +5,19 @@ Callers choose the exponent: year-anchored flows (a replacement in year t, the r
 the year itself, while recurring payments quoted at year-1 prices (maintenance, energy, feed-in) use `year - 1`, so
 year 1 is unescalated. Discounting is not done here. Rate values live in `EconomicParameters` and
 `escalation_defaults_<COUNTRY>.json`; which one a feed-in payment follows depends on its kind
-(`resolve_feed_in_escalation_rate`).
+(`resolve_feed_in_escalation_rate`). `EscalationRecords` resolves a rate through the same chains and records it in
+the provenance ledger, so every entry an escalation rate enters cites the record of that rate.
 """
 
 from __future__ import annotations
 
+from typing import ClassVar, NamedTuple, Tuple
+
 from hisim.economics.carriers import EnergyCarrier
-from hisim.economics.database import CostDatabase
+from hisim.economics.database import CostDatabase, EscalationDefaults
+from hisim.economics.engine_defaults import EngineDefaults, EngineParameter
 from hisim.economics.parameters import EconomicParameters
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, ProvenanceLedger
 from hisim.economics.results import RateOrigin, ResolvedRate
 from hisim.economics.tariffs import FeedInKind, TariffContract
 from hisim.economics.uncertainty import UncertainValue
@@ -85,7 +90,7 @@ def resolve_carrier_escalation_rate(
         database: Loaded cost database, consulted for `escalation_defaults_<COUNTRY>.json`.
 
     Returns:
-        The rate, its origin and, for a defaults-file hit, that file's source ids.
+        The rate, its origin and, for a defaults-file hit, the source ids of that file's carriers block.
     """
     if carrier in parameters.energy_price_escalation_rates:
         return ResolvedRate(
@@ -96,7 +101,7 @@ def resolve_carrier_escalation_rate(
         return ResolvedRate(
             rate=defaults.carrier_rates[carrier],
             origin=RateOrigin.COUNTRY_DEFAULTS,
-            source_ids=list(defaults.source_ids),
+            source_ids=list(defaults.statement_for("carrier_rates").source_ids),
         )
     return ResolvedRate(
         rate=parameters.general_price_escalation_rate, origin=RateOrigin.GENERAL_FALLBACK
@@ -161,7 +166,7 @@ def resolve_investment_escalation_rate(
         database: Loaded cost database, consulted for `escalation_defaults_<COUNTRY>.json`.
 
     Returns:
-        The rate, its origin and, for a defaults-file hit, that file's source ids.
+        The rate, its origin and, for a defaults-file hit, the source ids of that file's asset_classes block.
     """
     if asset_class in parameters.investment_price_escalation_rates:
         return ResolvedRate(
@@ -173,8 +178,171 @@ def resolve_investment_escalation_rate(
         return ResolvedRate(
             rate=defaults.asset_class_rates[asset_class],
             origin=RateOrigin.COUNTRY_DEFAULTS,
-            source_ids=list(defaults.source_ids),
+            source_ids=list(defaults.statement_for("asset_class_rates").source_ids),
         )
     return ResolvedRate(
         rate=parameters.investment_price_escalation_rate, origin=RateOrigin.GENERAL_FALLBACK
     )
+
+
+class RecordedRate(NamedTuple):
+    """An escalation rate and the id of its record in the evaluation's provenance ledger.
+
+    Example: ``RecordedRate(rate=0.02, provenance_id=3)``: 2 %/a, explained by ledger record 3.
+    """
+
+    rate: float
+    provenance_id: int
+
+
+class EscalationRecords:
+    """Resolves the escalation rates of one evaluation through their fallback chains and records each in its ledger.
+
+    A rate is recorded as what it is: a rate the caller set in `EconomicParameters` as CONFIG_OVERRIDE, a rate of
+    `escalation_defaults_<COUNTRY>.json` as DATABASE_ENTRY with that table's provenance block, and the general or
+    investment rate the chain falls back to (also for a country without a defaults file) as the record of that rate
+    itself, which is ENGINE_DEFAULT unless the caller set it (`EngineDefaults.record_for`). The values are the
+    resolvers' above, so recording changes no number. The ledger interns records, so asking twice for a rate adds
+    one record.
+
+    Example::
+
+        rates = EscalationRecords(ledger, EconomicParameters(country="DE"), database)
+        rates.carrier(EnergyCarrier.NATURAL_GAS)  # 0.03, escalation_defaults_DE.carriers.NATURAL_GAS
+        rates.investment(ComponentType.HEAT_PUMP)  # 0.02, parameters.investment_price_escalation_rate
+    """
+
+    #: Unit of every escalation rate in the ledger: a fraction per year.
+    UNIT: ClassVar[str] = "1/a"
+
+    def __init__(self, ledger: ProvenanceLedger, parameters: EconomicParameters, database: CostDatabase) -> None:
+        """Hold the ledger to record into, the run's parameters and the database whose defaults files the chains read."""
+        self.ledger = ledger
+        self.parameters = parameters
+        self.database = database
+
+    def general(self) -> RecordedRate:
+        """Return the general price escalation rate (maintenance, fixed operation, standing charge) with its record."""
+        return self._engine_rate(EngineParameter.GENERAL_PRICE_ESCALATION_RATE)
+
+    def investment(self, asset_class: ComponentType) -> RecordedRate:
+        """Return an asset class's investment escalation rate (`resolve_investment_escalation_rate`) with its record."""
+        resolved = resolve_investment_escalation_rate(asset_class, self.parameters, self.database)
+        return self._recorded(
+            resolved,
+            f"{EngineDefaults.PARAMETER_PREFIX}.investment_price_escalation_rates.{asset_class.name}",
+            ("asset_class_rates", asset_class.name),
+            EngineParameter.INVESTMENT_PRICE_ESCALATION_RATE,
+        )
+
+    def carrier(self, carrier: EnergyCarrier) -> RecordedRate:
+        """Return a carrier's energy price escalation rate (`resolve_carrier_escalation_rate`) with its record."""
+        resolved = resolve_carrier_escalation_rate(carrier, self.parameters, self.database)
+        return self._recorded(
+            resolved,
+            f"{EngineDefaults.PARAMETER_PREFIX}.energy_price_escalation_rates.{carrier.value}",
+            ("carrier_rates", carrier.value),
+            EngineParameter.GENERAL_PRICE_ESCALATION_RATE,
+        )
+
+    def feed_in(self, contract: TariffContract) -> RecordedRate:
+        """Return the rate a contract's feed-in revenue escalates with (`resolve_feed_in_escalation_rate`) with its record.
+
+        A market-linked rate is its carrier's rate and cites that rate's record; every other kind cites the record of
+        `EconomicParameters.feed_in_escalation_rate`.
+        """
+        if contract.feed_in.kind is FeedInKind.MARKET_LINKED:
+            return self.carrier(contract.carrier)
+        return self._engine_rate(EngineParameter.FEED_IN_ESCALATION_RATE)
+
+    def spread(self, carrier: EnergyCarrier) -> RecordedRate:
+        """Return the rate a carrier's flexibility value escalates with: the configured spread rate, else the carrier rate."""
+        configured = self.parameters.spread_escalation_rate
+        if configured is None:
+            return self.carrier(carrier)
+        record = EngineDefaults.caller_record(
+            self.parameters, "spread_escalation_rate", f"{EngineDefaults.PARAMETER_PREFIX}.spread_escalation_rate", configured, self.UNIT,
+            "replaces the carrier rate on the flexibility value",
+        )
+        return RecordedRate(rate=configured, provenance_id=self.ledger.record(record))
+
+    def grid_fee(self) -> RecordedRate:
+        """Return the rate capacity charges escalate with: the configured grid-fee rate, else the general rate."""
+        configured = self.parameters.grid_fee_escalation_rate
+        if configured is None:
+            return self.general()
+        record = EngineDefaults.caller_record(
+            self.parameters, "grid_fee_escalation_rate", f"{EngineDefaults.PARAMETER_PREFIX}.grid_fee_escalation_rate", configured, self.UNIT,
+            "replaces the general rate on capacity charges",
+        )
+        return RecordedRate(rate=configured, provenance_id=self.ledger.record(record))
+
+    def _engine_rate(self, parameter: EngineParameter) -> RecordedRate:
+        """Return one rate of `EconomicParameters` that has an engine default, with its record."""
+        return RecordedRate(
+            rate=EngineDefaults.value_of(self.parameters, parameter),
+            provenance_id=EngineDefaults.record(self.ledger, self.parameters, parameter),
+        )
+
+    def _recorded(
+        self, resolved: ResolvedRate, configured_path: str, table_key: Tuple[str, str], fallback: EngineParameter
+    ) -> RecordedRate:
+        """Record a rate one of the chains resolved and return it with the record's id.
+
+        Args:
+            resolved: The rate and the step of the chain that produced it.
+            configured_path: The parameter path of the rate when the caller set it, e.g.
+                "parameters.energy_price_escalation_rates.ELECTRICITY".
+            table_key: The `EscalationDefaults` table and the key in it when the defaults file produced it, e.g.
+                ``("carrier_rates", "ELECTRICITY")``.
+            fallback: The rate the chain falls back to, whose own record stands for it.
+
+        Returns:
+            The resolved rate, unchanged, with the id of its record.
+        """
+        if resolved.origin is RateOrigin.CONFIGURATION:
+            # The path's second element is the field of `EconomicParameters` the caller set the rate in.
+            record = EngineDefaults.caller_record(self.parameters, configured_path.split(".")[1], configured_path, resolved.rate, self.UNIT, None)
+        elif resolved.origin is RateOrigin.COUNTRY_DEFAULTS:
+            defaults = self.database.get_escalation_defaults(self.parameters.country)
+            record = self.country_default_record(defaults, table_key[0], table_key[1], resolved.rate)
+        else:
+            return RecordedRate(rate=resolved.rate, provenance_id=EngineDefaults.record(self.ledger, self.parameters, fallback))
+        return RecordedRate(rate=resolved.rate, provenance_id=self.ledger.record(record))
+
+    @staticmethod
+    def country_default_record(defaults: EscalationDefaults, table_field: str, key: str, rate: float) -> ParameterProvenance:
+        """Return the DATABASE_ENTRY record of one rate of a country's escalation defaults file.
+
+        Example: the gas rate of `escalation_defaults_DE.json` becomes ``escalation_defaults_DE.carriers.NATURAL_GAS`` =
+        0.03 (1/a), located at ``escalation_defaults_DE.json#carriers`` and carrying the `carriers` block's sources,
+        class and author.
+
+        Args:
+            defaults: The country's escalation defaults.
+            table_field: `carrier_rates` or `asset_class_rates`.
+            key: The carrier or asset class as the file spells it, e.g. "NATURAL_GAS" or "HEAT_PUMP".
+            rate: The rate read from the table, as a fraction per year.
+
+        Returns:
+            The record, not yet interned.
+
+        Raises:
+            CostDataError: If the defaults have no provenance block for the table, as the empty defaults of a country
+                without a file have none.
+        """
+        statement = defaults.statement_for(table_field)
+        file_key = EscalationDefaults.FILE_KEY_OF_FIELD[table_field]
+        return ParameterProvenance(
+            parameter=f"escalation_defaults_{defaults.country}.{file_key}.{key}",
+            value=rate,
+            origin=ParameterOrigin.DATABASE_ENTRY,
+            data_file=f"escalation_defaults_{defaults.country}.json#{file_key}",
+            source_ids=statement.source_ids,
+            unit=defaults.unit_of(table_field),
+            evidence_class=statement.evidence_class,
+            author=statement.authorship.author,
+            checked=statement.authorship.checked,
+            band_basis=statement.band_basis,
+            derivation=statement.derivation,
+        )

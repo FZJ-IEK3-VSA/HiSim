@@ -52,6 +52,7 @@ from hisim.energy_system.loader import EnergySystemReader
 from hisim.energy_system.sizing_bridge import resolve_sizing, sizing_sources_bridge
 from hisim.setup_rules.sizing import ConsumerPhrasing, KernelFailure
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 class Systems:
@@ -556,7 +557,6 @@ def test_an_enum_typed_field_written_in_a_file_holds_the_member_afterwards() -> 
     equality check and fails only where a component compares by identity — the one failure this
     codec exists to prevent, and the one an equality assertion would not catch.
     """
-    from hisim.components.heat_distribution_system import HeatDistributionSystemType
 
     system = Systems.configure(
         """  hds:

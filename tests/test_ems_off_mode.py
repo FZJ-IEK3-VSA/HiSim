@@ -121,7 +121,7 @@ def test_the_car_twin_wires_the_off_signal_through_the_declared_default() -> Non
     """Catches a declarative car house leaving the L1 controller without the energy manager's off signal."""
     from hisim.components import controller_l1_generic_ev_charge  # pylint: disable=import-outside-toplevel
     from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
-    from utspclient.helpers.lpgdata import ChargingStationSets  # pylint: disable=import-outside-toplevel
+    from pylpg.lpgdata import ChargingStationSets  # pylint: disable=import-outside-toplevel
 
     twin = parse_energy_system(
         OffWeek.ROOT / "energy_systems" / "household_heatpump_car_building_sizer.energy_system.yaml"
@@ -148,7 +148,8 @@ def test_the_off_variant_never_raises_the_building_and_still_charges_the_battery
 
     Every step of a spring week with PV surplus has to publish zero building, buffer and hot-water modifiers,
     a zero heat-pump power target, and 1 on ``SurplusControlIsOff``. The battery's charging power over the same
-    steps has to add up to substantial charged energy (measured ~90 kWh in the spring week; floor 50 kWh).
+    steps has to add up to substantial charged energy (measured ~71.6 kWh in the spring week with the 16.5 kWh
+    shipped-profile battery; floor 50 kWh).
     """
     results = OffWeek.run(tmp_path)
     for incentive_field in (
@@ -171,5 +172,6 @@ def test_the_off_variant_never_raises_the_building_and_still_charges_the_battery
     )
     assert len(battery_charging_power_in_watt) == len(off_signal)
     charged_energy_in_kwh = battery_charging_power_in_watt.sum() * OffWeek.SECONDS_PER_TIMESTEP / 3.6e6
-    # Measured ~90 kWh in the 2021-04-12..19 spring week; 50 kWh discriminates active dispatch from a trickle.
+    # Measured ~71.6 kWh in the 2021-04-12..19 spring week with the 16.5 kWh shipped-profile battery;
+    # 50 kWh discriminates active dispatch from a trickle.
     assert charged_energy_in_kwh > 50.0

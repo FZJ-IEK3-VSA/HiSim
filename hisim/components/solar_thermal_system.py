@@ -34,8 +34,6 @@ from hisim.part_load import PartLoadCommand, PartLoadControl
 from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
 from hisim.components.configuration import EmissionFactorsAndCostsForFuelsConfig
-from hisim.components.simple_water_storage import SimpleDHWStorage
-from hisim.components.weather import Weather
 from hisim.simulationparameters import SimulationParameters
 from hisim.postprocessing.kpi_computation.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.postprocessing.cost_and_emission_computation.capex_computation import CapexComputationHelperFunctions
@@ -266,34 +264,45 @@ class SolarThermalSystemConfig(ConfigBase):
 
     MAIN_CLASS = "hisim.components.solar_thermal_system.SolarThermalSystem"
 
-    #: How much collector a solar thermal system gets per apartment it serves. The whole of the
+    #: How much collector a solar thermal system gets per apartment it serves, in m². The whole of the
     #: collector sizing law: a building with three flats gets three times the collector of a
     #: single-family house, the law assuming that hot water demand scales with the number of
-    #: dwellings.
+    #: dwellings. Source: an estimate carried over from the household solar-thermal setups'
+    #: original "4 m² per apartment" value, adopted as the sizing law by owner decision D-7
+    #: (2026-09-10).
     COLLECTOR_AREA_IN_M2_PER_APARTMENT: ClassVar[float] = 4.0
 
     component_id: ComponentID
 
     #: Compass direction the collector plane faces, in degrees clockwise from north; 180 is south.
-    azimuth: float = 180.0
-    #: Inclination of the collector plane against the horizontal, in degrees.
-    tilt: float = 30.0
+    #: Source: an estimate, due south (180°), the usual fixed-collector orientation for maximum
+    #: annual yield in the northern hemisphere and the original household solar-thermal setup
+    #: default.
+    azimuth: float = dataclasses.field(default=180.0, metadata={"unit": loadtypes.Units.DEGREES})
+    #: Inclination of the collector plane against the horizontal, in degrees. Source: an estimate,
+    #: 30°, a common roof pitch and the usual tilt for a fixed domestic-hot-water collector at
+    #: central-European latitudes, the original household solar-thermal setup default.
+    tilt: float = dataclasses.field(default=30.0, metadata={"unit": loadtypes.Units.DEGREES})
 
-    # The three numbers of the efficiency curve are taken from the Excel sheet that can be
-    # downloaded from
-    # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters
-    # Values were determined by changing eta_0, a_1 and a_2 so that the curve fits with the
-    # typical flat plate curve.
+    # Source for the three efficiency-curve numbers (eta_0, a_1 and a_2): the Solar Keymark
+    # certified collector performance parameters (ESTIF, Solar Keymark scheme rules,
+    # http://www.estif.org/solarkeymarknew/the-solar-keymark-scheme-rules/21-certification-bodies/certified-products/58-collector-performance-parameters).
+    # The values are an estimate: they were determined by changing eta_0, a_1 and a_2 so that
+    # the curve fits the typical flat-plate collector curve.
     #: Optical efficiency: the share of the irradiance on the plane that reaches the fluid while
-    #: collector and ambient air are equally warm.
+    #: collector and ambient air are equally warm. Source: the Solar Keymark typical flat-plate
+    #: fit above.
     eta_0: float = 0.78
-    #: First-order thermal loss coefficient, in W/(m2*K).
+    #: First-order thermal loss coefficient, in W/(m2*K). Source: the Solar Keymark typical
+    #: flat-plate fit above.
     a_1_w_m2_k: float = 3.2
-    #: Second-order thermal loss coefficient, in W/(m2*K2).
+    #: Second-order thermal loss coefficient, in W/(m2*K2). Source: the Solar Keymark typical
+    #: flat-plate fit above.
     a_2_w_m2_k: float = 0.015
 
     #: Whether an old solar pump is installed rather than a new one. An old one draws 35 W while
-    #: it runs, a new one 10 W.
+    #: it runs, a new one 10 W (the estimates of SolarThermalSystem.OLD_PUMP_POWER_IN_WATT and
+    #: SolarThermalSystem.PUMP_POWER_IN_WATT).
     old_solar_pump: bool = False
 
     #: CO2 footprint of investment in kg. Left None, so that the capex computation derives it
@@ -308,7 +317,9 @@ class SolarThermalSystemConfig(ConfigBase):
     #: Subsidies as a percentage of the investment costs. Left None, as the footprint above.
     subsidy_as_percentage_of_investment_costs: Optional[float] = None
 
-    #: Weight of the component, which defines its place in the control hierarchy.
+    #: Weight of the component, which defines its place in the control hierarchy. Source: an
+    #: implementation convention, not a physical quantity -- 1 is the default rank of
+    #: ``SolarThermalSystemConfig`` and the recorded fleet.
     source_weight: int = 1
 
     #: Collector area in m2, sized to the building it serves.
@@ -389,10 +400,12 @@ class SolarThermalSystemConfig(ConfigBase):
         """A Solar Keymark flat-plate collector at the weather's location, facing south at 30 degrees.
 
         The field defaults are the whole installation: the efficiency curve fitted to the typical
-        flat-plate curve, a south-facing plane inclined 30 degrees and a new solar pump. The collector
-        area is the one thing the preset does not state, because it
-        follows from the building: it stays ``AUTO`` and ``.resolve(context)`` turns it into four
-        square metres per dwelling.
+        flat-plate curve (Solar Keymark certified collector performance parameters, ESTIF; an
+        estimate, see the field comments), a south-facing plane inclined 30 degrees and a new
+        solar pump (estimates carried over from the original household solar-thermal setups). The
+        collector area is the one thing the preset does not state, because it follows from the
+        building: it stays ``AUTO`` and ``.resolve(context)`` turns it into four square metres per
+        dwelling (owner decision D-7, 2026-09-10).
 
         Example::
 
@@ -910,26 +923,26 @@ class SolarThermalSystem(PhysicsComponent):
         """
 
         connections: List[ComponentConnection] = []
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.TemperatureCollectorInletDegC,
                 storage_classname,
-                SimpleDHWStorage.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius,
+                "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.WaterMassFlowInput,
                 storage_classname,
-                SimpleDHWStorage.WaterMassFlowRateToSecondaryHeatGenerator,
+                "WaterMassFlowRateToSecondaryHeatGenerator",
             )
         )
         return connections
@@ -938,34 +951,34 @@ class SolarThermalSystem(PhysicsComponent):
         """Get default connections from weather."""
 
         connections: List[ComponentConnection] = []
-        weather_classname = Weather.get_classname()
+        weather_classname = "Weather"
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.TemperatureOutsideDegC,
                 weather_classname,
-                Weather.TemperatureOutside,
+                "TemperatureOutside",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.GlobalHorizontalIrradianceWM2,
                 weather_classname,
-                Weather.GlobalHorizontalIrradiance,
+                "GlobalHorizontalIrradiance",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.DiffuseHorizontalIrradianceWM2,
                 weather_classname,
-                Weather.DiffuseHorizontalIrradiance,
+                "DiffuseHorizontalIrradiance",
             )
         )
-        connections.append(ComponentConnection(SolarThermalSystem.Azimuth, weather_classname, Weather.Azimuth))
+        connections.append(ComponentConnection(SolarThermalSystem.Azimuth, weather_classname, "Azimuth"))
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.ApparentZenith,
                 weather_classname,
-                Weather.ApparentZenith,
+                "ApparentZenith",
             )
         )
         return connections
@@ -974,21 +987,20 @@ class SolarThermalSystem(PhysicsComponent):
         self,
     ) -> List[ComponentConnection]:
         """Get Controller default connections."""
-        component_class = SolarThermalSystemController
         connections: List[ComponentConnection] = []
-        l1_controller_classname = component_class.get_classname()
+        l1_controller_classname = "SolarThermalSystemController"
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.ControlSignal,
                 l1_controller_classname,
-                component_class.ControlSignalToSolarThermalSystem,
+                "ControlSignalToSolarThermalSystem",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystem.RequestedPartLoadRatio,
                 l1_controller_classname,
-                component_class.RequestedPartLoadRatio,
+                "RequestedPartLoadRatio",
             )
         )
         return connections
@@ -1020,11 +1032,16 @@ class SolarThermalSystem(PhysicsComponent):
         """
         self.plane_of_array_key = None
 
-    #: Seconds in an hour, to turn the pump's flows per hour into flows per second.
+    #: Seconds in an hour, to turn the pump's flows per hour into flows per second. Source: the SI
+    #: definition of the hour (60 min x 60 s = 3600 s).
     SECONDS_PER_HOUR: ClassVar[float] = 3600.0
     #: The electricity of the solar pump while it runs, in W, for a current high-efficiency circulator.
+    #: Source: an estimate, 10 W, typical of a wet-rotor solar circulation pump at a domestic
+    #: collector circuit's low flow and head (original household solar-thermal setup default).
     PUMP_POWER_IN_WATT: ClassVar[float] = 10.0
-    #: The electricity of an old, uncontrolled solar pump while it runs, in W.
+    #: The electricity of an old, uncontrolled solar pump while it runs, in W. Source: an estimate,
+    #: 35 W, a conventional wet-rotor circulation pump of the kind older solar installations use
+    #: (original household solar-thermal setup default).
     OLD_PUMP_POWER_IN_WATT: ClassVar[float] = 35.0
 
     @staticmethod
@@ -1415,8 +1432,10 @@ class SolarThermalSystemController(L1ControllerComponent):
 
     #: How far the collector's sensor must read above the storage for a pump that ran in the previous step to keep
     #: running, in K. Below it the heat gained no longer pays for the pipe losses and the pump's electricity;
-    #: differential controllers switch off at about 3 to 4 K (the DeltaSol ES's factory setting is 4 K). Without the
-    #: band between the two differences a pump whose start cools the sensor would switch off and on every few steps.
+    #: differential controllers switch off at about 3 to 4 K (the RESOL DeltaSol A and DeltaSol ES manuals,
+    #: https://www.heizungsdiscount24.de/pdf/Resol-DeltaSol-A-Anleitung.pdf; the DeltaSol ES's factory setting is
+    #: 4 K). The owner chose 7 K switch-on and 3 K switch-off on 2026-10-14. Without the band between the two
+    #: differences a pump whose start cools the sensor would switch off and on every few steps.
     SWITCH_OFF_TEMPERATURE_DIFFERENCE_IN_KELVIN: ClassVar[float] = 3.0
 
     #: The maximum storage temperature: the storage temperature above which the pump stops, in °C. It is the solar
@@ -1432,7 +1451,8 @@ class SolarThermalSystemController(L1ControllerComponent):
 
     #: How far below the maximum storage temperature the storage must start a step before a pump the full storage
     #: stopped runs again, in K. Solar controllers restart the pump a few kelvin below their maximum storage
-    #: temperature, typically 3 to 5 K; 3 K is the lower end. Without it the part-load rule, which ends a charging step
+    #: temperature, typically 3 to 5 K; 3 K is the lower end. The owner chose 3 K on 2026-10-11.
+    #: Without it the part-load rule, which ends a charging step
     #: just above the maximum, and the standby loss of the next step switch the pump every second step.
     FULL_STORAGE_RESTART_BELOW_MAXIMUM_IN_KELVIN: ClassVar[float] = 3.0
 
@@ -1503,19 +1523,19 @@ class SolarThermalSystemController(L1ControllerComponent):
         """Get simple_water_storage default connections."""
 
         connections: List[ComponentConnection] = []
-        storage_classname = SimpleDHWStorage.get_classname()
+        storage_classname = "SimpleDHWStorage"
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.StorageTemperatureAtStartOfStepInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtStartOfStepInCelsius,
+                "WaterTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.StorageTemperatureAtEndOfStepInCelsius,
                 storage_classname,
-                SimpleDHWStorage.WaterTemperatureAtEndOfStepInCelsius,
+                "WaterTemperatureAtEndOfStepInCelsius",
             )
         )
         return connections
@@ -1530,19 +1550,19 @@ class SolarThermalSystemController(L1ControllerComponent):
         """
 
         connections: List[ComponentConnection] = []
-        collector_classname = SolarThermalSystem.get_classname()
+        collector_classname = "SolarThermalSystem"
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.CollectorSensorTemperatureAtStartOfStepInCelsius,
                 collector_classname,
-                SolarThermalSystem.CollectorSensorTemperatureAtStartOfStepInCelsius,
+                "CollectorSensorTemperatureAtStartOfStepInCelsius",
             )
         )
         connections.append(
             ComponentConnection(
                 SolarThermalSystemController.ActualPartLoadRatio,
                 collector_classname,
-                SolarThermalSystem.ActualPartLoadRatio,
+                "ActualPartLoadRatio",
             )
         )
         return connections
@@ -1578,8 +1598,8 @@ class SolarThermalSystemController(L1ControllerComponent):
         :meth:`pump_runs` from the collector's sensor and the storage's start-of-step temperature, the full-storage
         stop and whether the pump ran in the previous step; the state saves the pump as running only with a requested
         ratio above 0, as the collector will report it. Under ``force_convergence`` the controller keeps the pump as
-        the collector reports it ran (:meth:`pump_ran_as_reported`) and its requested-ratio port carries the actual
-        ratio (:meth:`hisim.part_load.PartLoadControl.publish_held`), so the device keeps running what it ran and the
+        the collector reports it ran (an actual ratio above 0) and its requested-ratio port carries the actual ratio
+        (:meth:`hisim.part_load.PartLoadControl.publish_held`), so the device keeps running what it ran and the
         iteration stops moving. All of it reads only inputs and the saved state. The inputs are start-of-step
         quantities, so from the second pass on an unforced pass decides as the pass before it; the first pass, which
         reads the previous step's sensors, may decide differently.
@@ -1592,10 +1612,10 @@ class SolarThermalSystemController(L1ControllerComponent):
             stop_held_in_previous_step=self.previous_state.full_storage_stop_holds,
         )
         if force_convergence:
-            pump_runs = self.pump_ran_as_reported(actual_ratio=self.part_load.actual_ratio(stsv))
-            stsv.set_output_value(self.control_signal_to_solar_thermal_system_channel, 1 if pump_runs else 0)
+            # the collector reports an actual ratio of 0 while its pump stood, above 0 while it ran
+            pump_ran = self.part_load.actual_ratio(stsv) > 0.0
+            stsv.set_output_value(self.control_signal_to_solar_thermal_system_channel, 1 if pump_ran else 0)
             self.part_load.publish_held(stsv)
-            pump_ran = pump_runs
         else:
             pump_runs = self.pump_runs(
                 collector_sensor_temperature_in_celsius=stsv.get_input_value(
@@ -1680,22 +1700,6 @@ class SolarThermalSystemController(L1ControllerComponent):
             least_difference_in_kelvin = SolarThermalSystemController.SWITCH_ON_TEMPERATURE_DIFFERENCE_IN_KELVIN
         difference_in_kelvin = collector_sensor_temperature_in_celsius - storage_temperature_at_start_in_celsius
         return difference_in_kelvin > least_difference_in_kelvin
-
-    @staticmethod
-    def pump_ran_as_reported(*, actual_ratio: float) -> bool:
-        """Return whether the pump ran in this pass, from the actual ratio the collector reports its pump ran with.
-
-        The collector reports the fraction of the step its pump ran: 0 while it stood, more than 0 while it ran. A
-        forced pass keeps the pump as it ran, so the on/off signal stops changing without the controller remembering
-        an earlier pass. For example, a reported actual ratio of 0.42 means the pump ran.
-
-        Args:
-            actual_ratio: The actual part-load ratio the collector reports, from 0 to 1.
-
-        Returns:
-            True if the pump ran.
-        """
-        return actual_ratio > 0.0
 
     def get_cost_opex(
         self,

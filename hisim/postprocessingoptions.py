@@ -5,6 +5,7 @@ for enabling or disabling specific post-processing features such as plotting, ex
 report generation, and KPI calculations.
 """
 from enum import IntEnum, unique
+from typing import Iterable
 
 
 @unique
@@ -58,3 +59,28 @@ class PostProcessingOptions(IntEnum):
     # files: the energy balance of every component that declares energy ports is checked in every
     # run, and one that does not close fails the run whether this is set or not.
     EXPORT_ENERGY_BALANCE = 30
+    # Additionally writes cost_audit_timeline_heatmap.png, the year x cost category ledger heatmap,
+    # beside cost_audit.csv; the only lifecycle cost file that needs matplotlib without the report.
+    # Implies COMPUTE_LIFECYCLE_COSTS.
+    LIFECYCLE_COST_AUDIT_HEATMAP = 31
+
+    @staticmethod
+    def requests_lifecycle_costs(options: Iterable[int]) -> bool:
+        """Return whether an option set runs the lifecycle cost engine.
+
+        ``COMPUTE_LIFECYCLE_COSTS`` asks for it directly; ``LIFECYCLE_COST_REPORT`` and ``LIFECYCLE_COST_AUDIT_HEATMAP``
+        add files the engine writes, so each implies it. The post-processing and the setup rules both ask this
+        question, and a rule that missed one of the implying options would let that run fail after the simulation.
+
+        Args:
+            options: The run's post-processing options; plain numbers compare equal to the members they stand for.
+
+        Returns:
+            True if any of the three options is in ``options``.
+        """
+        implying = (
+            PostProcessingOptions.COMPUTE_LIFECYCLE_COSTS,
+            PostProcessingOptions.LIFECYCLE_COST_REPORT,
+            PostProcessingOptions.LIFECYCLE_COST_AUDIT_HEATMAP,
+        )
+        return any(option in implying for option in options)

@@ -1,0 +1,31 @@
+{
+  "carriers": {
+    "ELECTRICITY": 0.009,
+    "ELECTRICITY_FEED_IN": 0.005,
+    "NATURAL_GAS": 0.016,
+    "HEATING_OIL": 0.01,
+    "DIESEL": 0.01,
+    "PELLETS": 0.02,
+    "WOOD_CHIPS": 0.02,
+    "DISTRICT_HEATING": 0.03,
+    "HYDROGEN": -0.005
+  },
+  "asset_classes": {},
+  "provenance": {
+    "carriers": {
+      "evidence_class": "judgement",
+      "author": "ai",
+      "source_ids": [
+        "src_ai_2026_12_22_nl_escalation_and_co2"
+      ]
+    },
+    "asset_classes": {
+      "evidence_class": "judgement",
+      "author": "human",
+      "source_ids": [
+        "src_expert_engine_defaults"
+      ]
+    }
+  },
+  "notes": "AI estimate of batch 2026-12-22_nl_escalation_and_co2. Nominal yearly change of the working price from 2026 to 2045, general inflation included, without the ETS2 carbon price, which the CO2 price path adds."
+}

@@ -1223,6 +1223,12 @@ def test_under_force_convergence_the_pump_stays_as_the_collector_reports_it_ran(
 
 
 @pytest.mark.base
+def test_the_reported_pump_run_is_inline_not_a_trivial_wrapper() -> None:
+    """A helper around the actual-ratio comparison would split off what the forced pass reads at a glance."""
+    assert not hasattr(solar_thermal_system.SolarThermalSystemController, "pump_ran_as_reported")
+
+
+@pytest.mark.base
 def test_an_unforced_pass_that_signals_the_pump_on_at_ratio_zero_saves_it_as_standing() -> None:
     """The saved pump state is what the collector will report: a pump signalled on at ratio 0 did not run.
 

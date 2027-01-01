@@ -31,6 +31,7 @@ from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.energy_system.executor import run_energy_system
 from scripts.golden_kpis import load_golden
+from tests.time_resolution_tolerances import COARSE_STEP_ENERGY_RELATIVE_TOLERANCE, RELAXED_TOLERANCES
 
 
 class HeatPumpResolutionRuns:
@@ -51,7 +52,7 @@ class HeatPumpResolutionRuns:
 
     #: The tolerance of every asserted energy at 900 s against 60 s, a fraction: the modelling guide's 1 %, which the
     #: heat-pump modulation spec keeps (owner decision of 2026-11-26).
-    RELATIVE_TOLERANCE: ClassVar[float] = 0.01
+    RELATIVE_TOLERANCE: ClassVar[float] = COARSE_STEP_ENERGY_RELATIVE_TOLERANCE
 
     #: The energies already computed in this test process, by resolution.
     computed: ClassVar[Dict[int, Dict[str, float]]] = {}
@@ -136,8 +137,11 @@ class HeatPumpResolutionRuns:
     )
 
     #: The tolerance of the start-up loss at 900 s against 60 s, a fraction: the starts' 25 % band (owner decision of
-    #: 2026-11-26), since the loss is a fixed energy per start and the 900 s starts are the controller's estimate.
-    START_UP_LOSS_RELATIVE_TOLERANCE: ClassVar[float] = 0.25
+    #: 2026-11-26), registered in tests/time_resolution_tolerances.py since the loss is a fixed energy per start and
+    #: the 900 s starts are the controller's estimate.
+    START_UP_LOSS_RELATIVE_TOLERANCE: ClassVar[float] = RELAXED_TOLERANCES[
+        "heat_pump_starts_and_start_up_loss_900s"
+    ].tolerance
 
 
 @pytest.mark.extendedbase2
@@ -210,8 +214,11 @@ class BlessedStarts:
     #: the upper bound of what the field accepts.
     FIELD_UPPER_BOUND_OF_STARTS_PER_YEAR: ClassVar[int] = 5500
 
-    #: How far the 900 s estimate may lie from the 60 s count, a fraction (owner decision of 2026-11-26).
-    ESTIMATE_RELATIVE_TOLERANCE: ClassVar[float] = 0.25
+    #: How far the 900 s estimate may lie from the 60 s count, a fraction (owner decision of 2026-11-26), the same
+    #: registered exception as the start-up loss that follows the starts.
+    ESTIMATE_RELATIVE_TOLERANCE: ClassVar[float] = RELAXED_TOLERANCES[
+        "heat_pump_starts_and_start_up_loss_900s"
+    ].tolerance
 
     #: The two starts KPIs: every start, and the starts into space heating, which the estimate covers.
     STARTS_KPI_NAMES: ClassVar[Tuple[str, ...]] = ("Number of heat pump starts", "Number of space-heating starts")

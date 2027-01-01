@@ -72,6 +72,8 @@ from hisim.renovisor.vocabulary import HeatGenerator, TabulaBuildingType, Therma
 from hisim.renovisor.translate import BaseFiles, Targets, Translator
 from hisim.renovisor.whitelist import TranslatorError, Whitelist
 
+from tests.renovisor.test_economics_only_costs import acting_on
+
 # No module-level mark: every class carries ``base`` itself, except the one test that translates
 # the whole catalogue, which is ``extendedbase`` (a test carries exactly one of the shard marks,
 # and a module-level mark cannot be taken back for one test).
@@ -112,7 +114,7 @@ def _building(**overrides: Any) -> Dict[str, Any]:
 
 
 def _built(document: Dict[str, Any], building_config: Optional[Dict[str, Any]] = None) -> Any:
-    """Run the builder over one request document.
+    """Run the builder over one request document, without the household appliances and the like that every house has.
 
     Args:
         document: The request, which is validated here exactly as a run validates it.
@@ -123,14 +125,11 @@ def _built(document: Dict[str, Any], building_config: Optional[Dict[str, Any]] =
     Returns:
         The :class:`~hisim.renovisor.economics.EconomicContextResult`.
     """
-    request = Request.parse(document)
-    applied = apply(request, request.measures, Whitelist.load())
+    request, whitelist = Request.parse(document), acting_on()
+    applied = apply(request, request.measures, whitelist)
     config = building_config if building_config is not None else _building(facade_area_in_m2=173.0)
     return EconomicContextBuilder(
-        request,
-        applied,
-        config,
-        heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS,
+        request, applied, config, heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS, whitelist=whitelist
     ).build()
 
 
@@ -309,7 +308,7 @@ class TestTheRegister:
         with pytest.raises(RequestError):
             Request.parse(document)
 
-        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document)}
+        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document, Whitelist.load())}
         assert leaves["home_inventory.already_performed_measures.heating_system.installation_year"] == 2008
         assert isinstance(leaves["home_inventory.already_performed_measures.heating_system.installation_year"], int)
 
@@ -376,13 +375,6 @@ class TestTheEnvelopeCostSubjects:
         facts = {entry.subject: entry.facts for entry in built.context.extra_cost_facts}
         assert facts["external_insulation"].investment_cost_override_in_euro.best_estimate == 0.0
 
-    def test_a_cost_block_on_the_measure_prices_the_subject_per_square_metre(self) -> None:
-        """The frontend copies the price out of the contract; the translator reads no catalogue."""
-        builder = _builder(_mockup(), with_cost_block=True)
-        # pylint: disable=protected-access
-        assert builder._measure_price("external_insulation") == (100.0, 200.0)
-        assert builder._measure_price("windows") is None
-
     def test_the_request_cost_block_prices_the_envelope_subject(self) -> None:
         """The mockup's facade band times the facade's area is the subject's investment."""
         document = _mockup()
@@ -397,11 +389,11 @@ class TestTheEnvelopeCostSubjects:
         assert investment.minimum == pytest.approx(band["min_in_euro_per_m2"] * 173.0)
         assert investment.maximum == pytest.approx(band["max_in_euro_per_m2"] * 173.0)
 
-    def test_only_envelope_measures_are_priced_from_the_request(self) -> None:
-        """A block on any other measure is reported unread, not priced (not_implemented_yet.yaml)."""
+    def test_only_area_sized_measures_are_priced_from_the_request(self) -> None:
+        """The envelope measures and the two economics-only ones priced per m2; any other block is reported unread."""
         assert set(EconomicContextBuilder.PRICED_FROM_REQUEST) == set(MeasureRegistry.INSULATION) | set(
             EnvelopeAssets.UNIT_REPLACEMENTS
-        )
+        ) | {"shallow_air_tightness_measures", "external_foundation_insulation"}
         document = _mockup()
         for measure in document["package"]["measures"]:
             measure.setdefault("cost", {"min_in_euro_per_m2": 1, "max_in_euro_per_m2": 2, "source": "materials.yaml measure_costs IE, a test / a band"})
@@ -547,7 +539,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
 
         areas = ElementAreas.resolve(record, house)
         from_the_row = ElementAreas.resolve(flat, house)
-        layers = EnvelopeLayers.of(applied.layers, areas)
+        layers = EnvelopeLayers.of(applied.layers, areas, {layer.measure_id: InventoryPaths.package_measure_of(document, layer.measure_id) for layer in applied.layers})
         building = _building_areas(translated)
 
         assert not layers.unresolved()
@@ -573,7 +565,7 @@ class TestTheEnvelopeSubjectsAreSizedAsTheBuildingSimulates:
         monkeypatch.setattr(SimulatedEnvelope, "information", lambda self: building)
 
         areas = ElementAreas.resolve(_building(), House.from_dict(applied.house))
-        layers = EnvelopeLayers.of(applied.layers, areas)
+        layers = EnvelopeLayers.of(applied.layers, areas, {layer.measure_id: InventoryPaths.package_measure_of(document, layer.measure_id) for layer in applied.layers})
 
         assert areas.area_of(ThermalElement.FACADE) == 100.0
         assert areas.area_of(ThermalElement.FLOOR) is None
@@ -639,7 +631,7 @@ class TestTheMappingReportHalf:
 
     def test_the_stated_leaves_carry_the_dated_boiler_and_the_applicant_the_mockup_states(self) -> None:
         """Covered before the fail-loud stage: the mockup's dated boiler and its main_residence answer."""
-        leaves = EconomicContextBuilder.stated_leaves(_mockup())
+        leaves = EconomicContextBuilder.stated_leaves(_mockup(), Whitelist.load())
 
         assert leaves == [
             (
@@ -656,7 +648,7 @@ class TestTheMappingReportHalf:
         document["home_inventory"]["building_config"]["envelope_details"]["facade"]["installation_year"] = 1995
         document["home_inventory"]["already_performed_measures"]["photovoltaic_system"] = {"faces": [{"power_in_watt": 4000, "installation_year": 2015}]}
 
-        paths = [path for path, _value, _note in EconomicContextBuilder.stated_leaves(document)]
+        paths = [path for path, _value, _note in EconomicContextBuilder.stated_leaves(document, Whitelist.load())]
 
         assert paths == [
             "home_inventory.already_performed_measures.heating_system.installation_year",
@@ -862,7 +854,7 @@ class TestTheSubsidyContext:
         document = _mockup()
         document["applicant"] = {"role": "tenant", "household_size": 3, "main_residence": False}
 
-        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document)}
+        leaves = {path: value for path, value, _note in EconomicContextBuilder.stated_leaves(document, Whitelist.load())}
 
         assert {path: value for path, value in leaves.items() if path.startswith("applicant.")} == {
             "applicant.role": "tenant",
@@ -1110,7 +1102,7 @@ class TestTheTechnicalAttributes:
             generator_component="MoreAdvancedHeatPumpHPLib",
             heating_reference_temperature_in_celsius=MOCKUP_DESIGN_TEMPERATURE_IN_CELSIUS,
         ).build().context.technical_attributes_by_subject
-        leaves = EconomicContextBuilder.stated_leaves(document)
+        leaves = EconomicContextBuilder.stated_leaves(document, Whitelist.load())
 
         assert attributes["external_insulation"] and leaves
         assert all("scop" not in key for entry in attributes.values() for key in entry)
@@ -1616,7 +1608,7 @@ class TestTheControllerIsPartOfTheBattery:
         assert controller.installation_year == battery.installation_year
         if stated is not None:
             assert controller.installation_year == stated
-        assert controller.replacement_cost_override_in_euro == UncertainValue.exact(0.0)
+        assert controller.replacement_cost_override_in_euro == UncertainValue.exact(0.0) and controller.removal_cost_in_euro == UncertainValue.exact(0.0)
         assert controller.replaced_by_asset_classes == []
 
     def test_a_replaced_battery_takes_its_controller_with_it(self) -> None:
@@ -2036,7 +2028,7 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
         for element in ThermalElement:
             subject = facts[EnvelopeAssets.subject_of(element)]
             assert subject.asset_class is EnvelopeAssets.of_element(element)
-            # Unpriced (HiSim prices no envelope work, no band reaches a kept element); the life
+            # Unpriced (a band and an overlay row price measures, not a kept element); the life
             # is the database's, so no lifetime override.
             assert subject.investment_cost_override_in_euro == UncertainValue.exact(0.0)
             assert subject.lifetime_override_in_years is None
@@ -2121,14 +2113,12 @@ class TestTheReferenceRenewsTheFabric(FabricPlan):
         assert door.lifetime_override_in_years == ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS
         assert door.lifetime_is_engine_fallback
         assert "EXTERIOR_DOOR" in built.subject_notes["envelope_door"]
-        # pylint: disable=import-outside-toplevel,protected-access
-        from hisim.economics.parameters import EconomicParameters
-        from hisim.economics.staged import LifeOrigin, StagedEvaluator
+        # pylint: disable=import-outside-toplevel
+        from hisim.economics.provenance import ProvenanceLedger
+        from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 
-        _life, origin = StagedEvaluator(CostDatabase(None))._service_life(
-            door, self.BASIS_YEAR, EconomicParameters(country="IE")
-        )
-        assert origin is LifeOrigin.ENGINE_FALLBACK
+        life = ServiceLifeLookup.of_subject(CostDatabase(None), "envelope_door", door, self.BASIS_YEAR, "IE", ProvenanceLedger())
+        assert life.origin is LifeOrigin.ENGINE_FALLBACK
 
 
 @pytest.mark.base

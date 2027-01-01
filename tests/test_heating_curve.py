@@ -12,7 +12,6 @@ from hisim import loadtypes as lt
 from hisim.components import building
 from hisim.components.heating_curve import (
     EmitterDesign,
-    HeatDistributionSystemType,
     HeatingCurveController,
     HeatingCurveControllerConfig,
 )
@@ -23,6 +22,7 @@ from hisim.components.weather.calculation import (
 from hisim.config import ComponentID, SizingContext
 from hisim.sim_repository import SimRepository
 from hisim.simulationparameters import SimulationParameters
+from hisim.loadtypes import HeatDistributionSystemType
 
 
 @pytest.mark.base

@@ -11,6 +11,8 @@
       "legal_basis": "Umweltfoerderungsgesetz (UFG), 'Raus aus Oel und Gas' 2024",
       "url": "https://www.umweltfoerderung.at/privatpersonen/raus-aus-oel",
       "source_ids": ["src_at_raus_aus_oel"],
+      "evidence_class": "judgement",
+      "author": "human",
       "applies_to": {"asset_classes": ["HEAT_PUMP"], "measure_kinds": ["REPLACE"]},
       "eligibility": {"all": [
         {"field": "applicant.actor", "op": "in", "value": ["OWNER_OCCUPIER", "LANDLORD", "CONDOMINIUM_ASSOCIATION"]},

@@ -9,6 +9,7 @@ facts is ``BuildingModelParameters`` in ``model_parameters.py``, which the contr
 # (the only backward edges are runtime-local imports of Building, BuildingModelParameters and
 # TabulaBuildingDerivation; module import order is acyclic)
 
+import math
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
@@ -85,7 +86,7 @@ class BuildingConfig(ConfigBase):
     U-value, a measured maximum thermal demand — takes the preset and assigns the field.
     """
 
-    MAIN_CLASS = "hisim.components.building.building.Building"
+    MAIN_CLASS = "hisim.components.building.Building"
 
     #: Sizing law of the technical room's location: :func:`_technical_room_location_of_the_tabula_row`, the cellar
     #: code of the row the sibling ``building_code`` names, mapped to the heated zone or an unheated space. Named as
@@ -126,7 +127,13 @@ class BuildingConfig(ConfigBase):
     #: TABULA thermal-mass class, one of "very light" … "very heavy"; mandatory with a ``building_code`` (R3) and
     #: ``None`` beside a ``description``, which states C_m and A_m itself (R2).
     building_heat_capacity_class: Optional[str] = None
+    #: Indoor air and thermal mass temperature at the start of the run, in °C. It only starts the run; it is not the
+    #: temperature the occupants close the windows at (:attr:`window_closing_temperature_in_celsius`).
     initial_internal_temperature_in_celsius: float = 22.0
+    #: The indoor air temperature the occupants air toward, in °C: once open, the windows stay open while the room would
+    #: rise above it with shut windows, and in each step only for the share that brings the room to it, at most the
+    #: whole step. 22 °C is the default initial temperature, an estimate.
+    window_closing_temperature_in_celsius: float = 22.0
     #: Heated floor area. Unset lets the Building derive it from the archetype, and the same
     #: holds for every measurement below it: unset means "take the TABULA row's value".
     absolute_conditioned_floor_area_in_m2: Optional[float] = None
@@ -143,7 +150,19 @@ class BuildingConfig(ConfigBase):
     window_area_in_m2: Optional[float] = None
     door_u_value_in_watt_per_m2_per_kelvin: Optional[float] = None
     door_area_in_m2: Optional[float] = None
+    #: Whether the occupants open the windows against heat outside the heating season. Off in a house with a cooling
+    #: device, whose occupants keep the windows shut; a building that is cooled with it on stops the run. Side by side,
+    #: the device holds the room at the temperature above which the windows open, so one short step above it would air
+    #: the room for hours, and the cooling would depend on the length of the timestep.
     enable_opening_windows: bool = False
+    #: Whether the building's theoretical thermal demand holds both set temperatures on every day: heated below the
+    #: heating set temperature and cooled above the cooling one in every step, as ISO 13790 C.4 and ANSI/ASHRAE
+    #: Standard 140 have it. Off, the heating season decides: heated only in it, cooled only outside it. On needs a
+    #: heating set temperature at or below the cooling one in every step, the energy manager's raise included; a
+    #: step above it stops the run. Scope: applies to the building's theoretical heating/cooling demand (ideal-load /
+    #: ASHRAE 140 runs); hydronic and L1 space-heating controllers (such as ``HeatDistributionController``), window
+    #: opening and heating-season comfort KPIs still follow ``HeatingSeason``.
+    both_set_points_every_step: bool = False
     #: CO2 footprint of investment in kg. Unset throughout the repository, which is what makes
     #: postprocessing look the building up in the cost database instead.
     device_co2_footprint_in_kg: Optional[float] = None
@@ -181,17 +200,20 @@ class BuildingConfig(ConfigBase):
     )
 
     def __post_init__(self) -> None:
-        """Refuse a building that is not exactly one of TABULA or explicit, and a technical room outdoors.
+        """Refuse a building not exactly one of TABULA or explicit, a technical room outdoors and two invalid switch values.
 
         A TABULA building names its code, its heat capacity class and possibly overrides of the row; an explicit
         building states its description and nothing of a row. A technical room is under the house's roof, in the
-        heated zone or in an unheated space; a device that stands outdoors says so in its own configuration.
+        heated zone or in an unheated space; a device that stands outdoors says so in its own configuration. A
+        non-finite closing temperature would make the chained opening comparison false and silently disable airing,
+        so it is refused at configuration construction.
 
         Raises:
             ValueError: If both or neither of ``building_code`` and ``description`` are set (R1), a field of the TABULA
                 building specification is set beside a description (R2), the heat capacity class beside a code is not
-                one of the five, or the apartment override is not a whole number (R3), or ``technical_room_location``
-                is ``OUTDOORS``.
+                one of the five, or the apartment override is not a whole number (R3), ``technical_room_location``
+                is ``OUTDOORS``, ``both_set_points_every_step`` is not a ``bool`` or
+                ``window_closing_temperature_in_celsius`` is not finite.
         """
         name = self.component_id.name
         if (self.building_code is None) == (self.description is None):
@@ -226,6 +248,17 @@ class BuildingConfig(ConfigBase):
                 f"The building {self.component_id.name!r} has technical_room_location 'outdoors', but a technical room "
                 "is under the house's roof: pin 'heated_zone' or 'unheated_space', or name 'outdoors' on the device "
                 "that stands outside."
+            )
+        if not isinstance(self.both_set_points_every_step, bool):
+            raise ValueError(
+                f"The building {self.component_id.name!r} has both_set_points_every_step="
+                f"{self.both_set_points_every_step!r} ({type(self.both_set_points_every_step).__name__}), "
+                "which must be a bool (True or False)."
+            )
+        if not math.isfinite(self.window_closing_temperature_in_celsius):
+            raise ValueError(
+                f"The building {self.component_id.name!r} has window_closing_temperature_in_celsius="
+                f"{self.window_closing_temperature_in_celsius!r}, which must be a finite temperature in °C."
             )
 
     @staticmethod
@@ -379,4 +412,9 @@ class BuildingConfig(ConfigBase):
         if self.description is not None:
             return self
         unset: Dict[str, Any] = {field: None for field in ("building_code", "building_heat_capacity_class", *self.TABULA_OVERRIDE_FIELDS)}
-        return replace(self, description=BuildingDescription.from_tabula(self), **unset)
+        # Imported here because tabula_derivation.py imports this module; the call is long after both are loaded.
+        from hisim.components.building.tabula_derivation import (  # pylint: disable=import-outside-toplevel
+            TabulaBuildingDerivation,
+        )
+
+        return replace(self, description=TabulaBuildingDerivation(self).description, **unset)

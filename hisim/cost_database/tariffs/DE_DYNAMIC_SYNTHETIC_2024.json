@@ -32,5 +32,7 @@
   },
   "source_ids": [
     "src_tariff_synthetic_fixture_2024"
-  ]
+  ],
+  "evidence_class": "judgement",
+  "author": "human"
 }

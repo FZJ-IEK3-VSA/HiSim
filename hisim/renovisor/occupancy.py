@@ -12,7 +12,7 @@ relaxed::
     match.household.Name   # 'CHR03 Family, 1 child, both at work'
     match.note             # '3 resident(s) matched exactly.'
 
-The catalogue is read at import from :mod:`utspclient.helpers.lpgdata`, never transcribed here:
+The catalogue is read at import from :mod:`pylpg.lpgdata`, never transcribed here:
 a LoadProfileGenerator release that adds a household must widen the choice rather than need a
 code change. What the catalogue does *not* carry is the composition of each household as data --
 a ``JsonReference`` holds a name and a GUID and nothing else -- so the composition is read out
@@ -28,8 +28,8 @@ import re
 from dataclasses import dataclass
 from typing import ClassVar, List, Optional, Tuple
 
-from utspclient.helpers.lpgdata import Households
-from utspclient.helpers.lpgpythonbindings import JsonReference
+from pylpg.lpgdata import Households
+from pylpg.lpgpythonbindings import JsonReference
 
 
 @dataclass(frozen=True)
@@ -212,8 +212,8 @@ class CatalogueHousehold:
 class HouseholdCatalogue:
     """The readable dwelling households of the LoadProfileGenerator, in a stable order.
 
-    Built once from :class:`utspclient.helpers.lpgdata.Households` by walking its attributes, so a
-    client-library release that adds or removes a household changes what this returns without a
+    Built once from :class:`pylpg.lpgdata.Households` by walking its attributes, so a
+    pylpg release that adds or removes a household changes what this returns without a
     change here. The order is the attribute name's, which makes every tie in the match resolve the
     same way on every machine (requirement R10).
     """

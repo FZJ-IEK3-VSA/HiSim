@@ -4,8 +4,8 @@ Two full-year simulations of the same assumed house — the *reference* keeps th
 system (`household_gas_building_sizer` setup), the *variant* installs the heat-pump retrofit
 (`household_heatpump_building_sizer` setup) — evaluated with **Irish** cost data
 (price basis 2026: banded AI estimates, IE carbon-tax/ETS2 CO2 path, high Irish standing
-charges; Ireland has no subsidy catalog yet, so the SEAI-like flat shares in the device data
-apply, see roadmap/cost_module_issues.md #25).
+charges; Ireland has no subsidy catalog yet, so no subsidies are booked and ``*_net`` matches
+``*_gross``, see roadmap/cost_module_issues.md #25).
 
 The assumed house: 1995 bungalow, 140 m² living area, owner-occupied, 20 kW gas boiler from
 2012 that is still functional. The variant additionally gets a scenario analysis over gas/
@@ -21,8 +21,8 @@ curve with the uncertainty band, delta table) into the VARIANT's result director
 
 What this example demonstrates that the German one does not: (a) the engine outside Germany —
 country `IE` selects Irish price bands, the Irish CO2 path and Irish standing charges, and
-because no subsidy catalog ships for IE the flat legacy shim applies instead of a rule engine,
-which the report labels as such; (b) the *comparison* machinery — a retrofit only has a payback
+because no subsidy catalog ships for IE no subsidies are booked (the retired flat legacy shim was
+removed in ``hisim-orsv``); (b) the *comparison* machinery — a retrofit only has a payback
 against a counterfactual, so the reference run (keep the working gas boiler) is a full second
 simulation, not an assumption. The two runs differ in exactly two places: the physics setup they
 call and the `EconomicContext` they attach.
@@ -71,7 +71,7 @@ OLD_GAS_BOILER: Dict[str, Any] = {
 
 
 def irish_parameters() -> EconomicParameters:
-    """Irish economics; no subsidy catalog ships for IE yet (flat SEAI-like shim applies).
+    """Irish economics; no subsidy catalog ships for IE yet (no subsidies are booked).
 
     Built once and used three times — for both simulations and, serialized to JSON, for the
     offline comparison run — because a variant comparison is only meaningful if both sides were

@@ -11,9 +11,11 @@ description: >
   larger dataset away from being killed without a usable message, and a job that holds four cores for
   forty minutes to keep one of them busy is thirty runner-minutes that could be spent elsewhere.
 
-  The measurement covers from the 'start' call to the 'report' call. Everything before checkout --
-  the runner booting, the container image being pulled -- is outside it, and shows up only as the
-  difference between this action's wall time and the job duration the collector reads from the API.
+  Wall time and CPU time are measured from the 'start' call to the 'report' call. Everything before
+  checkout -- the runner booting, the container image being pulled -- is outside them, and shows up
+  only as the difference between this action's wall time and the job duration the collector reads
+  from the API. Peak memory is the cgroup's lifetime high-water mark, which cannot be reset across
+  the two steps and may therefore include runner-agent or earlier-job usage.
 
   Nothing here can fail a job. The probe catches its own errors, reports them as warnings and exits
   0; a missing measurement is a gap in a report, while a monitoring probe that breaks a build is a

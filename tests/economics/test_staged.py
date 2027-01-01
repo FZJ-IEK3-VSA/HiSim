@@ -233,7 +233,7 @@ class TestStagingSemantics:
         assert result.stage_of_subject(SyntheticPlan.HEAT_PUMP_SUBJECT) == 2
         assert result.stage_of_subject("a subject nothing declares") is None
 
-    def test_the_active_stage_of_a_year_is_the_last_one_that_started(self, database, parameters):
+    def test_the_active_stage_of_a_year_is_the_last_one_that_started_before_it(self, database, parameters):
         """``stage_of_year`` is the rule the operating flows are spliced by, stated once."""
         result = StagedEvaluator(database).evaluate(
             [baseline_stage(), envelope_stage(0), heat_pump_stage(4)],
@@ -242,7 +242,7 @@ class TestStagingSemantics:
         )
         assert result.stage_of_year(0) == 1
         assert result.stage_of_year(3) == 1
-        assert result.stage_of_year(4) == 2
+        assert (result.stage_of_year(4), result.stage_of_year(5)) == (1, 2)
         assert result.stage_of_year(SyntheticPlan.HORIZON) == 2
 
 
@@ -591,7 +591,7 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
         return replace(stage, inputs=replace(stage.inputs, annual_heat_demand_in_kwh=heat))
 
     def test_two_stages_divide_the_cost_npv_by_the_heat_npv(self, database, parameters):
-        """Heat of 20 MWh a year for years 1..3, then 8 MWh from year 4: the hand-made NPV ratio."""
+        """Heat of 20 MWh a year for years 1..4, then 8 MWh from year 5: the hand-made NPV ratio."""
         stages = [
             self._with_heat(baseline_stage(), self.BASELINE_HEAT_IN_KWH),
             self._with_heat(heat_pump_stage(4), self.RENOVATED_HEAT_IN_KWH),
@@ -601,7 +601,7 @@ class TestThePlansHeatCostDividesByItsDiscountedHeat:
 
         rate = parameters.interest_rate
         heat_npv = sum(
-            (self.BASELINE_HEAT_IN_KWH if year < 4 else self.RENOVATED_HEAT_IN_KWH) / (1.0 + rate) ** year
+            (self.BASELINE_HEAT_IN_KWH if year <= 4 else self.RENOVATED_HEAT_IN_KWH) / (1.0 + rate) ** year
             for year in range(1, SyntheticPlan.HORIZON + 1)
         )
         levelized = plan.levelized_cost_of_heat_in_euro_per_kwh
@@ -689,7 +689,7 @@ class TestAReplacedBufferIsBoughtWhole:
                     size_unit=Units.KILOWATT,
                     installation_year=SyntheticPlan.YEAR - 19,
                     replaced_by_asset_classes=[ComponentType.SPACE_HEATING_STORAGE] if replaced else [],
-                    replacement_cost_override_in_euro=UncertainValue.exact(4000.0),
+                    replacement_cost_override_in_euro=UncertainValue.exact(4000.0), removal_cost_in_euro=UncertainValue.exact(0.0),
                 )
             ]
         )
@@ -745,7 +745,7 @@ class TestAReplacedBufferIsBoughtWhole:
                     size_unit=Units.KILOWATT,
                     installation_year=SyntheticPlan.YEAR - 10,
                     replaced_by_asset_classes=[ComponentType.PV] if replaced else [],
-                    replacement_cost_override_in_euro=UncertainValue.exact(6000.0),
+                    replacement_cost_override_in_euro=UncertainValue.exact(6000.0), removal_cost_in_euro=UncertainValue.exact(0.0),
                 )
             )
         return Stage(
@@ -857,9 +857,9 @@ class TestOnePlanOneLedger:
         ]
         assert {stage for stage, _entry in purchases} >= {1, 2}
         for _stage, entry in purchases:
-            assert entry.provenance_ids
             cited = [result.ledger.get(record_id).parameter for record_id in entry.provenance_ids]
-            assert all(parameter.startswith(f"{entry.subject}.") for parameter in cited), (entry.subject, cited)
+            own = (".removal_cost_in_euro", ".investment_price_escalation_rate")
+            assert cited and all(parameter.startswith(f"{entry.subject}.") or parameter.endswith(own) for parameter in cited), (entry.subject, cited)
 
     def test_one_record_has_one_id_across_the_stages(self, result):
         """A price every stage reads is interned once: no record appears under two ids."""
@@ -971,10 +971,10 @@ class TestStatedEnergyPrices:
                 SyntheticPlan.COUNTRY, EnergyCarrier.ELECTRICITY, SyntheticPlan.YEAR
             )
             assert not tariff.is_default_contract
-            assert StatedPrices.SOURCE_ID in tariff.source_ids
+            assert StatedPrices.CONTRACT_SOURCE_ID in tariff.source_ids
 
-    def test_the_stated_fields_are_request_records_in_the_ledger(self, result):
-        """The working and the standing entries cite the plan's statement, not the database row."""
+    def test_the_stated_fields_are_config_override_records_in_the_ledger(self, result):
+        """The working and the standing entries cite the parameters' statement, not the database row (D20)."""
         ledger = result.ledger
         assert ledger is not None
         for category, field_name, value in (
@@ -987,13 +987,13 @@ class TestStatedEnergyPrices:
                 if entry.subject == "ELECTRICITY" and entry.category is category
             )
             record = ledger.get(entry.provenance_ids[0])
-            assert record.origin is ParameterOrigin.REQUEST
+            assert record.origin is ParameterOrigin.CONFIG_OVERRIDE
             assert record.parameter == f"parameters.energy_prices.ELECTRICITY.{field_name}"
             assert record.value == value
-            assert record.source_ids == (StatedPrices.SOURCE_ID,)
+            assert (record.source_ids, record.source_text) == ((), StatedPrices.UNSTATED_ORIGIN_SOURCE_TEXT)
         assert not any(
             record.parameter.endswith("ELECTRICITY@2024.working_price_in_euro_per_kwh") for record in ledger.records
-        ), "the database's working price billed nothing and is not cited"
+        ), "the database's working price billed nothing and is not recorded"
 
     def test_the_echo_states_the_prices_and_rates_used_with_their_origins(self, result):
         """Stated terms say ``stated``; the feed-in rate nobody stated is the database's."""
@@ -1028,7 +1028,7 @@ class TestStatedEnergyPrices:
         entry = next(entry for entry in result.plan.timeline.entries if entry.category is CostCategory.FEED_IN_REVENUE)
         assert result.ledger is not None
         record = result.ledger.get(entry.provenance_ids[0])
-        assert record.origin is ParameterOrigin.REQUEST
+        assert record.origin is ParameterOrigin.CONFIG_OVERRIDE
         assert record.parameter == "parameters.energy_prices.ELECTRICITY_FEED_IN.working_price_in_euro_per_kwh"
         assert result.energy_echo is not None
         assert result.energy_echo.prices[EnergyCarrier.ELECTRICITY_FEED_IN].working_price_origin is EchoOrigin.STATED
@@ -1556,7 +1556,7 @@ class TestOnePlanYearZero:
         year is read off the modernisation-levy basis, which still deducts it: it is due, in the
         year the old unit would have been replaced, only because its age is 5.
         """
-        database = write_database(str(tmp_path / "with_a_heat_pump_entry"), heat_pump_legacy_flat_subsidy_share=0.1)
+        database = write_database(str(tmp_path / "with_a_heat_pump_entry"), with_heat_pump_entry=True)
         replacing = state_inputs(
             [
                 (

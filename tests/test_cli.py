@@ -113,7 +113,7 @@ def test_describe_shows_a_preset_the_law_that_preset_assigns(capsys) -> None:
     condensing = presets.split("condensing_gas", 1)[1].split("condensing_gas_12kw", 1)[0]
     assert "law:" not in condensing
     # and the field's own declared law is still what the sizable fields section prints
-    assert "law: 0.0" in printed.split("sizable fields", 1)[1]
+    assert 'law: 0.2 * Self("maximal_thermal_power_in_watt")' in printed.split("sizable fields", 1)[1]
 
 
 @pytest.mark.base
@@ -347,9 +347,9 @@ DOTENV_SENTINEL = "HISIM_TEST_DOTENV_SENTINEL"
 def test_the_command_line_reads_the_environment_file_on_start_up(tmp_path: Path, monkeypatch, capsys) -> None:
     """Catches the console script running without the credentials the module entry point has.
 
-    ``hisim/hisim_main.py`` reads the ``.env`` that holds ``UTSP_URL`` and ``UTSP_API_KEY``, so a
-    run started the other documented way has to read the same file or the UTSP occupancy fails for
-    want of credentials rather than saying what is missing. python-dotenv resolves that file by
+    ``hisim/hisim_main.py`` reads the ``.env`` that holds HiSim's environment variables, such as
+    ``HISIM_CACHE_DIRECTORIES``, so a run started the other documented way has to read the same
+    file or it runs with another configuration than the module entry point. python-dotenv resolves that file by
     walking up from the directory of the module that calls it, and from the working directory
     instead whenever a tracer is installed, so the sentinel is planted on both paths: what is
     asserted is that the file was read, not which of the two python-dotenv happened to take.

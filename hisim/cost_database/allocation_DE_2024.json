@@ -1,6 +1,10 @@
 {
   "comment": "Rules for allocating building-related costs between landlord and tenant (DE_2024 ruleset, roadmap/cost_spec.md §6.2-§6.4). This file defines the legal parameters that determine which costs can be passed on to a tenant and which remain the landlord's responsibility: the apportionable share of maintenance (BetrKV), the modernization levy that converts part of an investment into a permanent rent increase (§559/§559e BGB, with its caps), and the tiered split of the CO2 price on heating emissions (CO2KostAufG). The rules are jurisdiction- and year-specific and are represented as data so the billing engine (hisim/economics/actors.py) can apply them consistently; percentages and caps reflect the law as of 2024 and are to be verified in a legal review pass before release (roadmap/cost_module_issues.md #10).",
-  "source_ids": ["src_bgb_559", "src_co2kostaufg", "src_betrkv"],
+  "provenance": {
+    "maintenance_apportionable_share": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_bgb_559", "src_co2kostaufg", "src_betrkv"]},
+    "modernization_levy": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_bgb_559", "src_co2kostaufg", "src_betrkv"]},
+    "co2_cost_split_tiers": {"evidence_class": "judgement", "author": "human", "source_ids": ["src_bgb_559", "src_co2kostaufg", "src_betrkv"]}
+  },
   "maintenance_apportionable_share": 0.5,
   "modernization_levy": {
     "levy_rate_per_year": 0.08,
@@ -20,6 +24,8 @@
     "cap_in_euro_per_m2_per_month": 3.0,
     "cap_low_rent_in_euro_per_m2_per_month": 2.0,
     "cap_low_rent_threshold_in_euro_per_m2": 7.0,
+    "cap_window_in_years_comment": "§559 Abs. 3a and §559e BGB limit by how much the rent rises within six years: increases that begin less than this many years apart share the caps.",
+    "cap_window_in_years": 6,
     "maintenance_deduction_share": 0.3,
     "duration_in_years": null
   },

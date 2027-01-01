@@ -21,6 +21,7 @@ from hisim.components.air_conditioner import (
     AirConditionerControllerMode as Mode,
     AirConditionerControllerState,
 )
+from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import ComponentID, DisplayConfig
 
 
@@ -35,14 +36,20 @@ class ThermostatBand:
 
     @classmethod
     def decide(
-        cls, testee: AirConditionerController, state: AirConditionerControllerState, timestep: int
+        cls,
+        testee: AirConditionerController,
+        state: AirConditionerControllerState,
+        timestep: int,
+        *,
+        is_heating_season: bool,
     ) -> AirConditionerControllerState:
-        """Return the controller's decision for a step under this band.
+        """Return the controller's decision for a step under this band and heating season.
 
         Args:
             testee: The controller.
             state: The state committed at the end of the previous step.
             timestep: The step being decided.
+            is_heating_season: Whether this step belongs to the heating season.
 
         Returns:
             The decided state.
@@ -52,6 +59,7 @@ class ThermostatBand:
             timestep,
             heating_set_temperature_in_celsius=cls.HEATING_SET_TEMPERATURE_IN_CELSIUS,
             cooling_set_temperature_in_celsius=cls.COOLING_SET_TEMPERATURE_IN_CELSIUS,
+            is_heating_season=is_heating_season,
         )
 
 
@@ -113,32 +121,41 @@ def committed(
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ["committed_mode", "indoor_air_temperature_deg_c", "expected_mode"],
+    ["committed_mode", "indoor_air_temperature_deg_c", "is_heating_season", "expected_mode"],
     [
-        (Mode.OFF, 40.0, Mode.COOLING),
-        (Mode.OFF, 24.1, Mode.COOLING),
-        (Mode.OFF, 24.0, Mode.OFF),
-        (Mode.OFF, 22.0, Mode.OFF),
-        (Mode.OFF, 20.0, Mode.OFF),
-        (Mode.OFF, 19.9, Mode.HEATING),
-        (Mode.OFF, -4.0, Mode.HEATING),
+        (Mode.OFF, 40.0, False, Mode.COOLING),
+        (Mode.OFF, 24.1, False, Mode.COOLING),
+        (Mode.OFF, 24.0, False, Mode.OFF),
+        (Mode.OFF, 22.0, False, Mode.OFF),
+        (Mode.OFF, 22.0, True, Mode.OFF),
+        (Mode.OFF, 20.0, True, Mode.OFF),
+        (Mode.OFF, 19.9, True, Mode.HEATING),
+        (Mode.OFF, -4.0, True, Mode.HEATING),
         # A heating unit holds 20 °C and stops only above 20 + 1 = 21 °C.
-        (Mode.HEATING, 15.0, Mode.HEATING),
-        (Mode.HEATING, 20.5, Mode.HEATING),
-        (Mode.HEATING, 21.0, Mode.HEATING),
-        (Mode.HEATING, 21.1, Mode.OFF),
-        (Mode.HEATING, 30.0, Mode.OFF),
+        (Mode.HEATING, 15.0, True, Mode.HEATING),
+        (Mode.HEATING, 20.5, True, Mode.HEATING),
+        (Mode.HEATING, 21.0, True, Mode.HEATING),
+        (Mode.HEATING, 21.1, True, Mode.OFF),
+        (Mode.HEATING, 30.0, True, Mode.OFF),
+        # A running unit stops on its hysteresis even if the season has turned; only starts are gated.
+        (Mode.HEATING, 15.0, False, Mode.HEATING),
+        (Mode.HEATING, 20.5, False, Mode.HEATING),
+        (Mode.HEATING, 30.0, False, Mode.OFF),
         # A cooling unit holds 24 °C and stops only below 24 - 1 = 23 °C.
-        (Mode.COOLING, 30.0, Mode.COOLING),
-        (Mode.COOLING, 23.5, Mode.COOLING),
-        (Mode.COOLING, 23.0, Mode.COOLING),
-        (Mode.COOLING, 22.9, Mode.OFF),
-        (Mode.COOLING, 10.0, Mode.OFF),
+        (Mode.COOLING, 30.0, False, Mode.COOLING),
+        # A running cooling unit keeps running inside the heating season until its hysteresis stops it.
+        (Mode.COOLING, 30.0, True, Mode.COOLING),
+        (Mode.COOLING, 23.5, False, Mode.COOLING),
+        (Mode.COOLING, 23.0, False, Mode.COOLING),
+        (Mode.COOLING, 22.9, False, Mode.OFF),
+        (Mode.COOLING, 10.0, False, Mode.OFF),
+        (Mode.COOLING, 10.0, True, Mode.OFF),
     ],
 )
 def test_mode_switches_at_the_set_points_and_stops_one_kelvin_inside_the_band(
     committed_mode: Mode,
     indoor_air_temperature_deg_c: float,
+    is_heating_season: bool,
     expected_mode: Mode,
 ) -> None:
     """An idle unit starts outside the 20-24 °C band, and a running one at minimum power stops 1 K back inside it."""
@@ -146,7 +163,9 @@ def test_mode_switches_at_the_set_points_and_stops_one_kelvin_inside_the_band(
 
     decided = ThermostatBand.decide(
         testee,
-        committed(committed_mode, indoor_air_temperature_deg_c, AirConditionerController.MINIMUM_POWER_FRACTION), 100
+        committed(committed_mode, indoor_air_temperature_deg_c, AirConditionerController.MINIMUM_POWER_FRACTION),
+        100,
+        is_heating_season=is_heating_season,
     )
 
     assert decided.mode == expected_mode
@@ -154,24 +173,79 @@ def test_mode_switches_at_the_set_points_and_stops_one_kelvin_inside_the_band(
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ["committed_mode", "indoor_air_temperature_deg_c", "timestep", "expected_mode"],
+    ["indoor_air_temperature_deg_c", "is_heating_season", "expected_mode"],
+    [
+        # The room band alone would start heating at 19 °C, but outside the heating season the idle unit stays off.
+        (19.0, False, Mode.OFF),
+        # The room band alone would start cooling at 40 °C, but inside the heating season the idle unit stays off.
+        (40.0, True, Mode.OFF),
+        # Inside the heating season heating starts; outside it cooling starts.
+        (19.0, True, Mode.HEATING),
+        (40.0, False, Mode.COOLING),
+    ],
+)
+def test_an_idle_unit_heats_only_in_the_heating_season_and_cools_only_outside_it(
+    indoor_air_temperature_deg_c: float,
+    is_heating_season: bool,
+    expected_mode: Mode,
+) -> None:
+    """Heating and cooling are separated by the heating season, never by set-point ordering."""
+    testee = given_default_testee()
+
+    decided = ThermostatBand.decide(
+        testee,
+        committed(Mode.OFF, indoor_air_temperature_deg_c),
+        100,
+        is_heating_season=is_heating_season,
+    )
+
+    assert decided.mode == expected_mode
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ["is_heating_season", "expected_signal"],
+    [
+        (False, 0.0),
+        (True, AirConditionerController.MINIMUM_POWER_FRACTION),
+    ],
+)
+def test_the_simulate_pass_reads_the_heating_season_input(
+    is_heating_season: bool,
+    expected_signal: float,
+) -> None:
+    """The step values carry ``HeatingSeason`` into the idle start gate, in season and outside it."""
+    testee, stsv = given_wired_testee(is_heating_season=is_heating_season)
+    testee.i_save_state()
+    run_one_pass(testee, stsv, 0, 19.0)
+    testee.i_save_state()
+
+    signal = run_one_pass(testee, stsv, 1, 19.0)
+
+    assert signal == pytest.approx(expected_signal)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ["committed_mode", "indoor_air_temperature_deg_c", "timestep", "is_heating_season", "expected_mode"],
     [
         # Started at step 0 with a 15-step minimum runtime: held until step 15 whatever the air.
-        (Mode.HEATING, 30.0, 14, Mode.HEATING),
-        (Mode.HEATING, 30.0, 15, Mode.OFF),
-        (Mode.COOLING, 10.0, 14, Mode.COOLING),
-        (Mode.COOLING, 10.0, 15, Mode.OFF),
+        (Mode.HEATING, 30.0, 14, True, Mode.HEATING),
+        (Mode.HEATING, 30.0, 15, True, Mode.OFF),
+        (Mode.COOLING, 10.0, 14, False, Mode.COOLING),
+        (Mode.COOLING, 10.0, 15, False, Mode.OFF),
         # Stopped at step 0 with a 10-step minimum idle time: held off until step 10.
-        (Mode.OFF, 0.0, 9, Mode.OFF),
-        (Mode.OFF, 0.0, 10, Mode.HEATING),
-        (Mode.OFF, 40.0, 9, Mode.OFF),
-        (Mode.OFF, 40.0, 10, Mode.COOLING),
+        (Mode.OFF, 0.0, 9, True, Mode.OFF),
+        (Mode.OFF, 0.0, 10, True, Mode.HEATING),
+        (Mode.OFF, 40.0, 9, False, Mode.OFF),
+        (Mode.OFF, 40.0, 10, False, Mode.COOLING),
     ],
 )
 def test_minimum_runtime_and_idle_time_hold_the_mode(
     committed_mode: Mode,
     indoor_air_temperature_deg_c: float,
     timestep: int,
+    is_heating_season: bool,
     expected_mode: Mode,
 ) -> None:
     """The unit keeps running for the minimum runtime and stays off for the minimum idle time."""
@@ -181,6 +255,7 @@ def test_minimum_runtime_and_idle_time_hold_the_mode(
         testee,
         committed(committed_mode, indoor_air_temperature_deg_c, AirConditionerController.MINIMUM_POWER_FRACTION),
         timestep,
+        is_heating_season=is_heating_season,
     )
 
     assert decided.mode == expected_mode
@@ -196,18 +271,18 @@ def test_minimum_runtime_and_idle_time_count_from_the_step_the_unit_started_and_
     75, 10 steps after its stop.
     """
     testee = given_default_testee({"minimum_runtime_s": 60 * 15, "minimum_idle_time_s": 60 * 10})
-    state = ThermostatBand.decide(testee, committed(Mode.OFF, 19.0), 50)
+    state = ThermostatBand.decide(testee, committed(Mode.OFF, 19.0), 50, is_heating_season=True)
     assert state.mode == Mode.HEATING
 
     modes_on_hot_air: List[Mode] = []
     for timestep in range(51, 66):
         state.indoor_air_temperature_deg_c = 30.0
-        state = ThermostatBand.decide(testee, state, timestep)
+        state = ThermostatBand.decide(testee, state, timestep, is_heating_season=True)
         modes_on_hot_air.append(state.mode)
     modes_on_cold_air: List[Mode] = []
     for timestep in range(66, 76):
         state.indoor_air_temperature_deg_c = 0.0
-        state = ThermostatBand.decide(testee, state, timestep)
+        state = ThermostatBand.decide(testee, state, timestep, is_heating_season=True)
         modes_on_cold_air.append(state.mode)
 
     assert modes_on_hot_air == [Mode.HEATING] * 14 + [Mode.OFF]
@@ -245,7 +320,9 @@ def test_power_ramps_by_the_distance_from_the_set_point_it_holds(
 
     decided = ThermostatBand.decide(
         testee,
-        committed(committed_mode, indoor_air_temperature_deg_c, committed_power_fraction), 100
+        committed(committed_mode, indoor_air_temperature_deg_c, committed_power_fraction),
+        100,
+        is_heating_season=True,
     )
 
     assert decided.power_fraction == pytest.approx(expected_power_fraction)
@@ -268,7 +345,12 @@ def test_a_unit_back_inside_the_band_ramps_down_before_it_stops(
     """Soft stop: above the minimum power the unit keeps running and ramps its power down."""
     testee = given_default_testee()
 
-    decided = ThermostatBand.decide(testee, committed(committed_mode, indoor_air_temperature_deg_c, 0.7), 100)
+    decided = ThermostatBand.decide(
+        testee,
+        committed(committed_mode, indoor_air_temperature_deg_c, 0.7),
+        100,
+        is_heating_season=committed_mode == Mode.HEATING,
+    )
 
     assert decided.mode == committed_mode
     assert decided.power_fraction == pytest.approx(expected_power_fraction)
@@ -289,7 +371,9 @@ def test_the_soft_stop_ends_within_the_bound(committed_mode: Mode, indoor_air_te
     state = committed(committed_mode, indoor_air_temperature_deg_c, 1.0)
     powers: List[float] = []
     for timestep in range(100, 200):
-        state = ThermostatBand.decide(testee, state, timestep)
+        state = ThermostatBand.decide(
+            testee, state, timestep, is_heating_season=committed_mode == Mode.HEATING
+        )
         if state.mode == Mode.OFF:
             break
         powers.append(state.power_fraction)
@@ -352,8 +436,8 @@ def test_decide_leaves_the_committed_state_untouched_and_waits_for_a_first_sampl
     testee = given_default_testee()
     committed_state = committed(Mode.OFF, 10.0)
 
-    ThermostatBand.decide(testee, committed_state, 100)
-    unsampled = ThermostatBand.decide(testee, committed(Mode.OFF, None), 100)
+    ThermostatBand.decide(testee, committed_state, 100, is_heating_season=True)
+    unsampled = ThermostatBand.decide(testee, committed(Mode.OFF, None), 100, is_heating_season=True)
 
     assert committed_state.mode == Mode.OFF
     assert committed_state.power_fraction == 0.0
@@ -373,18 +457,35 @@ def test_signal_is_the_power_fraction_signed_by_mode(mode: Mode, power_fraction:
     assert AirConditionerController.get_signed_power_fraction(state) == expected_signal
 
 
+@pytest.mark.base
+def test_the_controller_reads_the_heating_season_from_the_heating_curve() -> None:
+    """The controller's default connection reads ``HeatingSeason`` of the ``HeatingCurveController`` as a mandatory input."""
+    (connection,) = AirConditionerController.get_default_connections_from_heating_curve()
+    testee = given_default_testee()
+
+    assert connection.target_input_name == AirConditionerController.HeatingSeason
+    assert connection.source_class_name == HeatingCurveController.get_classname()
+    assert connection.source_output_name == HeatingCurveController.HeatingSeason
+    assert testee.heating_season_channel.is_mandatory
+    registered = testee.default_connections[HeatingCurveController.get_classname()]
+    assert registered == [connection]
+
+
 def given_wired_testee(
     config_overwrite: Optional[Dict[str, Any]] = None,
     seconds_per_timestep: int = 60,
+    is_heating_season: bool = True,
 ) -> Tuple[AirConditionerController, component.SingleTimeStepValues]:
-    """Builds a controller whose inputs read slots 0, 2 and 3 of a four-slot step-values array.
+    """Builds a controller whose inputs read slots 0, 2, 3 and 4 of a five-slot step-values array.
 
-    Slot 0 stands for the building's indoor air temperature, slot 1 is the controller's signal, and slots 2 and 3
-    hold the room thermostat's effective heating and cooling set points, the :class:`ThermostatBand`.
+    Slot 0 stands for the building's indoor air temperature, slot 1 is the controller's signal, slots 2 and 3
+    hold the room thermostat's effective heating and cooling set points, the :class:`ThermostatBand`, and slot 4
+    holds the heating curve's heating season.
 
     Args:
         config_overwrite: Configuration fields to set after the preset, by name.
         seconds_per_timestep: The step length, in s.
+        is_heating_season: Whether the step is inside the heating season.
 
     Returns:
         The controller and the step values it reads from and writes to.
@@ -400,8 +501,8 @@ def given_wired_testee(
     indoor_air_temperature_output.global_index = 0
     testee.indoor_air_temperature_channel.source_output = indoor_air_temperature_output
     testee.operation_modulating_signal_channel.global_index = 1
-    stsv = component.SingleTimeStepValues(4)
-    for slot, (channel, field_name, temperature_in_celsius) in enumerate(
+    stsv = component.SingleTimeStepValues(5)
+    for slot, (channel, field_name, value) in enumerate(
         (
             (
                 testee.effective_set_heating_temperature_channel,
@@ -425,7 +526,17 @@ def given_wired_testee(
         )
         band_output.global_index = slot
         channel.source_output = band_output
-        stsv.values[slot] = temperature_in_celsius
+        stsv.values[slot] = value
+    heating_season_output = component.ComponentOutput(
+        "FakeHeatingCurve",
+        "HeatingSeason",
+        loadtypes.LoadTypes.ANY,
+        loadtypes.Units.BINARY,
+        component_id=ComponentID("FakeHeatingCurve"),
+    )
+    heating_season_output.global_index = 4
+    testee.heating_season_channel.source_output = heating_season_output
+    stsv.values[4] = 1.0 if is_heating_season else 0.0
     return testee, stsv
 
 
@@ -531,11 +642,19 @@ class SmallBuilding:
 
 @pytest.mark.base
 @pytest.mark.parametrize(
-    ["outside_temperature_deg_c", "start_temperature_deg_c", "held_temperature_deg_c"],
-    [(5.0, 21.0, 20.0), (12.0, 19.0, 20.0), (32.0, 23.0, 24.0), (38.0, 26.0, 24.0)],
+    ["outside_temperature_deg_c", "start_temperature_deg_c", "held_temperature_deg_c", "is_heating_season"],
+    [
+        (5.0, 21.0, 20.0, True),
+        (12.0, 19.0, 20.0, True),
+        (32.0, 23.0, 24.0, False),
+        (38.0, 26.0, 24.0, False),
+    ],
 )
 def test_closed_loop_holds_the_set_point(
-    outside_temperature_deg_c: float, start_temperature_deg_c: float, held_temperature_deg_c: float
+    outside_temperature_deg_c: float,
+    start_temperature_deg_c: float,
+    held_temperature_deg_c: float,
+    is_heating_season: bool,
 ) -> None:
     """Against a steady load the indoor air settles within 0.05 K of the set point it holds.
 
@@ -544,7 +663,10 @@ def test_closed_loop_holds_the_set_point(
     distance away; the ramp leaves no such droop. The preset's minimum times apply, and in
     every step both passes send the same signal.
     """
-    testee, stsv = given_wired_testee({"minimum_runtime_s": 1800.0, "minimum_idle_time_s": 900.0})
+    testee, stsv = given_wired_testee(
+        {"minimum_runtime_s": 1800.0, "minimum_idle_time_s": 900.0},
+        is_heating_season=is_heating_season,
+    )
     building = SmallBuilding(start_temperature_deg_c)
     indoor_air_temperature_deg_c = start_temperature_deg_c
     last_six_hours: List[float] = []
@@ -566,14 +688,20 @@ def test_closed_loop_holds_the_set_point(
 @pytest.mark.base
 @pytest.mark.parametrize("seconds_per_timestep", [900, 3600])
 @pytest.mark.parametrize(
-    ["outside_temperature_deg_c", "start_temperature_deg_c", "held_temperature_deg_c"],
-    [(5.0, 21.0, 20.0), (12.0, 19.0, 20.0), (32.0, 23.0, 24.0), (38.0, 26.0, 24.0)],
+    ["outside_temperature_deg_c", "start_temperature_deg_c", "held_temperature_deg_c", "is_heating_season"],
+    [
+        (5.0, 21.0, 20.0, True),
+        (12.0, 19.0, 20.0, True),
+        (32.0, 23.0, 24.0, False),
+        (38.0, 26.0, 24.0, False),
+    ],
 )
 def test_closed_loop_holds_the_set_point_at_15_minute_and_hourly_steps(
     seconds_per_timestep: int,
     outside_temperature_deg_c: float,
     start_temperature_deg_c: float,
     held_temperature_deg_c: float,
+    is_heating_season: bool,
 ) -> None:
     """At 900 s and 3600 s steps the air settles within 0.05 K of the set point, with a steady signal and one start.
 
@@ -587,7 +715,9 @@ def test_closed_loop_holds_the_set_point_at_15_minute_and_hourly_steps(
     are shorter than a step and act as none).
     """
     testee, stsv = given_wired_testee(
-        {"minimum_runtime_s": 1800.0, "minimum_idle_time_s": 900.0}, seconds_per_timestep
+        {"minimum_runtime_s": 1800.0, "minimum_idle_time_s": 900.0},
+        seconds_per_timestep,
+        is_heating_season=is_heating_season,
     )
     unit_capacity_in_watt = (
         SmallBuilding.AIR_CONDITIONED_HOUSE_FULL_POWER_AIR_RISE_IN_KELVIN / SmallBuilding.AIR_RISE_IN_KELVIN_PER_WATT

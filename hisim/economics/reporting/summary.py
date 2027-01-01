@@ -535,7 +535,11 @@ def _decision_content_key(decision) -> Tuple:
                 round(award.upfront_amount.best_estimate, 2),
                 round(views.award_total_amount(award).best_estimate, 2),
                 award.payout_kind.value,
-                tuple(slot for slot, bound in award.caps_binding_per_slot.items() if bound),
+                (
+                    tuple(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound)
+                    if award.caps_binding_per_slot is not None
+                    else ()
+                ),
             )
             for award in decision.applied
         ),

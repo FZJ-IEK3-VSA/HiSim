@@ -12,7 +12,6 @@ from typing import ClassVar, List
 from dataclasses_json import dataclass_json
 from hisim import component as cp
 from hisim import loadtypes as lt
-from hisim.components.generic_chp import controller
 from hisim.simulationparameters import SimulationParameters
 from hisim.config import (
     ComponentID,
@@ -51,7 +50,7 @@ class CHPConfig(ConfigBase):
     rather than left at the preset's numbers.
     """
 
-    MAIN_CLASS = "hisim.components.generic_chp.chp.SimpleCHP"
+    MAIN_CLASS = "hisim.components.generic_chp.SimpleCHP"
 
     #: Share of the fuel energy a gas-driven CHP delivers as heat and electricity together.
     GAS_OVERALL_EFFICIENCY: ClassVar[float] = 0.5
@@ -320,17 +319,17 @@ class SimpleCHP(cp.PhysicsComponent):
     ) -> List[cp.ComponentConnection]:
         """Sets default connections of the controller in the Fuel Cell / CHP."""
 
-        controller_classname = controller.L1CHPController.get_classname()
+        controller_classname = "L1CHPController"
         return [
             cp.ComponentConnection(
                 SimpleCHP.CHPControllerOnOffSignal,
                 controller_classname,
-                controller.L1CHPController.CHPControllerOnOffSignal,
+                "CHPControllerOnOffSignal",
             ),
             cp.ComponentConnection(
                 SimpleCHP.CHPControllerHeatingModeSignal,
                 controller_classname,
-                controller.L1CHPController.CHPControllerHeatingModeSignal,
+                "CHPControllerHeatingModeSignal",
             ),
         ]
 

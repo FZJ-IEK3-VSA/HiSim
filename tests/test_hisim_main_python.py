@@ -47,8 +47,9 @@ SIMULATION_PARAMS_OBJECT = SimulationParameters.one_day_only(2021, 60)
 # initialize_from_python
 # ---------------------------------------------------------------------------
 # The five initialize_from_python tests below each build a whole system setup through the
-# entry point, load profile and all: minutes, not the seconds `base` promises. They sit in
-# `extendedbase2` together because they share the LoadProfileGenerator cache warm-up; the two
+# entry point. They only initialize: no timestep runs and the occupancy profile is loaded on
+# demand, so the setup's full-year default parameters cost no simulated time and no shorter
+# period is needed. They stay in `extendedbase2` as whole-system-setup builds; the two
 # argument-validation tests further down touch none of that and stay `base`. See pytest.ini.
 @pytest.mark.extendedbase2
 def test_initialize_from_python_without_optional_arguments():
@@ -94,7 +95,12 @@ def test_the_scenario_name_and_the_description_reach_post_processing(tmp_path):
 
 @pytest.mark.extendedbase2
 def test_initialize_from_python_with_module_config():
-    """Initialize from python with python module and module config."""
+    """Initialize from python with python module and module config.
+
+    Catches initialization with a supplied module-config path failing to return a simulator;
+    initialization runs no timestep and reads no load profile, so the setup's full-year window
+    is not a cost here.
+    """
     simulator = hisim_main.initialize_from_python(
         PYTHON_SETUP,
         my_module_config=MODULE_CONFIG,

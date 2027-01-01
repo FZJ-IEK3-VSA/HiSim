@@ -57,7 +57,7 @@ components:
       - ModulatingBoilerController
       - SimpleHotWaterStorage
   Building:
-    class: hisim.components.building.building.Building
+    class: hisim.components.building.Building
     preset: german_single_family_home
     config:
       weather_identity: Aachen/DWD_TRY/weather/test-reference-years_1995-2012_1-location/data_processed/aachen_center

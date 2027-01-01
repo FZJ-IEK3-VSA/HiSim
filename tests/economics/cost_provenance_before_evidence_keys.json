@@ -1,0 +1,51 @@
+{
+  "BROWNFIELD_GROSS": {
+    "records": [
+      {
+        "parameter": "devices_DE.HEAT_PUMP@2026.specific_investment",
+        "value": {
+          "min": 1100.0,
+          "best_estimate": 1500.0,
+          "max": 2100.0
+        },
+        "origin": "DATABASE_ENTRY",
+        "data_file": "devices_DE.json#devices_DE.HEAT_PUMP@2026",
+        "source_ids": [
+          "src_ai_estimates"
+        ],
+        "detail": null
+      },
+      {
+        "parameter": "devices_DE.HEAT_PUMP@2026.service_life_in_years",
+        "value": 18.0,
+        "origin": "DATABASE_ENTRY",
+        "data_file": "devices_DE.json#devices_DE.HEAT_PUMP@2026",
+        "source_ids": [
+          "src_ai_estimates"
+        ],
+        "detail": null
+      },
+      {
+        "parameter": "energy_prices_DE.PELLETS@2024.working_price_in_euro_per_kwh",
+        "value": 0.05571,
+        "origin": "DATABASE_ENTRY",
+        "data_file": "energy_prices_DE.json#energy_prices_DE.PELLETS@2024",
+        "source_ids": [
+          "src_opex_13",
+          "src_opex_22",
+          "src_opex_8",
+          "src_opex_11"
+        ],
+        "detail": null
+      },
+      {
+        "parameter": "simulation.ELECTRICITY.energy_bought",
+        "value": 3512.25,
+        "origin": "SIMULATION_OUTPUT",
+        "data_file": null,
+        "source_ids": [],
+        "detail": "annualized from simulated fraction 1.0000"
+      }
+    ]
+  }
+}

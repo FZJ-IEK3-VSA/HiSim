@@ -24,7 +24,7 @@ from hisim.economics.presentation_style import (
     squarified_layout,
 )
 from hisim.economics.results import LifecycleCostResult, VariantComparison
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, UncertainValue
 
 
 from hisim.economics.reporting.summary import _band_str, _fmt
@@ -293,12 +293,12 @@ def _cumulative_npv_svg(result: LifecycleCostResult) -> str:
         The complete `<svg>` element.
     """
     cumulative = views.cumulative_discounted_cost_series(result)
-    years = list(range(len(cumulative[Slot.BEST_ESTIMATE])))
+    years = list(range(len(cumulative.best_estimate)))
     return _xy_lines_svg(
         series=[(f"NPV {_band_str(result.total_npv_in_euro)}",
-                 list(zip(years, cumulative[Slot.BEST_ESTIMATE])), "var(--g0)", 2.2, "")],
-        bands=[(list(zip(years, cumulative[Slot.LOW])),
-                list(zip(years, cumulative[Slot.HIGH])), "var(--g0)")],
+                 list(zip(years, cumulative.best_estimate)), "var(--g0)", 2.2, "")],
+        bands=[(list(zip(years, cumulative.low)),
+                list(zip(years, cumulative.high)), "var(--g0)")],
         y_label="cumulative discounted cost [EUR] - ends at the NPV",
     )
 
@@ -491,18 +491,20 @@ def _payback_svg(comparison: VariantComparison) -> str:
     """Return the comparison's payback curve per band slot; the year it stays above zero from is the printed payback.
 
     The curve is `comparison.cumulative_discounted_savings_in_euro`, the same array `discounted_payback_years` comes
-    from, so drawing and number agree.
+    from, so drawing and number agree. Returns an empty string when the comparison carries no curve in any world.
     """
-    series = {
-        name: comparison.cumulative_discounted_savings_in_euro[slot]
-        for name, slot in (("min", "low"), ("best_estimate", "best_estimate"), ("max", "high"))
-        if slot in comparison.cumulative_discounted_savings_in_euro
-    }
-    if not series:
+    curves = comparison.cumulative_discounted_savings_in_euro
+    style_by_slot = PerSlot(
+        low=("var(--g0)", 1.2, ' stroke-dasharray="5 4"', "LOW world"),
+        best_estimate=("var(--g0)", 2.5, "", "expected"),
+        high=("var(--g0)", 1.2, ' stroke-dasharray="2 4"', "HIGH world"),
+    )
+    series_list = [(values, style) for values, style in zip(curves.values(), style_by_slot.values()) if values]
+    if not series_list:
         return ""
-    horizon = max(len(values) for values in series.values()) - 1
-    top_value = max(max(values) for values in series.values())
-    low_value = min(min(values) for values in series.values())
+    horizon = max(len(values) for values, _style in series_list) - 1
+    top_value = max(max(values) for values, _style in series_list)
+    low_value = min(min(values) for values, _style in series_list)
     width, height, left, top, bottom = 860, 240, 70, 14, 28
     scale = (height - top - bottom) / max(top_value - low_value, 1e-9)
     step = (width - left - 20) / max(horizon, 1)
@@ -512,19 +514,15 @@ def _payback_svg(comparison: VariantComparison) -> str:
 
     parts = _svg_open(width, height)
     parts.append(_hline(left, width - 10, to_y(0.0), "var(--baseline)"))
-    styles = {"best_estimate": ("var(--g0)", 2.5, ""), "min": ("var(--g0)", 1.2, ' stroke-dasharray="5 4"'),
-              "max": ("var(--g0)", 1.2, ' stroke-dasharray="2 4"')}
     # By world, not optimistic/pessimistic: which world saves most depends on which uncertainty
     # dominates the savings.
-    labels = {"best_estimate": "expected", "min": "LOW world", "max": "HIGH world"}
-    for slot_name, values in series.items():
-        color, stroke_width, dash = styles[slot_name]
+    for values, (color, stroke_width, dash, label) in series_list:
         points = " ".join(f"{left + year * step:.1f},{to_y(value):.1f}" for year, value in enumerate(values))
         parts.append(
             f'<polyline points="{points}" fill="none" stroke="{color}" stroke-width="{stroke_width}"{dash}>'
-            f"<title>cumulative discounted savings - {labels[slot_name]}</title></polyline>"
+            f"<title>cumulative discounted savings - {label}</title></polyline>"
         )
-        parts.append(_text(left + horizon * step + 4, to_y(values[-1]) + 4, labels[slot_name].split(" ")[0], 9,
+        parts.append(_text(left + horizon * step + 4, to_y(values[-1]) + 4, label.split(" ")[0], 9,
                            "start", "var(--muted)"))
     for year in range(0, horizon + 1, max(1, horizon // 10)):
         parts.append(_text(left + year * step, height - 10, str(year), 10, "middle", "var(--muted)"))

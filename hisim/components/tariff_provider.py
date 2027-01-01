@@ -182,8 +182,9 @@ class TariffProvider(cp.DataSourceComponent):
         self.contract: TariffContract = self._load_contract(config.tariff_contract_id)
         validate_billing_interval(my_simulation_parameters.seconds_per_timestep, self.contract)
         self._price_series: Optional[List[float]] = None
-        self._peak_so_far_in_kw: float = 0.0
-        self._saved_peak_in_kw: float = 0.0
+        # Public (no leading underscore) so StateSnapshot records them for trace replay.
+        self.peak_so_far_in_kw: float = 0.0
+        self.saved_peak_in_kw: float = 0.0
         self._timesteps_per_billing_period: Optional[int] = None
 
         self.electricity_from_grid_input: cp.ComponentInput = self.add_input(
@@ -389,14 +390,14 @@ class TariffProvider(cp.DataSourceComponent):
             if capacity.kind == CapacityChargeKind.MONTHLY_PEAK and self._timesteps_per_billing_period:
                 steps_per_month = max(1, self.my_simulation_parameters.timesteps // 12)
                 if timestep % steps_per_month == 0:
-                    self._peak_so_far_in_kw = 0.0
+                    self.peak_so_far_in_kw = 0.0
             # Compared against the peak *before* this timestep is folded in: at or above it, one
             # more kilowatt raises the billed peak and costs the capacity price; below it, extra
             # load is free. The restore in `i_restore_state` puts the pre-timestep peak back, so
             # every convergence iteration of a timestep answers the same question.
-            sets_new_peak = power_in_kw >= self._peak_so_far_in_kw
-            self._peak_so_far_in_kw = max(self._peak_so_far_in_kw, power_in_kw)
-            stsv.set_output_value(self.peak_so_far_output, self._peak_so_far_in_kw)
+            sets_new_peak = power_in_kw >= self.peak_so_far_in_kw
+            self.peak_so_far_in_kw = max(self.peak_so_far_in_kw, power_in_kw)
+            stsv.set_output_value(self.peak_so_far_output, self.peak_so_far_in_kw)
             stsv.set_output_value(
                 self.capacity_charge_output,
                 capacity.price_in_euro_per_kw.best_estimate if sets_new_peak else 0.0,
@@ -413,7 +414,7 @@ class TariffProvider(cp.DataSourceComponent):
         Everything else — the prices, the resampled series, the contract — is either derived from
         the timestep index or immutable for the whole run.
         """
-        self._saved_peak_in_kw = self._peak_so_far_in_kw
+        self.saved_peak_in_kw = self.peak_so_far_in_kw
 
     def i_restore_state(self) -> None:
         """Restores the peak tracker.
@@ -422,7 +423,7 @@ class TariffProvider(cp.DataSourceComponent):
         Without this, a grid draw seen in a discarded iteration would raise the period peak
         permanently and make a peak-shaving controller pay for a load that never happened.
         """
-        self._peak_so_far_in_kw = self._saved_peak_in_kw
+        self.peak_so_far_in_kw = self.saved_peak_in_kw
 
     def i_doublecheck(self, timestep: int, stsv: cp.SingleTimeStepValues) -> None:
         """Nothing to double check.

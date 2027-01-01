@@ -26,7 +26,7 @@ from hisim.components import generic_electric_heating
 from hisim.components import generic_electrolyzer_and_h2_storage
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
 from hisim.components import simple_water_storage
-from hisim.components.configuration import HouseholdWarmWaterDemandConfig
+from hisim.components.shared import HouseholdWarmWaterDemandConfig
 from hisim.config import ComponentID, SizingContext
 from hisim.simulationparameters import SimulationParameters
 
@@ -34,7 +34,8 @@ from hisim.simulationparameters import SimulationParameters
 class StartValues:
     """The simulation parameters and the arithmetic every start-value test shares."""
 
-    #: A PV peak power to size the house battery against, in W; any positive value builds a battery.
+    #: A PV peak power to size the house battery against, in W, beside a yearly household consumption;
+    #: any positive pair builds a battery.
     PV_PEAK_POWER_IN_WATT = 10_000.0
     #: The largest and the smallest heat output to size the boiler's controller against, in W; any positive pair
     #: builds a controller.
@@ -97,6 +98,7 @@ def test_the_house_battery_starts_half_charged() -> None:
     assert advanced_battery_bslib.Battery.INITIAL_STATE_OF_CHARGE == 0.5
     config = advanced_battery_bslib.BatteryConfig.preset_sized_to_pv("Battery").resolve(
         SizingContext(
+            household_electricity_consumption_in_kwh_per_year=4_000.0,
             pv_peak_power_in_watt=(StartValues.PV_PEAK_POWER_IN_WATT,),
             technical_room_location=lt.InstallationLocation.UNHEATED_SPACE,
         )

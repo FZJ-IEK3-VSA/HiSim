@@ -39,7 +39,6 @@ from hisim.economics.carriers import EnergyCarrier, EnergyFlowRole, bill_subject
 from hisim.economics.catalog_entries import CostDataError
 from hisim.economics.numerics import bisect_root
 from hisim.economics.results import (
-    AnywayBasisKinds,
     EvaluationMatrix,
     LifecycleCostResult,
     ModernizationLevySummary,
@@ -54,11 +53,13 @@ from hisim.economics.timeline import (
     Actor,
     CashFlowEntry,
     CategoryRules,
+    CategorySpecs,
     CostCategory,
+    FlowCounterparty,
     SubjectKind,
     discount_factor,
 )
-from hisim.economics.uncertainty import Slot, UncertainValue
+from hisim.economics.uncertainty import PerSlot, Slot, UncertainValue
 
 
 class ViewCategories:
@@ -73,13 +74,13 @@ class ViewCategories:
     #: agree on what a bill is.
     BILL_CATEGORIES = CategoryRules.BILL_CATEGORIES
 
-    #: The year-0 build-up steps, in the order the investment waterfall shows them.
-    YEAR_ZERO_CATEGORIES = (
-        CostCategory.INVESTMENT,
-        CostCategory.PLANNING,
-        CostCategory.REMOVAL,
-        CostCategory.SUBSIDY,
-        CostCategory.LOAN_DISBURSEMENT,
+    #: The year-0 build-up steps, in the order the investment waterfall shows them, derived from
+    #: `timeline.CategorySpecs.BY_CATEGORY`.
+    YEAR_ZERO_CATEGORIES = tuple(
+        sorted(
+            (category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.year_zero_order is not None),
+            key=lambda category: CategorySpecs.BY_CATEGORY[category].year_zero_order or 0,
+        )
     )
 
 
@@ -155,7 +156,7 @@ def fold_category_matrix(
 
 # ---------------------------------------------------------------------------- time series
 
-def cumulative_discounted_cost_series(result: LifecycleCostResult) -> Dict[Slot, List[float]]:
+def cumulative_discounted_cost_series(result: LifecycleCostResult) -> PerSlot[List[float]]:
     """Return the cumulative discounted cost per slot over years 0..T (index = year).
 
     A slot is one of the three band values (minimum, best estimate, maximum). The last point of each series is that
@@ -163,21 +164,21 @@ def cumulative_discounted_cost_series(result: LifecycleCostResult) -> Dict[Slot,
     """
     horizon = result.parameters.observation_period_in_years
     interest = result.parameters.interest_rate
-    per_year: Dict[Slot, List[float]] = {slot: [0.0] * (horizon + 1) for slot in Slot}
-    for entry in result.scoped_timeline().entries:
-        if 0 <= entry.year <= horizon:
-            factor = discount_factor(interest, entry.year)
-            for slot in Slot:
-                per_year[slot][entry.year] += entry.amount_in_euro.slot(slot) * factor
-    series: Dict[Slot, List[float]] = {}
-    for slot, values in per_year.items():
+    entries = result.scoped_timeline().entries
+
+    def one_world(slot: Slot) -> List[float]:
+        per_year = [0.0] * (horizon + 1)
+        for entry in entries:
+            if 0 <= entry.year <= horizon:
+                per_year[entry.year] += entry.amount_in_euro.slot(slot) * discount_factor(interest, entry.year)
         running = 0.0
         curve: List[float] = []
-        for value in values:
+        for value in per_year:
             running += value
             curve.append(running)
-        series[slot] = curve
-    return series
+        return curve
+
+    return PerSlot(Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH).map(one_world)
 
 
 def nominal_annual_matrix_by_category(
@@ -695,7 +696,7 @@ def describe_award(award: SubsidyAward) -> AwardPresentation:
         The renderable form; `total_in_euro` is None only for the kinds without a euro amount.
     """
     total = award_total_amount(award)
-    caps = tuple(slot for slot, bound in award.caps_binding_per_slot.items() if bound)
+    caps = tuple(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound) if award.caps_binding_per_slot is not None else ()
     note = ""
     if award.payout_kind == PayoutKind.TAX_CREDIT_SCHEDULE:
         note = f"tax credit paid over {len(award.schedule_amounts)} years"
@@ -786,7 +787,7 @@ def award_cap_verdict(award: SubsidyAward, binding: Optional[Tuple[str, ...]] = 
     slots = (
         binding
         if binding is not None
-        else tuple(slot for slot, bound in award.caps_binding_per_slot.items() if bound)
+        else (tuple(slot.value for slot, bound in award.caps_binding_per_slot.items() if bound) if award.caps_binding_per_slot is not None else ())
     )
     if slots:
         return (
@@ -900,50 +901,32 @@ class FlowCounterparties:
     """
 
     #: Contractors and vendors: the capital side, including the residual value written back.
-    MARKET = "market"
+    MARKET = FlowCounterparty.MARKET
     #: Energy, maintenance, fixed operation and insurance suppliers.
-    SUPPLIERS = "suppliers"
+    SUPPLIERS = FlowCounterparty.SUPPLIERS
     #: Taxes, carbon charges and public support.
-    STATE = "state"
+    STATE = FlowCounterparty.STATE
     #: The lender: disbursement in, debt service out.
-    BANK = "bank"
+    BANK = FlowCounterparty.BANK
     #: The buyer of exported electricity.
-    GRID_OPERATOR = "grid operator"
+    GRID_OPERATOR = FlowCounterparty.GRID_OPERATOR
 
-    #: Cost category -> counterparty node. Total over the categories that are not transfers;
-    #: anything missing is a defect and raises (see `counterparty_of`).
+    #: Cost category -> counterparty node, derived from `timeline.CategorySpecs.BY_CATEGORY`. The one transfer
+    #: category has no external counterparty and is listed in `TRANSFER_CATEGORIES` instead.
     BY_CATEGORY: Dict[CostCategory, str] = {
-        CostCategory.INVESTMENT: MARKET,
-        CostCategory.PLANNING: MARKET,
-        CostCategory.REMOVAL: MARKET,
-        CostCategory.REPLACEMENT: MARKET,
-        CostCategory.RESIDUAL_VALUE: MARKET,
-        CostCategory.ANYWAY_COST_CREDIT: MARKET,
-        # The §4.2 sinking fund pre-funds a future purchase from the market; it is money set
-        # aside rather than paid out, and the market end is where it is destined.
-        CostCategory.REPLACEMENT_RESERVE: MARKET,
-        CostCategory.MAINTENANCE: SUPPLIERS,
-        CostCategory.FIXED_OPERATION: SUPPLIERS,
-        CostCategory.ENERGY_WORKING: SUPPLIERS,
-        CostCategory.ENERGY_STANDING: SUPPLIERS,
-        CostCategory.ENERGY_CAPACITY_CHARGE: SUPPLIERS,
-        CostCategory.ENERGY_CO2_PRICE: STATE,
-        # A macroeconomic damage charge is not a payment at all; society is the counterparty, and
-        # "state" is the node that stands for it here (the perspective that carries it says so).
-        CostCategory.CO2_DAMAGE: STATE,
-        CostCategory.SUBSIDY: STATE,
-        CostCategory.LOAN_DISBURSEMENT: BANK,
-        CostCategory.LOAN_INTEREST: BANK,
-        CostCategory.LOAN_PRINCIPAL: BANK,
-        CostCategory.FEED_IN_REVENUE: GRID_OPERATOR,
+        category: spec.actor_flow_counterparty
+        for category, spec in CategorySpecs.BY_CATEGORY.items()
+        if spec.actor_flow_counterparty is not None
     }
 
     #: Categories booked as *matched pairs* between two payers by the allocation rulesets. They
     #: are drawn payer-to-payer instead of as two external stubs, and the view validates that
     #: they net to zero across payers. This is the narrow, Sankey sense of
     #: "transfer" — both legs are on the timeline — and is deliberately *not*
-    #: `StatementPartitions.SOCIETY_TRANSFER_CATEGORIES`, which is the wider macroeconomic sense.
-    TRANSFER_CATEGORIES = frozenset({CostCategory.MODERNIZATION_LEVY})
+    #: the wider macroeconomic sense in `StatementPartitions.SOCIETY_TRANSFER_CATEGORIES`.
+    TRANSFER_CATEGORIES = frozenset(
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.actor_flow_transfer
+    )
 
     #: Ribbons smaller than this share of the gross flow volume are folded per node pair.
     SMALL_FLOW_SHARE = 0.005
@@ -955,15 +938,14 @@ class FlowCounterparties:
     def counterparty_of(cls, category: CostCategory) -> str:
         """Return the counterparty node of one category.
 
-        Raises `CostDataError` naming the category and this class if none is declared, since inventing a node would
-        misattribute real money.
+        A transfer category has no external counterparty and raises `CostDataError`: drawing it as an external stub
+        would misattribute real money.
         """
         counterparty = cls.BY_CATEGORY.get(category)
         if counterparty is None:
             raise CostDataError(
-                f"No actor-flow counterparty declared for cost category {category.value!r}; add it "
-                "to views.FlowCounterparties.BY_CATEGORY (or to TRANSFER_CATEGORIES if it is an "
-                "inter-actor transfer) before it can be drawn."
+                f"Cost category {category.value!r} is an inter-actor transfer and has no external "
+                "counterparty; draw its matched payer-to-payer pair from TRANSFER_CATEGORIES instead."
             )
         return counterparty
 
@@ -1141,31 +1123,12 @@ class LandlordStatementCategories:
     `ACCOUNTING_CREDIT_CATEGORIES` and `LABELS` for the other parties.
     """
 
-    ACCOUNTING_CREDIT_CATEGORIES = (CostCategory.RESIDUAL_VALUE, CostCategory.ANYWAY_COST_CREDIT)
-    #: Labels for the statement rows, so the table reads as a statement rather than as an enum
-    #: dump. A category with no entry here falls back to its own name.
-    LABELS = {
-        CostCategory.INVESTMENT: "investment paid",
-        CostCategory.PLANNING: "planning paid",
-        CostCategory.REMOVAL: "removal of the old system",
-        CostCategory.REPLACEMENT: "replacements paid",
-        CostCategory.MAINTENANCE: "maintenance paid",
-        CostCategory.FIXED_OPERATION: "fixed operation paid",
-        CostCategory.MODERNIZATION_LEVY: "levy income (from the tenant)",
-        CostCategory.SUBSIDY: "subsidies received",
-        CostCategory.ENERGY_WORKING: "energy, working price",
-        CostCategory.ENERGY_STANDING: "energy, standing charge",
-        CostCategory.ENERGY_CO2_PRICE: "energy, CO2 price",
-        CostCategory.ENERGY_CAPACITY_CHARGE: "energy, capacity charge",
-        CostCategory.REPLACEMENT_RESERVE: "replacement reserve paid in",
-        CostCategory.CO2_DAMAGE: "CO2 at damage cost",
-        CostCategory.FEED_IN_REVENUE: "feed-in revenue",
-        CostCategory.LOAN_INTEREST: "loan interest paid",
-        CostCategory.LOAN_PRINCIPAL: "loan principal repaid",
-        CostCategory.LOAN_DISBURSEMENT: "loan disbursed",
-        CostCategory.RESIDUAL_VALUE: "residual value at the horizon",
-        CostCategory.ANYWAY_COST_CREDIT: "anyway credit (avoided renovation)",
-    }
+    ACCOUNTING_CREDIT_CATEGORIES = tuple(
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.accounting_credit
+    )
+    #: Labels for the statement rows, derived from `timeline.CategorySpecs.BY_CATEGORY`, so the table reads
+    #: as a statement rather than as an enum dump.
+    LABELS = {category: spec.statement_label for category, spec in CategorySpecs.BY_CATEGORY.items()}
     #: The node id of the party the income Sankey centres on, and of the terminal node the
     #: leftover ribbon runs into.
     LANDLORD_NODE = "landlord"
@@ -1203,6 +1166,16 @@ class StatementPartition:
         return category in self.secondary_categories
 
 
+def _partition_label_overrides(partition_id: str) -> Dict[CostCategory, str]:
+    """Return the statement row label overrides one party takes from `timeline.CategorySpecs.BY_CATEGORY`."""
+    return {
+        category: label
+        for category, spec in CategorySpecs.BY_CATEGORY.items()
+        for party_id, label in spec.statement_label_overrides
+        if party_id == partition_id
+    }
+
+
 class StatementPartitions:
     """The four party statements the report publishes: owner-occupier, landlord, tenant and society.
 
@@ -1218,11 +1191,11 @@ class StatementPartitions:
     #: single category whose *both* legs are booked on the timeline and can be drawn payer to
     #: payer — a subsidy or a feed-in tariff is a transfer to society without the state's leg
     #: ever appearing as an entry.
-    SOCIETY_TRANSFER_CATEGORIES = (
-        CostCategory.SUBSIDY,
-        CostCategory.MODERNIZATION_LEVY,
-        CostCategory.FEED_IN_REVENUE,
-        CostCategory.ENERGY_CO2_PRICE,
+    SOCIETY_TRANSFER_CATEGORIES = tuple(
+        sorted(
+            (category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.society_transfer),
+            key=lambda category: CategorySpecs.BY_CATEGORY[category].society_transfer_order or 0,
+        )
     )
 
     LANDLORD = StatementPartition(
@@ -1238,14 +1211,10 @@ class StatementPartitions:
         primary_label="cash flows",
         secondary_label="accounting credits",
         secondary_categories=LandlordStatementCategories.ACCOUNTING_CREDIT_CATEGORIES,
-        labels={
-            # The two halves are separate rows rather than one netted figure: the prose speaks of
-            # "the investment net of subsidies", and the honest way to show a net is to show both
-            # numbers that make it.
-            CostCategory.INVESTMENT: "investment paid (gross)",
-            CostCategory.SUBSIDY: "subsidies received (deducted from the investment)",
-            CostCategory.MODERNIZATION_LEVY: "modernization levy",
-        },
+        # The two halves are separate rows rather than one netted figure: the prose speaks of
+        # "the investment net of subsidies", and the honest way to show a net is to show both
+        # numbers that make it.
+        labels=_partition_label_overrides("owner"),
     )
     TENANT = StatementPartition(
         id="tenant",
@@ -1253,14 +1222,7 @@ class StatementPartitions:
         primary_label="what the tenant pays",
         secondary_label="credits (none in this ledger)",
         secondary_categories=(),
-        labels={
-            CostCategory.MODERNIZATION_LEVY: "modernization levy (added to the rent)",
-            CostCategory.ENERGY_WORKING: "energy, working price",
-            CostCategory.ENERGY_STANDING: "energy, standing charge",
-            CostCategory.ENERGY_CO2_PRICE: "energy, CO2 price",
-            CostCategory.MAINTENANCE: "apportioned operating costs",
-            CostCategory.FIXED_OPERATION: "apportioned fixed operation",
-        },
+        labels=_partition_label_overrides("tenant"),
     )
     SOCIETY = StatementPartition(
         id="society",
@@ -1269,18 +1231,7 @@ class StatementPartitions:
         secondary_label="transfers",
         secondary_categories=SOCIETY_TRANSFER_CATEGORIES,
         secondary_is_transfer=True,
-        labels={
-            CostCategory.INVESTMENT: "hardware and installation",
-            CostCategory.REPLACEMENT: "replacements",
-            CostCategory.MAINTENANCE: "maintenance performed",
-            CostCategory.RESIDUAL_VALUE: "residual value at the horizon",
-            CostCategory.ANYWAY_COST_CREDIT: "anyway credit (avoided renovation)",
-            CostCategory.CO2_DAMAGE: "CO2 at damage cost",
-            CostCategory.SUBSIDY: "subsidies (transfer)",
-            CostCategory.MODERNIZATION_LEVY: "modernization levy (transfer)",
-            CostCategory.FEED_IN_REVENUE: "feed-in remuneration (transfer)",
-            CostCategory.ENERGY_CO2_PRICE: "CO2 price on the bill (transfer)",
-        },
+        labels=_partition_label_overrides("society"),
     )
 
 
@@ -1729,36 +1680,36 @@ def _fold_small_flows(flows: List[ActorFlow]) -> Tuple[List[ActorFlow], int, flo
 
 # ============================================================================ liquidity fan
 
-def band_zero_crossings(series_by_slot: Mapping[Any, List[float]]) -> Dict[Any, Optional[int]]:
+def band_zero_crossings(series_by_slot: PerSlot[List[float]]) -> PerSlot[Optional[int]]:
     """Return, per slot, the first year from which the series stays at or above zero to the horizon, or None.
 
     Calls `results.discounted_payback_year` per slot, so the chart and the printed payback year use the same rule
     (year 0 counts; a later fall below zero moves the year to the last re-entry; a series that ends below zero gives
-    None). Keys are the caller's: `Slot` members or the `"low"/"best_estimate"/"high"` strings of a
-    `VariantComparison`.
+    None).
 
     Returns:
-        One payback year per input key; None means the series does not end at or above zero.
+        One payback year per slot; None means the series does not end at or above zero.
     """
-    return {key: discounted_payback_year(series) for key, series in series_by_slot.items()}
+    return series_by_slot.map(discounted_payback_year)
 
 
-def cumulative_nominal_cost_series(result: LifecycleCostResult) -> Dict[Slot, List[float]]:
+def cumulative_nominal_cost_series(result: LifecycleCostResult) -> PerSlot[List[float]]:
     """Return the cumulative nominal cost per slot over years 0..T, the upper panel of the liquidity chart.
 
     A slot-wise running sum of `result.annual_cost_series_nominal_in_euro`; the last point is the slot's nominal
     lifetime cost and the highest point the deepest out-of-pocket position. Summing slot-wise is valid because each
     slot is one consistent world (all cheap, all expensive), not a confidence bound.
     """
-    series: Dict[Slot, List[float]] = {}
-    for slot in Slot:
+
+    def one_world(slot: Slot) -> List[float]:
         running = 0.0
         curve: List[float] = []
         for value in result.annual_cost_series_nominal_in_euro:
             running += value.slot(slot)
             curve.append(running)
-        series[slot] = curve
-    return series
+        return curve
+
+    return PerSlot(Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH).map(one_world)
 
 
 def worst_liquidity_position(result: LifecycleCostResult) -> Tuple[int, float]:
@@ -1769,7 +1720,7 @@ def worst_liquidity_position(result: LifecycleCostResult) -> Tuple[int, float]:
     Returns:
         `(year, cumulative nominal cost in euro)`, or `(0, 0.0)` for an empty series.
     """
-    curve = cumulative_nominal_cost_series(result)[Slot.BEST_ESTIMATE]
+    curve = cumulative_nominal_cost_series(result).best_estimate
     if not curve:
         return 0, 0.0
     worst_year = max(range(len(curve)), key=lambda year: curve[year])
@@ -1849,8 +1800,8 @@ def uncertainty_attribution(result: LifecycleCostResult) -> List[AttributionRow]
         )
     total = result.total_npv_in_euro
     for name, actual, expected in (
-        ("low", sum(row.low_delta_in_euro for row in shown), total.minimum - total.best_estimate),
-        ("high", sum(row.high_delta_in_euro for row in shown), total.maximum - total.best_estimate),
+        (Slot.LOW.value, sum(row.low_delta_in_euro for row in shown), total.minimum - total.best_estimate),
+        (Slot.HIGH.value, sum(row.high_delta_in_euro for row in shown), total.maximum - total.best_estimate),
     ):
         if abs(actual - expected) > ViewTolerances.RECONCILIATION_EPSILON:
             raise CostDataError(
@@ -2639,9 +2590,13 @@ def lifecycle_lanes(
     )
     if comparison is not None:
         # The range by value: which world pays back first is not a property of its slot.
-        envelope = PaybackEnvelope.of(
-            band_zero_crossings(comparison.cumulative_discounted_savings_in_euro)
-        )
+        curves = comparison.cumulative_discounted_savings_in_euro
+        if curves is None or any(not curve for curve in curves.values()):
+            raise CostDataError(
+                f"The comparison of perspective {comparison.perspective_id!r} carries no "
+                "complete cumulative savings curves, so the payback milestone cannot be drawn."
+            )
+        envelope = PaybackEnvelope.of(band_zero_crossings(curves))
         if envelope.earliest is not None:
             milestone_spans.append(
                 LaneSpan(
@@ -3234,7 +3189,7 @@ class WealthBenchmark:
     series_by_rate: Dict[float, List[float]]
     terminal_by_rate: Dict[float, float]
     parameter_rate: float
-    parameter_series_by_slot: Dict[Slot, List[float]]
+    parameter_series_by_slot: PerSlot[List[float]]
     #: Zero crossings of the terminal advantage *inside* the grid window, linearly interpolated.
     break_even_rates: List[float]
     #: Differential nominal flow per year (reference − variant), BEST_ESTIMATE slot, index = year.
@@ -3260,12 +3215,6 @@ class WealthBenchmark:
                 f"trajectories for {sorted(self.series_by_rate)} and terminals for "
                 f"{sorted(self.terminal_by_rate)}; a chart cannot place a trajectory whose rate "
                 "has no axis position, nor label an axis position that has no trajectory."
-            )
-        if set(self.parameter_series_by_slot) != set(Slot):
-            raise CostDataError(
-                f"The parameter-rate band carries slots {sorted(self.parameter_series_by_slot)} "
-                f"rather than all of {sorted(slot.value for slot in Slot)}; the banded line is "
-                "drawn from all three worlds or it is not a band."
             )
         trajectories: List[Tuple[str, List[float]]] = [
             (f"the {rate:.0%} trajectory", series) for rate, series in self.series_by_rate.items()
@@ -3293,7 +3242,7 @@ class WealthBenchmark:
         _check_future_value_identity(
             self.parameter_rate,
             horizon,
-            self.parameter_series_by_slot[Slot.BEST_ESTIMATE][-1],
+            self.parameter_series_by_slot.best_estimate[-1],
             self.differential_flow_in_euro,
             f"the parameter rate {self.parameter_rate:.2%}",
         )
@@ -3313,7 +3262,7 @@ class WealthBenchmark:
         Agrees in sign with the comparison bridge's NPV delta: if renovating has the lower present cost, the renovator
         ends up richer.
         """
-        return self.parameter_series_by_slot[Slot.BEST_ESTIMATE][-1]
+        return self.parameter_series_by_slot.best_estimate[-1]
 
 
 def _check_future_value_identity(
@@ -3385,16 +3334,14 @@ def wealth_benchmark(reference: LifecycleCostResult, variant: LifecycleCostResul
             series.append(sum(flows[j] * (1.0 + rate) ** (year - j) for j in range(year + 1)))
         return series
 
-    flows_by_slot = {slot: differential(slot) for slot in Slot}
-    best_estimate_flows = flows_by_slot[Slot.BEST_ESTIMATE]
+    flows_by_slot = PerSlot(Slot.LOW, Slot.BEST_ESTIMATE, Slot.HIGH).map(differential)
+    best_estimate_flows = flows_by_slot.best_estimate
     series_by_rate = {
         rate: future_value_series(best_estimate_flows, rate) for rate in WealthBenchmarkGrid.RATES
     }
     terminal_by_rate = {rate: series[-1] for rate, series in series_by_rate.items()}
     parameter_rate = variant.parameters.interest_rate
-    parameter_series = {
-        slot: future_value_series(flows_by_slot[slot], parameter_rate) for slot in Slot
-    }
+    parameter_series = flows_by_slot.map(lambda flows: future_value_series(flows, parameter_rate))
     for slot, series in parameter_series.items():
         _check_future_value_identity(
             parameter_rate, horizon, series[-1], flows_by_slot[slot],
@@ -3443,24 +3390,15 @@ class BurdenCategories:
     """
 
     RECURRING = frozenset(
-        {
-            CostCategory.LOAN_INTEREST,
-            CostCategory.LOAN_PRINCIPAL,
-            CostCategory.ENERGY_WORKING,
-            CostCategory.ENERGY_STANDING,
-            CostCategory.ENERGY_CAPACITY_CHARGE,
-            CostCategory.ENERGY_CO2_PRICE,
-            CostCategory.MAINTENANCE,
-            CostCategory.FIXED_OPERATION,
-            CostCategory.MODERNIZATION_LEVY,
-            CostCategory.FEED_IN_REVENUE,
-        }
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.recurring
     )
 
     #: The capital events that leave the bars and come back as the reserve line — the display
     #: group "Replacements", named here as categories so the view never has to consult a display
     #: grouping to decide what a number *is*.
-    REPLACEMENT = frozenset({CostCategory.REPLACEMENT, CostCategory.REPLACEMENT_RESERVE})
+    REPLACEMENT = frozenset(
+        category for category, spec in CategorySpecs.BY_CATEGORY.items() if spec.replacement_capital
+    )
 
 
 @dataclass(frozen=True)
@@ -4296,23 +4234,21 @@ def anyway_credit_facts(result: LifecycleCostResult) -> Tuple[AnywayCreditFact, 
     """Return every anyway credit this perspective booked, by subject, as a checkable product.
 
     Args:
-        result: The perspective whose recorded shares, bases and kinds are read.
+        result: The perspective whose recorded anyway credits are read.
 
     Returns:
         One fact per credited subject, sorted by subject; empty for a run that credits nothing.
     """
-    bases = result.anyway_basis_by_subject
-    kinds = result.anyway_basis_kind_by_subject
     facts = []
-    for subject, share in sorted(result.anyway_share_by_subject.items()):
-        basis = bases.get(subject) or None
+    for subject, credit in sorted(result.anyway_credits.items()):
+        basis = credit.basis_in_euro or None
         facts.append(
             AnywayCreditFact(
                 subject=subject,
-                share=share,
+                share=credit.share,
                 basis_in_euro=basis,
-                basis_kind=kinds.get(subject, AnywayBasisKinds.UNRECORDED),
-                credit_in_euro=share * basis if basis is not None else None,
+                basis_kind=credit.basis_kind,
+                credit_in_euro=credit.credit_in_euro if basis is not None else None,
             )
         )
     return tuple(facts)

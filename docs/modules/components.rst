@@ -109,7 +109,7 @@ is documented via autodoc.
   sum-builder (:py:mod:`~hisim.components.sumbuilder`),
   transformer/rectifier (:py:mod:`~hisim.components.transformer_rectifier`),
   random numbers (:py:mod:`~hisim.components.random_numbers`),
-  UTSP load-profile connector
+  LoadProfileGenerator connector
   (:py:mod:`~hisim.components.loadprofilegenerator_utsp_connector`)
 
 * **Configuration & templates** —

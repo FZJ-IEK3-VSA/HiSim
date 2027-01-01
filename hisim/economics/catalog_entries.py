@@ -3,21 +3,30 @@
 Holds `CostDataError`, the dataclasses mirroring one row of `devices_*.json`, `energy_prices_*.json`,
 `co2_price_paths.json` and `escalation_defaults_*.json`, `FeedInKind` (which a feed-in row declares and a tariff
 contract carries), the resolved wrappers carrying a row's provenance ids, and the parsing helpers. Only single-row
-derivations live here; picking the entry for a year, overlays and caching are `database.py`'s job. It imports nothing
+derivations live here; picking the entry for a year, overlays and caching are `database.py`'s job. `ProvenancedEntry`
+derives from a row type the fields that each need a provenance block in the file. At run time it imports nothing
 from `sources` or `database`; both import from here.
 """
 
 from __future__ import annotations
 
 import copy
+import dataclasses
 import enum
 import os
 from dataclasses import dataclass, field
-from typing import ClassVar, Dict, List, Optional, Tuple
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from hisim.economics.carriers import EnergyCarrier
 from hisim.economics.uncertainty import UncertainValue
 from hisim.loadtypes import CalorificBasis, ComponentType, Units
+
+if TYPE_CHECKING:
+    # `sources` and `evidence_vocabulary` import this module for `CostDataError`, so their types are named for the type
+    # checker only.
+    from hisim.economics.evidence_vocabulary import PriceScope
+    from hisim.economics.sources import EvidenceStatement
 
 
 class CostDataError(ValueError):
@@ -28,22 +37,7 @@ class CostDataError(ValueError):
     """
 
 
-def _require_sources(entry: dict, context: str) -> Tuple[str, ...]:
-    """Return the entry's source ids, refusing an entry without any.
-
-    This checks that an entry names sources; `SourceRegistry.resolve` checks that they exist. Called while parsing each
-    row, so an unsourced datapoint fails the load and the `validate` CLI.
-
-    Raises:
-        CostDataError: If the entry declares no `source_ids`.
-    """
-    source_ids = tuple(entry.get("source_ids", ()))
-    if not source_ids:
-        raise CostDataError(f"{context} has no source_ids — unsourced datapoints are not admissible (§3.10).")
-    return source_ids
-
-
-def _band(entry: dict, key: str, context: str, default: Optional[float] = None) -> UncertainValue:
+def _uncertainty_band(entry: dict, key: str, context: str, default: Optional[float] = None) -> UncertainValue:
     """Read an uncertainty band field of a data row; a bare number means an exact value.
 
     Every monetary field of every row is read through this. Passing `default` makes the field optional (a missing
@@ -69,8 +63,106 @@ def _band(entry: dict, key: str, context: str, default: Optional[float] = None) 
     return UncertainValue.from_json(entry[key], context=f"{context}.{key}")
 
 
+class ProvenancedEntry:
+    """Base of the row types whose every value carries its own provenance block in the data file.
+
+    A provenance block states the evidence class, the author, the band basis and the sources of one field
+    (`sources.FieldEvidence`). A subclass is a dataclass; its provenance fields are its dataclass fields except
+    `provenance` itself and those in `ROW_FIELDS`, which identify the row or say in which unit its values are stated.
+    For example, a device row's `service_life_in_years` needs a block and its `component_type` does not. The list is
+    derived from the dataclass, so a field added to a row type needs a block in every row before the file loads.
+
+    `FILE_KEY_OF_FIELD` maps a field the file stores under another key (`per_unit` is part of
+    ``"specific_investment"``); `FIELD_UNITS` holds each field's unit as the ledger records it, divided by the row's
+    size unit for the fields in `PER_SIZE_UNIT_FIELDS` (a heat pump's specific investment is "EUR" / "kW").
+    """
+
+    #: Dataclass fields that identify or qualify the row rather than hold a value a calculation reads.
+    ROW_FIELDS: ClassVar[FrozenSet[str]] = frozenset()
+    #: Dataclass fields the data file stores under another key; their block is keyed by the file's name.
+    FILE_KEY_OF_FIELD: ClassVar[Mapping[str, str]] = MappingProxyType({})
+    #: Unit of each provenance field as the ledger records it ("1" dimensionless, "a" years); None if categorical.
+    FIELD_UNITS: ClassVar[Mapping[str, Optional[str]]] = MappingProxyType({})
+    #: Fields whose unit is per unit of size, mapped to the field naming that size unit (None: per device).
+    PER_SIZE_UNIT_FIELDS: ClassVar[Mapping[str, str]] = MappingProxyType({})
+
+    #: The provenance block of each field, keyed by the field's name in the file; declared by every subclass.
+    provenance: Mapping[str, "EvidenceStatement"]
+    #: Set by `@dataclass` on every subclass; declared here so the type checker knows a subclass is a dataclass.
+    __dataclass_fields__: ClassVar[Dict[str, "dataclasses.Field[Any]"]]
+
+    @classmethod
+    def provenance_fields(cls) -> Tuple[str, ...]:
+        """Return the dataclass fields of this row type that a provenance block covers, in declaration order.
+
+        Example: for `EscalationDefaults` that is ``("carrier_rates", "asset_class_rates")``; `country` is a row field.
+
+        Raises:
+            TypeError: If the class is not a dataclass (raised by `dataclasses.fields`).
+        """
+        return tuple(item.name for item in dataclasses.fields(cls) if item.name != "provenance" and item.name not in cls.ROW_FIELDS)
+
+    @classmethod
+    def provenance_keys(cls) -> Tuple[str, ...]:
+        """Return the keys of the provenance blocks a row of this type needs: its provenance fields by their file names.
+
+        Example: `DeviceEntry` maps `per_unit` into ``"specific_investment"`` and `embodied_co2_value` and
+        `embodied_co2_per_unit` into ``"embodied_co2"``, each key listed once, in declaration order.
+        """
+        keys: List[str] = []
+        for field_name in cls.provenance_fields():
+            key = cls.FILE_KEY_OF_FIELD.get(field_name, field_name)
+            if key not in keys:
+                keys.append(key)
+        return tuple(keys)
+
+    def statement_for(self, field_name: str) -> "EvidenceStatement":
+        """Return the provenance block that covers one dataclass field of this row.
+
+        Raises:
+            CostDataError: If the row has no block for the field, e.g. `feed_in_kind` of a gas price row.
+        """
+        key = self.FILE_KEY_OF_FIELD.get(field_name, field_name)
+        if key not in self.provenance:
+            raise CostDataError(f"{type(self).__name__} row has no provenance block for {field_name!r} (blocks: {list(self.provenance)}).")
+        return self.provenance[key]
+
+    def unit_of(self, field_name: str) -> Optional[str]:
+        """Return the unit of one provenance field's value, e.g. "EUR/kW", "EUR/a", "1/a", "a", or None if categorical.
+
+        Raises:
+            CostDataError: If the row type declares no unit for the field.
+        """
+        if field_name not in self.FIELD_UNITS:
+            raise CostDataError(f"{type(self).__name__} declares no unit for {field_name!r}.")
+        unit = self.FIELD_UNITS[field_name]
+        size_field = self.PER_SIZE_UNIT_FIELDS.get(field_name)
+        size_unit = getattr(self, size_field) if size_field is not None else None
+        return f"{unit}/{size_unit}" if size_unit is not None else unit
+
+    def cited_source_ids(self, field_names: Optional[Sequence[str]] = None) -> Tuple[str, ...]:
+        """Return the source ids of the named fields' blocks, each once, in order of first citation.
+
+        Example: a price row's default contract cites the sources of its working price and its standing charge.
+
+        Args:
+            field_names: Dataclass fields whose sources are wanted; None for every block of the row.
+
+        Returns:
+            The union of the blocks' source ids.
+
+        Raises:
+            CostDataError: If a named field has no block.
+        """
+        statements = list(self.provenance.values()) if field_names is None else [self.statement_for(name) for name in field_names]
+        cited: List[str] = []
+        for statement in statements:
+            cited.extend(source_id for source_id in statement.source_ids if source_id not in cited)
+        return tuple(cited)
+
+
 @dataclass
-class DeviceEntry:
+class DeviceEntry(ProvenancedEntry):
     """One device cost entry per (component_type, valid_from_year).
 
     What one asset class costs in one price vintage: purchase, installation, planning, removal, maintenance and
@@ -80,8 +172,35 @@ class DeviceEntry:
 
     Units: monetary fields are euro (or euro per `per_unit`); `maintenance_rate_per_year` is a dimensionless share of
     the gross investment in [0, 1], `fixed_operation_cost_in_euro_per_year` an absolute amount; `service_life_in_years`
-    is exact, not banded.
+    is exact, not banded. Every value field has its own provenance block (`ProvenancedEntry`); `price_basis`, the
+    VAT status of the price, belongs to the row as `price_scope` does and has none.
     """
+
+    ROW_FIELDS: ClassVar[FrozenSet[str]] = frozenset({"component_type", "valid_from_year", "price_basis", "price_scope", "notes", "data_file"})
+    FILE_KEY_OF_FIELD: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"per_unit": "specific_investment", "embodied_co2_value": "embodied_co2", "embodied_co2_per_unit": "embodied_co2"}
+    )
+    FIELD_UNITS: ClassVar[Mapping[str, Optional[str]]] = MappingProxyType(
+        {
+            "specific_investment": "EUR",
+            "per_unit": None,
+            "scaling_exponent": "1",
+            "fixed_installation_cost_in_euro": "EUR",
+            "planning_cost_in_euro": "EUR",
+            "removal_cost_in_euro": "EUR",
+            "maintenance_rate_per_year": "1/a",
+            "fixed_operation_cost_in_euro_per_year": "EUR/a",
+            "service_life_in_years": "a",
+            "embodied_co2_value": "kg",
+            "embodied_co2_per_unit": None,
+            "vat_rate": "1",
+            "energy_related_cost_share": "1",
+            "anyway_threshold_years_override": "a",
+        }
+    )
+    PER_SIZE_UNIT_FIELDS: ClassVar[Mapping[str, str]] = MappingProxyType(
+        {"specific_investment": "per_unit", "embodied_co2_value": "embodied_co2_per_unit"}
+    )
 
     #: Largest admissible maintenance rate, a dimensionless share of gross investment per year.
     MAX_MAINTENANCE_RATE_PER_YEAR: ClassVar[float] = 1.0
@@ -109,8 +228,7 @@ class DeviceEntry:
     embodied_co2_value: float
     embodied_co2_per_unit: Optional[str]
     vat_rate: float
-    source_ids: Tuple[str, ...]
-    field_sources: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
+    provenance: Mapping[str, "EvidenceStatement"]
     # Share of the investment that is energy-related (coupled cost, Ohnehin-Kosten, for envelope
     # measures): when a replaced element was due anyway, the non-energy share (1 - this) is
     # credited as ANYWAY_COST_CREDIT. 1.0 (the default and shipped value) means the classic
@@ -119,16 +237,13 @@ class DeviceEntry:
     # Per-asset-class anyway-cost threshold in remaining-life years; envelope measures ship
     # ~5 a, None falls back to EconomicParameters.anyway_threshold_years (2 a).
     anyway_threshold_years_override: Optional[float] = None
-    # `legacy_flat_subsidy_share` is subsidy data in the device catalog (§10.1 migration): the flat
-    # percentage the pre-catalog implementation applied. Nothing that prices reads it; it is loaded
-    # and validated until it leaves the data files, and is not scenario-overlayable.
-    legacy_flat_subsidy_share: float = 0.0
-    # -------------------------------------------------------------- end of the migration field
     # "AS_LEGACY" marks entries migrated 1:1 from configuration.py whose VAT status is
     # undocumented; the FINANCIAL gross-up is a no-op for them (see roadmap/cost_module_issues.md).
     price_basis: str = "NET"
     notes: Optional[str] = None
     data_file: str = ""
+    # What `specific_investment` covers, as the row states it; None for an entry defined in code.
+    price_scope: Optional["PriceScope"] = None
 
     @staticmethod
     def check_maintenance_rate_per_year(rate: UncertainValue, context: str) -> None:
@@ -150,6 +265,28 @@ class DeviceEntry:
                 f"{context}: maintenance_rate_per_year must lie within [0, "
                 f"{DeviceEntry.MAX_MAINTENANCE_RATE_PER_YEAR}] in every band slot, got {rate!r}; an absolute yearly "
                 "fee belongs in fixed_operation_cost_in_euro_per_year."
+            )
+
+    @staticmethod
+    def check_embodied_co2_per_unit(price_per_unit: Optional[str], embodied_co2_per_unit: Optional[str], context: str) -> None:
+        """Refuse an embodied-CO2 unit that differs from the unit the row's price is per.
+
+        `embodied_co2_for_size` multiplies the carbon by the same size the price is multiplied by, so both must be per
+        the same unit: a heat pump priced per kW states its carbon per kW, a meter priced per device (None) states its
+        carbon per device. A row priced per m2 with its carbon per kW would book a wrong carbon without a word.
+
+        Args:
+            price_per_unit: The `per_unit` of the row's `specific_investment`, e.g. "kW", or None per device.
+            embodied_co2_per_unit: The `per_unit` of the row's `embodied_co2`.
+            context: The file and row location quoted in the error.
+
+        Raises:
+            CostDataError: If the two units differ.
+        """
+        if embodied_co2_per_unit != price_per_unit:
+            raise CostDataError(
+                f"{context}: embodied_co2.per_unit {embodied_co2_per_unit!r} differs from specific_investment.per_unit "
+                f"{price_per_unit!r}; the carbon is multiplied by the same size as the price, so both must be per the same unit."
             )
 
     @staticmethod
@@ -280,7 +417,7 @@ class EnergyContent:
 
 
 @dataclass
-class EnergyPriceEntry:
+class EnergyPriceEntry(ProvenancedEntry):
     """One energy price entry per (carrier, year): a two-part tariff with explicit CO2.
 
     Two-part means a working price per quantity and a yearly standing charge (Grundpreis), kept apart because they
@@ -294,7 +431,26 @@ class EnergyPriceEntry:
     engine adds `emissions * co2_price(country, year)` on top; when the working price already contains it (as the
     migrated pre-2026 entries do) the exposure must be 0. `tax_and_levy_share` is the fraction stripped in the
     MACROECONOMIC view.
+
+    Every value field has its own provenance block (`ProvenancedEntry`), `feed_in_kind` on a feed-in row only;
+    `quantity_unit` and `calorific_basis` say in which unit the values are stated and belong to the row.
     """
+
+    ROW_FIELDS: ClassVar[FrozenSet[str]] = frozenset({"carrier", "year", "quantity_unit", "calorific_basis", "notes", "data_file", "converted_from"})
+    FIELD_UNITS: ClassVar[Mapping[str, Optional[str]]] = MappingProxyType(
+        {
+            # The ledger records the EUR/kWh copy the database hands out, also for a row quoted per ton or liter.
+            "working_price_in_euro_per_kwh": "EUR/kWh",
+            "standing_charge_in_euro_per_year": "EUR/a",
+            "grid_exit_fee_in_euro": "EUR",
+            "emission_factor_in_kg_per_kwh": "kg/kWh",
+            "co2_price_exposure": "1",
+            "tax_and_levy_share": "1",
+            "feed_in_kind": None,
+        }
+    )
+    #: Fields only a feed-in row has a block for; every other carrier is not paid for exported electricity.
+    FEED_IN_FIELDS: ClassVar[FrozenSet[str]] = frozenset({"feed_in_kind"})
 
     carrier: EnergyCarrier
     year: int
@@ -305,8 +461,7 @@ class EnergyPriceEntry:
     co2_price_exposure: float
     tax_and_levy_share: float
     quantity_unit: str
-    source_ids: Tuple[str, ...]
-    field_sources: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
+    provenance: Mapping[str, "EvidenceStatement"]
     notes: Optional[str] = None
     data_file: str = ""
     #: Set on the EUR/kWh copy handed out by the database; None on an as-shipped or kWh-quoted row.
@@ -319,6 +474,15 @@ class EnergyPriceEntry:
     #: declares it, and the loader refuses a row whose basis is not the one HiSim reports the fuel on
     #: (`hisim.loadtypes.CalorificBasis.reported_for`), so a price per kWh multiplies kWh of the same basis.
     calorific_basis: Optional[CalorificBasis] = None
+
+    @classmethod
+    def provenance_keys_for(cls, carrier: EnergyCarrier) -> Tuple[str, ...]:
+        """Return the keys of the provenance blocks a price row of this carrier needs.
+
+        Example: an `ELECTRICITY_FEED_IN` row needs a block for `feed_in_kind`, a `NATURAL_GAS` row has none, since
+        only a feed-in row may state the kind.
+        """
+        return tuple(key for key in cls.provenance_keys() if key not in cls.FEED_IN_FIELDS or carrier == EnergyCarrier.ELECTRICITY_FEED_IN)
 
     @property
     def entry_key(self) -> str:
@@ -350,6 +514,22 @@ class EnergyPriceEntry:
         return converted
 
 
+@dataclass(frozen=True)
+class Co2PriceSegment:
+    """One part of `co2_price_paths.json` that states one evidence statement for all its points.
+
+    That is a country's own path or an EU-wide segment under `eu_shared` that several paths include. Example: the
+    points 2027 to 2045 of the German central path come from the segment at "eu_shared/ets2_central".
+
+    Attributes:
+        location: Where the points stand in the file: "<country>/<path name>" or "eu_shared/<segment name>".
+        statement: The segment's evidence statement: its sources, evidence class and author.
+    """
+
+    location: str
+    statement: "EvidenceStatement"
+
+
 @dataclass
 class Co2PricePath:
     """A named CO2-price trajectory for one country, in EUR per ton CO2.
@@ -357,16 +537,41 @@ class Co2PricePath:
     Carbon pricing is expressed as named `low`/`central`/`high` paths selected by
     `EconomicParameters.co2_price_scenario` ("none" disables it), not as a band, so a result says which path it
     assumed. A path prices a carrier's emissions only for the share in its `co2_price_exposure`. EU-wide segments are
-    shared through `include_eu_shared`.
+    shared through `include_eu_shared`; `segment_by_year` says for each point which segment, and so which
+    statement, it comes from.
     """
 
     country: str
     name: str
     points: List[Tuple[int, float]]  # sorted (year, price)
     source_ids: Tuple[str, ...] = ()
+    segment_by_year: Mapping[int, Co2PriceSegment] = field(default_factory=dict)
+
+    #: Unit of a path point's price: euro per ton CO2.
+    UNIT: ClassVar[str] = "EUR/t"
+
+    def point_at(self, year: int) -> Optional[Tuple[int, float]]:
+        """Return the point that sets the price of a calendar year: the last defined point at or before the year.
+
+        Example: with points 2026 (65 EUR/t) and 2027 (85 EUR/t), 2026 yields ``(2026, 65.0)`` and 2040 yields
+        ``(2027, 85.0)`` if no later point exists.
+
+        Args:
+            year: Calendar year of the emission.
+
+        Returns:
+            The point as ``(year, price in EUR per ton)``, or None for a year before the first point.
+        """
+        found: Optional[Tuple[int, float]] = None
+        for point in self.points:
+            if point[0] <= year:
+                found = point
+            else:
+                break
+        return found
 
     def price(self, year: int) -> float:
-        """Return the price for a calendar year, step-interpolated: the last defined point at or before the year.
+        """Return the price for a calendar year, step-interpolated: the price of `point_at` the year.
 
         Step interpolation because these are statutory corridors that change on fixed dates. Years before the first
         point yield 0; after the last point its value persists.
@@ -377,27 +582,28 @@ class Co2PricePath:
         Returns:
             The carbon price in EUR per ton.
         """
-        price = 0.0
-        for point_year, point_price in self.points:
-            if point_year <= year:
-                price = point_price
-            else:
-                break
-        return price
+        point = self.point_at(year)
+        return 0.0 if point is None else point[1]
 
 
 @dataclass
-class EscalationDefaults:
+class EscalationDefaults(ProvenancedEntry):
     """Country default escalation rates, the middle step of the fallback chain.
 
     An explicit `EconomicParameters` value wins, then this country file, then the general rate. `asset_class_rates`
     holds per-class learning curves; it ships empty, so the general investment escalation rate applies to every class.
+    Each of the two tables has its provenance block, under the file's keys ``"carriers"`` and ``"asset_classes"``; the
+    empty defaults of a country without a file have none.
     """
+
+    ROW_FIELDS: ClassVar[FrozenSet[str]] = frozenset({"country"})
+    FILE_KEY_OF_FIELD: ClassVar[Mapping[str, str]] = MappingProxyType({"carrier_rates": "carriers", "asset_class_rates": "asset_classes"})
+    FIELD_UNITS: ClassVar[Mapping[str, Optional[str]]] = MappingProxyType({"carrier_rates": "1/a", "asset_class_rates": "1/a"})
 
     country: str
     carrier_rates: Dict[EnergyCarrier, float] = field(default_factory=dict)
     asset_class_rates: Dict[ComponentType, float] = field(default_factory=dict)
-    source_ids: Tuple[str, ...] = ()
+    provenance: Mapping[str, "EvidenceStatement"] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

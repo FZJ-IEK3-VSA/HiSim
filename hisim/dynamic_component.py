@@ -55,7 +55,6 @@ class DynamicComponentConnection:
 
     """Used in the dynamic component class for defining a dynamic connection."""
 
-    source_component_class: type[Component]
     source_class_name: str
     source_component_field_name: str
     source_load_type: lt.LoadTypes

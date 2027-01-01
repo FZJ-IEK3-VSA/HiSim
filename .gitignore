@@ -138,8 +138,8 @@ dmypy.json
 .pyre/
 
 # cache folders
-inputs/cache
-
+/.hisim-cache/
+# leftover caches of HiSim versions that still wrote under the inputs; never commit them
 hisim/inputs/cache
 system_setups/mypath
 system_setups/results
@@ -160,7 +160,6 @@ tests/test_system_setup_starter_scaling_results/
 tests/hisim_simulation.log
 tests/results1
 tests/results_scaling/
-tests/lpg_utsp_scaling_test/
 tests/component_connections.json
 tests/test_system_setups/results/
 tests/test/

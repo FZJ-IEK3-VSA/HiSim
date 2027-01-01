@@ -351,6 +351,18 @@ class RecordedSystems:
                     "heating-Generator.dhw",
                 ),
                 "household_electric_heating_building_sizer.composed": ("heating-Heater.dhw",),
+                "household_gas_solar_thermal_building_sizer.composed": (
+                    "heating-Boiler.space_heating",
+                    "heating-Boiler.dhw",
+                    "solar-Collector.solar_dhw",
+                    "HeatDistributionSystem.distribution",
+                ),
+                "household_heatpump_solar_thermal_building_sizer.composed": (
+                    "heating-HeatPump.space_heating",
+                    "heating-HeatPump.dhw",
+                    "solar-Collector.solar_dhw",
+                    "HeatDistributionSystem.distribution",
+                ),
             }
         )
         for kind in ("", ".grouped"):

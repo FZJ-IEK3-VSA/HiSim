@@ -42,9 +42,9 @@ def _output(field_name: str, unit: lt.Units, aggregation: lt.OutputAggregation |
 def test_the_unit_rule_is_the_rule_of_the_mean_units() -> None:
     """Every unit averaged by default is averaged and every other one summed, as before.
 
-    The twelve units are written out, as in ``UNITS_USING_MEAN_AGGREGATION`` before outputs declared
-    their aggregation, so a change to the set, which moves the monthly values and run totals of every
-    output that declares none, fails here.
+    The thirteen units are written out, as in ``UNITS_USING_MEAN_AGGREGATION`` before outputs declared
+    their aggregation (plus ``WATT_PER_SQUARE_METER_PER_KELVIN``), so a change to the set, which moves
+    the monthly values and run totals of every output that declares none, fails here.
     """
     averaged_units = {
         lt.Units.CELSIUS,
@@ -55,6 +55,7 @@ def test_the_unit_rule_is_the_rule_of_the_mean_units() -> None:
         lt.Units.WATT,
         lt.Units.KILOWATT,
         lt.Units.WATT_PER_SQUARE_METER,
+        lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN,
         lt.Units.KG_PER_SEC,
         lt.Units.PERCENT,
         lt.Units.FRACTION,

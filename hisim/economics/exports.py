@@ -344,13 +344,14 @@ def build_lifecycle_kpi_entries(
                 "EUR/month",
                 comparison.warm_rent_change_per_month_in_euro,
             )
+            neutral_by_slot = comparison.require_warm_rent_neutral_per_slot()
             entries.append(
                 KpiEntry(
                     name=f"Warm-rent neutral ({comparison.perspective_id})",
                     unit="-",
-                    value=str(comparison.warm_rent_neutral_per_slot.get("best_estimate", False)),
+                    value=str(neutral_by_slot.best_estimate),
                     tag=KpiTagEnumClass.COSTS,
-                    description=f"per slot: {comparison.warm_rent_neutral_per_slot}",
+                    description=f"per slot: {neutral_by_slot.to_stored()}",
                 )
             )
     return entries

@@ -21,7 +21,7 @@ import pytest
 from hisim import component as cp
 from hisim import loadtypes as lt
 from hisim.components.generic_car import Car, CarConfig
-from hisim.components.lpg_car_information import (
+from hisim.components.shared import (
     CarProfileHandover,
     CarProfileKey,
     CarProfileNotPublishedError,

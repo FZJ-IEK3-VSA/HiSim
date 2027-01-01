@@ -129,14 +129,23 @@ def test_a_stepped_battery_books_the_sum_of_its_losses_on_its_place_s_output(loc
 def test_an_auto_location_without_a_building_fails_naming_the_fact() -> None:
     """A battery sized in a system without a building would otherwise stand nowhere."""
     with pytest.raises(ConfigSizingError, match="technical_room_location"):
-        BatteryConfig.preset_sized_to_pv("Battery").resolve(SizingContext(pv_peak_power_in_watt=(10000.0,)))
+        BatteryConfig.preset_sized_to_pv("Battery").resolve(
+            SizingContext(
+                household_electricity_consumption_in_kwh_per_year=4_000.0,
+                pv_peak_power_in_watt=(10000.0,),
+            )
+        )
 
 
 @pytest.mark.base
 def test_an_auto_location_follows_the_technical_room_and_a_pinned_one_stays() -> None:
     """A battery that ignored the building, or overrode a file's pin of the garage, would stand where nobody put it."""
     config = BatteryConfig.preset_sized_to_pv("Battery")
-    heated_zone = SizingContext(pv_peak_power_in_watt=(10000.0,), technical_room_location=lt.InstallationLocation.HEATED_ZONE)
+    heated_zone = SizingContext(
+        household_electricity_consumption_in_kwh_per_year=4_000.0,
+        pv_peak_power_in_watt=(10000.0,),
+        technical_room_location=lt.InstallationLocation.HEATED_ZONE,
+    )
     assert config.resolve(heated_zone).installation_location is lt.InstallationLocation.HEATED_ZONE
     config.installation_location = lt.InstallationLocation.OUTDOORS
     assert config.resolve(heated_zone).installation_location is lt.InstallationLocation.OUTDOORS

@@ -65,6 +65,11 @@ class FigureTexts:
         return class_of.get(flow.label.split(".", 1)[0], "")
 
     @staticmethod
+    def source_class(flow: Flow, class_of: Mapping[str, str]) -> str:
+        """Return the class of the component that owns a flow's source port (named by source_label's first part), "" if unknown."""
+        return class_of.get(flow.source_label.split(".", 1)[0], "") if flow.source_label else ""
+
+    @staticmethod
     def residual_reason(graph: DrawnGraph, inputs: SankeyInputs, node: str) -> str:
         """Return why a node's residual is an error ("undeclared: no energy ports", "balance does not close"), else ""."""
         if graph.node(node).kind == "undeclared":
@@ -75,8 +80,10 @@ class FigureTexts:
 
     @staticmethod
     def flow_name(context: TextContext, flow: Flow, params: FlowParams) -> str:
-        """Return a flow's display name: the pin's name, else the style's by class and port."""
-        return params.name or context.style.flow_name(flow, FigureTexts.owner_class(flow, context.inputs.class_of))
+        """Return a flow's display name: the pin's name, else the style's by class and port, falling back to the source port."""
+        owner_class = FigureTexts.owner_class(flow, context.inputs.class_of)
+        source_class = FigureTexts.source_class(flow, context.inputs.class_of)
+        return params.name or context.style.flow_name(flow, owner_class, source_class)
 
     @staticmethod
     def stub_geometry(drawn: DrawnDiagram, params: FlowParams, constants: LayoutConstants, kwh_per_unit: float) -> Tuple[Point, Point, float, Direction]:

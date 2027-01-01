@@ -6,7 +6,7 @@ setup_kind: residential
 description: Basic household new system setup.
 components:
   Building:
-    class: hisim.components.building.building.Building
+    class: hisim.components.building.Building
     preset: german_single_family_home
     config:
       number_of_apartments: 1.0
@@ -62,7 +62,7 @@ components:
       - Weather
       - RoomThermostat
   MoreAdvancedHeatPumpHPLibControllerSH:
-    class: hisim.components.more_advanced_heat_pump.controller_space_heating.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
+    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerSpaceHeating
     preset: standard
     inputs:
       - MoreAdvancedHeatPumpHPLib
@@ -71,7 +71,7 @@ components:
       - L2EMSElectricityController
       - SimpleHotWaterStorage
   HeatPumpControllerDHW:
-    class: hisim.components.more_advanced_heat_pump.controller_dhw.MoreAdvancedHeatPumpHPLibControllerDHW
+    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLibControllerDHW
     preset: standard
     inputs:
       - MoreAdvancedHeatPumpHPLib
@@ -79,7 +79,7 @@ components:
       - MoreAdvancedHeatPumpHPLibControllerSH
       - DHWStorage
   MoreAdvancedHeatPumpHPLib:
-    class: hisim.components.more_advanced_heat_pump.heat_pump.MoreAdvancedHeatPumpHPLib
+    class: hisim.components.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib
     preset: air_water
     config:
       with_domestic_hot_water_preparation: true
@@ -88,10 +88,16 @@ components:
       - HeatPumpControllerDHW
       - DHWStorage
       - SimpleHotWaterStorage
+      - input: PressureOutsideInPascal
+        from: Weather.Pressure
+      - input: RelativeHumidityOutsideInPercent
+        from: Weather.RelativeHumidity
       - input: TemperatureAmbient
-        from: Weather.DailyAverageOutsideTemperatures
+        from: Weather.TemperatureOutside
       - input: TemperatureInputPrimary
-        from: Weather.DailyAverageOutsideTemperatures
+        from: Weather.TemperatureOutside
+      - input: TemperatureOutsideInCelsius
+        from: Weather.TemperatureOutside
   DHWStorage:
     class: hisim.components.simple_water_storage.SimpleDHWStorage
     preset: standard
@@ -130,7 +136,7 @@ components:
       lifetime_in_years: 18.0
       maintenance_costs_in_euro_per_year: 889.96
       subsidy_as_percentage_of_investment_costs: 0.0
-      occupancy_identity: use_local_lpg/CHR01 Couple both at Work/EnergySaving/Travel Route Set for 10km Commuting Distance/Bus and one 30 km/h Car/Charging At Home with 11 kW/with-appliances/CHR01 Couple both at Work/-/-
+      occupancy_identity: use_local_lpg/CHR01 Couple both at Work/EnergySaving/Travel Route Set for 10km Commuting Distance/Bus and one 30 km/h Car/Charging At Home with 11 kW/CHR01 Couple both at Work/-
     inputs:
       - CarBattery_1
   CarBattery_1:

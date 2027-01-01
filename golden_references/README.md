@@ -98,8 +98,7 @@ does.
 Validate the setups with:
 
 ```bash
-python scripts/golden_validate.py            # vet the setups listed in the config
-python scripts/golden_validate.py --scan-all # probe every system_setups/*.py
+python scripts/golden_validate.py --setup <id> # probe one setup listed in the config
 ```
 
 ## Checking (the gate)
@@ -146,7 +145,8 @@ compares with an earlier run of its own.
 In CI this runs as two tiers (see `.github/workflows/`):
 
 - **`golden-check.yml`** — the January-week pairs of both step lengths (`one_week_60s`,
-  `one_week_900s`), on every PR and push to `main`, each pair's Python
+  `one_week_900s`), on simulation-relevant PRs to `main` (and stacked `bot/**` PRs labeled
+  `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), each pair's Python
   setup, its recorded YAML twin and, where it has one, its composed file side by side
   (`golden_check.py --mode all`, one report per mode), in four shards
   (`scripts/golden_matrix.py --shards 4 --with-yaml --with-composed`) that run four simulations at
@@ -157,7 +157,8 @@ In CI this runs as two tiers (see `.github/workflows/`):
   CI to workstation time at 60 s, and a full-year weight that came out below its week's was raised
   to the week's (2026-10-26). Refresh them from the `duration_s` of the first CI runs at 900 s.
 - **`golden-year.yml`** — the full-year pairs of both step lengths (`full_year_60s`,
-  `full_year_900s`), on every PR and push to `main`, starting at the
+  `full_year_900s`), on simulation-relevant PRs to `main` (and stacked `bot/**` PRs labeled
+  `run-ci`) selected by `scripts/ci_changes.py` (and scheduled callers), starting at the
   same time as `golden-check` and the rest of CI on the self-hosted runners and reporting as
   ordinary checks of the pull request; a pull request from a fork skips it. One job per 60 s run
   (`golden_matrix.py --runs --with-composed`, `golden_check.py --jobs 1 --mode <mode> --pairs
@@ -199,7 +200,9 @@ moves a pair between a job of its own and a shard unannounced.
 Do **not** hand-edit these files. Regenerate them via the CI workflow so the
 reference environment matches the check environment:
 
-> Actions → **golden-update** → *Run workflow* → give a reason.
+> Actions → **golden-update** → *Run workflow* → pick the pull request's branch under
+> *Use workflow from* → give a reason. The reason text does not choose the branch; the
+> bless PR names the branch it ran on.
 
 It regenerates every pair of every parameter set in the CI container (a job per 60 s full-year
 pair, four shards for the 900 s years, four for each week; 35 jobs) and opens a PR with
@@ -210,6 +213,11 @@ sticky like the CI one — every leaf the gate would still accept (value within
 tolerance, unit and address fields equal) stays exactly as committed, a changed unit
 always reaches the diff, and nothing is dropped — so add `--force-rewrite` to see the
 fresh leaves verbatim.)
+
+Leave the `force_rewrite` checkbox unticked for a normal bless: only KPIs beyond the gate's
+tolerance are rewritten, so the PR shows only what really moved. Tick it only to clear
+accumulated noise, retire a KPI or repair an unreadable golden: it rewrites EVERY value
+(float noise in every golden) and drops KPIs the runs no longer produce.
 
 ## Seeing how the references moved
 

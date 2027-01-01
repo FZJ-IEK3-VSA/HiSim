@@ -53,11 +53,11 @@ class TestTheProbeTier:
         with pytest.raises(pytest.UsageError, match="t.py::reads"):
             ProbeTier.check(items)
 
-    def test_the_determinism_build_counts_as_a_read(self) -> None:
-        """The second build costs as much as the first, so a test asking for it alone moves too."""
-        items = [StandInItem.make("t.py::twice", ["independent_capability_document"], [])]
+    def test_the_verification_report_counts_as_a_read(self) -> None:
+        """The report shares the one probe pass, so a test asking for it alone moves to the probe job too."""
+        items = [StandInItem.make("t.py::report", ["verification_report"], [])]
 
-        assert ProbeTier.faults(items) == ["t.py::twice reads a probe-set build but lacks 'renovisor_probes'"]
+        assert ProbeTier.faults(items) == ["t.py::report reads a probe-set build but lacks 'renovisor_probes'"]
 
     def test_the_marker_on_a_test_that_reads_no_build_is_refused(self) -> None:
         """The job runs in one process; a test that needs no build belongs in ``base``."""

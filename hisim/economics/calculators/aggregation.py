@@ -18,6 +18,7 @@ from hisim.economics.carriers import validate_energy_attribution
 from hisim.economics.facts import BillingDeterminants, ComponentCostFacts
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.perspectives import ActorScope
+from hisim.economics.provenance import ParameterOrigin, ParameterProvenance, StatedProvenance
 from hisim.economics.results import AnnualEnergyQuantities, ComponentCostBreakdown, LifecycleCo2Result
 from hisim.economics.timeline import Actor, CashFlowTimeline, CostCategory, SubjectKind
 from hisim.economics.uncertainty import UncertainValue
@@ -52,6 +53,71 @@ class TimelineAggregation:
     annual_cost_series_nominal_in_euro: List[UncertainValue]
     monthly_cost_year1_in_euro: Optional[UncertainValue]
     levelized_cost_of_heat_in_euro_per_kwh: Optional[UncertainValue]
+
+
+class DeliveredHeatRecords:
+    """The ledger record of the heat the levelized cost of heat divides by.
+
+    The figure is `NPV x annuity / annual heat`; its inputs are the cash-flow entries of the NPV, the discounting
+    parameters and this one record. The heat is what `EvaluationInputs.annual_heat_demand` picks: a demand the setup
+    declared in the economic context, recorded with the origin its builder states (else as the setup's statement), or
+    the useful heat the simulation delivered (rooms plus hot water at the taps), annualized, a SIMULATION_OUTPUT.
+
+    Example: 2400 kWh delivered over a quarter year is ``simulation.useful_heat_delivered`` = 9600.0 kWh/a,
+    SIMULATION_OUTPUT, "the heat the rooms received plus the hot water drawn at the taps, annualized from simulated
+    fraction 0.2500".
+    """
+
+    #: The field of the economic context (`EvaluationInputs`) that declares the heat, and the key of its stated origin.
+    DECLARED_FIELD: ClassVar[str] = "annual_heat_demand_in_kwh"
+    #: The record's parameter for a declared demand.
+    DECLARED_PARAMETER: ClassVar[str] = "economic_context.annual_heat_demand_in_kwh"
+    #: The record's parameter for the simulated heat.
+    SIMULATED_PARAMETER: ClassVar[str] = "simulation.useful_heat_delivered"
+    #: What the simulated record says beside its value.
+    SIMULATED_DETAIL: ClassVar[str] = (
+        "the heat the rooms received plus the hot water drawn at the taps, annualized from simulated fraction {fraction:.4f}"
+    )
+    #: The unit of both records: heat per year.
+    UNIT: ClassVar[str] = "kWh/a"
+
+    @staticmethod
+    def record_of(
+        declared_heat_in_kwh: Optional[float],
+        annual_heat_in_kwh: Optional[float],
+        fraction: float,
+        stated: Optional[StatedProvenance] = None,
+    ) -> Optional[ParameterProvenance]:
+        """Return the record of the heat the figure divides by, or None when no figure is computed.
+
+        Example: ``record_of(None, 9600.0, 0.25)`` is the SIMULATION_OUTPUT record of the class example;
+        ``record_of(12000.0, 12000.0, 1.0)`` is ``economic_context.annual_heat_demand_in_kwh`` = 12000.0 kWh/a,
+        CONFIG_OVERRIDE "stated in the economic context (annual_heat_demand_in_kwh)".
+
+        Args:
+            declared_heat_in_kwh: The demand the setup declared (`EvaluationInputs.annual_heat_demand_in_kwh`), or
+                None.
+            annual_heat_in_kwh: The heat the figure divides by (`EvaluationInputs.annual_heat_demand()`), in kWh/a.
+            fraction: The simulated period fraction the simulated heat was annualized with.
+            stated: The origin the builder of the inputs states for a declared demand, or None.
+
+        Returns:
+            The record, not yet interned; None when the heat is None or zero, which suppresses the figure.
+        """
+        if not annual_heat_in_kwh:
+            return None
+        if declared_heat_in_kwh is not None:
+            statement = stated or StatedProvenance(
+                ParameterOrigin.CONFIG_OVERRIDE, source_text=f"stated in the economic context ({DeliveredHeatRecords.DECLARED_FIELD})"
+            )
+            return statement.record(DeliveredHeatRecords.DECLARED_PARAMETER, float(annual_heat_in_kwh), DeliveredHeatRecords.UNIT)
+        return ParameterProvenance(
+            parameter=DeliveredHeatRecords.SIMULATED_PARAMETER,
+            value=float(annual_heat_in_kwh),
+            origin=ParameterOrigin.SIMULATION_OUTPUT,
+            detail=DeliveredHeatRecords.SIMULATED_DETAIL.format(fraction=fraction),
+            unit=DeliveredHeatRecords.UNIT,
+        )
 
 
 def annual_energy_quantities(
@@ -205,7 +271,7 @@ def aggregate_timeline(
         co2_result: Finished CO2 accounting, passed to :func:`build_breakdowns`.
         parameters: Economic parameters; supply the interest rate, the horizon and the annuity factor.
         annual_heat_demand_in_kwh: Annual useful heat for the per-kWh figure; for a staged plan the equivalent annual
-            heat of its horizon (`StagedEvaluator._equivalent_annual_heat`). None or zero suppresses the figure.
+            heat of its horizon (`PlanSideFigures.equivalent_annual_heat`). None or zero suppresses the figure.
 
     Returns:
         A `TimelineAggregation`.

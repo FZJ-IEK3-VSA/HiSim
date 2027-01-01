@@ -211,12 +211,12 @@ class RecordingSession:
 
     #: Where recorded files go unless a caller says otherwise: beside the hand-written exemplar,
     #: which is where every energy-system file of this repository lives.
-    DEFAULT_OUTPUT_DIRECTORY: ClassVar[str] = "energy_systems"
+    DEFAULT_OUTPUT_DIRECTORY: ClassVar[str] = RepositoryLayout.ENERGY_SYSTEMS_DIRECTORY
 
     #: Where the shared simulation-parameters files live. They are a library of their own rather
     #: than neighbours of the twins: a recording references one, a hand-started run picks one, and
     #: which system a parameter set is used with is nobody's business but the caller's.
-    PARAMETERS_DIRECTORY: ClassVar[str] = "simulation_parameters"
+    PARAMETERS_DIRECTORY: ClassVar[str] = RepositoryLayout.PARAMETERS_DIRECTORY
 
     def __init__(
         self,

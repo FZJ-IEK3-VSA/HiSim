@@ -177,9 +177,10 @@ class RelativeCapacityLaw:
     interim fit with fits on the raw Keymark certificate tables is tracked in
     ``hisim-heat-pump-keymark-raw-laws-9k4m``.
 
-    The law is evidenced for source temperatures from -20 to 20 °C and outlets from 24 to 65 °C. It stays positive
-    well beyond that range, so no clamp hides a shortfall: unphysical temperatures that drive the relative
-    capacity to 0 or below are refused loudly by :meth:`CarnotCopHeatPump.heating`.
+    The law is evidenced for source temperatures from -20 to 20 °C and outlets from 24 to 65 °C. It extrapolates
+    linearly outside that band, as a RenoVisor heat pump rated at a derived design-day supply below 24 °C or above
+    65 °C needs. The extrapolated law stays positive well beyond the evidenced range, so no clamp hides a shortfall:
+    :meth:`CarnotCopHeatPump.heating` refuses loudly when the relative capacity reaches 0 or below.
     """
 
     #: Relative capacity change per kelvin of source temperature, per source type, in 1/K.

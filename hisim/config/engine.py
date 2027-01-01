@@ -39,7 +39,7 @@ from __future__ import annotations
 import dataclasses
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from typing import Any, ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from hisim import log
 from hisim.config import sizing
@@ -53,9 +53,6 @@ from hisim.config.report import (
     ResolutionReport,
     SweepRecord,
 )
-
-if TYPE_CHECKING:
-    from hisim.sim_repository import SimRepository
 
 #: One entry of a consumer's sources mapping: a qualified reference or a list of them.
 SourceReference = Union[str, Sequence[str]]
@@ -120,7 +117,7 @@ class SizingFactEngine:
         self,
         seed: Optional[SizingContext] = None,
         sources: Optional[Mapping[str, Mapping[str, SourceReference]]] = None,
-        simulation_repository: Optional["SimRepository"] = None,
+        prepared_series: Optional[Any] = None,
     ) -> None:
         """Prepares an engine run.
 
@@ -129,10 +126,11 @@ class SizingFactEngine:
                 ``None`` means an empty context.
             sources: Per consumer name, per fact, the qualified reference(s) it shall
                 read. Needed exactly where two or more configs declare one fact.
-            simulation_repository: The repository of the run being sized, which every contribution finds in its
+            prepared_series: The prepared series of the calculation being sized (a
+                ``hisim.preparation.store.PreparedSeriesStore``), which every contribution finds in its
                 :class:`~hisim.config.context.ContributionContext`; ``None`` when no run is being sized.
         """
-        self._simulation_repository = simulation_repository
+        self._prepared_series = prepared_series
         base = seed if seed is not None else SizingContext()
         seed_facts = {
             entry.name: getattr(base, entry.name)
@@ -566,6 +564,35 @@ class SizingFactEngine:
             return None, missing, {}, []
         return SizingContext(**values), [], providers, lookups
 
+    def refuse_unprepared(self, node: _Node, contribution: FactContribution) -> None:
+        """Refuse a contribution that reads prepared results its configuration was not given.
+
+        Example: the occupancy's yearly electricity reads its prepared ``LPG_HOUSEHOLD_RESULT``; a Python setup that
+        sizes from it without ``Simulator.prepare_series`` is refused here, naming the configuration and the kind,
+        instead of failing inside the contribution.
+
+        Args:
+            node: the configuration whose contribution is about to be computed.
+            contribution: the contribution.
+
+        Raises:
+            ConfigSizingError: if the contribution names a prepared kind the engine's prepared series do not hold for
+                the configuration.
+        """
+        if not contribution.prepared:
+            return
+        name = node.config.component_id.key
+        missing = [
+            kind for kind in contribution.prepared if self._prepared_series is None or not self._prepared_series.is_prepared(name, kind)
+        ]
+        if missing:
+            raise ConfigSizingError(
+                f"the contribution of '{node.name}' ({type(node.config).__name__}) computing {', '.join(contribution.facts)} "
+                f"reads the prepared {', '.join(kind.name for kind in missing)} of '{name}', which the preparation phase did "
+                "not prepare: an energy-system run prepares before it sizes, and a Python setup calls "
+                "Simulator.prepare_series([...]) and passes its prepared_series."
+            )
+
     def _fold_contributions(self, node: _Node) -> Optional[List[ContributionRecord]]:
         """Computes a resolved node's contributions and folds them into the provider pool.
 
@@ -585,9 +612,10 @@ class SizingFactEngine:
             if binding.pending:
                 return None
             read_values[fact] = binding.value
-        view = ContributionContext(**read_values, simulation_repository=self._simulation_repository)
+        view = ContributionContext(**read_values, prepared_series=self._prepared_series)
         records: List[ContributionRecord] = []
         for contribution in node.contributions:
+            self.refuse_unprepared(node, contribution)
             try:
                 computed = dict(contribution.compute(node.config, view))
             except SizingError:

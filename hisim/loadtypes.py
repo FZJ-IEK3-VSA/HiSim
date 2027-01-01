@@ -37,6 +37,30 @@ class ChargingLocations(str, enum.Enum):
 
 
 @enum.unique
+class HeatingMode(enum.Enum):
+    """Heating mode of the district heating component."""
+
+    OFF = 0
+    SPACE_HEATING = 1
+    DOMESTIC_HOT_WATER = 2
+    SPACE_HEATING_AND_DOMESTIC_HOT_WATER_IN_PARALLEL = 3
+
+
+@enum.unique
+class HeatDistributionSystemType(str, enum.Enum):
+    """Set Heating System Types.
+
+    Every member carries its own name as its value so that a serialized
+    configuration names the heating system explicitly instead of encoding it as
+    an integer. Only member identity is meaningful; no ordinal is used anywhere.
+    """
+
+    RADIATOR = "RADIATOR"
+    FLOORHEATING = "FLOORHEATING"
+    LOW_TEMPERATURE_RADIATOR = "LOW_TEMPERATURE_RADIATOR"
+
+
+@enum.unique
 class OccupancyProfiles(str, enum.Enum):
 
     """To parse LPG predefined household strings."""
@@ -213,6 +237,7 @@ class Units(str, enum.Enum):
     # Power per area
     WATT_PER_METER = "W per meter"
     WATT_PER_SQUARE_METER = "W per square meter"
+    WATT_PER_SQUARE_METER_PER_KELVIN = "W per square meter per kelvin"
     WATT_HOUR_PER_SQUARE_METER = "Wh per square meter"
 
     # Speed
@@ -324,6 +349,7 @@ class OutputAggregation(str, enum.Enum):
                 Units.WATT,
                 Units.KILOWATT,
                 Units.WATT_PER_SQUARE_METER,
+                Units.WATT_PER_SQUARE_METER_PER_KELVIN,
                 Units.KG_PER_SEC,
                 Units.PERCENT,
                 Units.FRACTION,
@@ -597,6 +623,67 @@ class ComponentType(str, enum.Enum):
     HEAT_PUMP_BUILDING = "HeatPumpBuilding"  # Heatpump for heating the house
     HEAT_PUMP_DHW = "HeatPumpDHW"  # heatpump for heating domnestic hot water
 
+    # The parts an economics-only measure buys (hisim/renovisor/economics_only_costs.py):
+    # a facade finish and a roof covering, each in m2 of its element, and the add-ons priced beside them.
+    FACADE_RENDER = "FacadeRender"
+    FACADE_IMPERVIOUS_CLADDING = "FacadeImperviousCladding"
+    FACADE_FACING_MASONRY = "FacadeFacingMasonry"
+    VENTILATED_FACADE = "VentilatedFacade"
+    FACADE_HYDROPHOBIC_COATING = "FacadeHydrophobicCoating"
+    ROOF_COVERING_CONCRETE_TILES = "RoofCoveringConcreteTiles"
+    ROOF_COVERING_CLAY_TILES = "RoofCoveringClayTiles"
+    ROOF_COVERING_SLATE = "RoofCoveringSlate"
+    ROOF_COVERING_METAL = "RoofCoveringMetal"
+    ROOF_COVERING_BITUMEN_MEMBRANE = "RoofCoveringBitumenMembrane"
+    GREEN_ROOF = "GreenRoof"
+    ROOF_REFLECTIVE_PAINT = "RoofReflectivePaint"
+    # The consumer unit (fuse box) together with the electrical installation behind it: one job, as the catalogue's
+    # example says ("the consumer unit and the installation behind it have been renewed"), never the box alone.
+    CONSUMER_UNIT = "ConsumerUnit"
+    # Assessments and surveys: one flat amount each, bought once.
+    HYGROTHERMAL_ASSESSMENT = "HygrothermalAssessment"
+    MOULD_GROWTH_ASSESSMENT = "MouldGrowthAssessment"
+    VENTILATION_CONCEPT = "VentilationConcept"
+    WOODEN_BEAM_END_SURVEY = "WoodenBeamEndSurvey"
+    AIRTIGHTNESS_TEST = "AirtightnessTest"
+    OVERHEATING_RISK_ASSESSMENT = "OverheatingRiskAssessment"
+    ELECTRICAL_GRID_CAPACITY_CHECK = "ElectricalGridCapacityCheck"
+    # Ventilation systems other than heat recovery, which is VENTILATION_SYSTEM; one unit per dwelling.
+    MECHANICAL_EXTRACT_VENTILATION = "MechanicalExtractVentilation"
+    DEMAND_CONTROLLED_EXTRACT_VENTILATION = "DemandControlledExtractVentilation"
+    INTERMITTENT_EXTRACT_VENTILATION = "IntermittentExtractVentilation"
+    WINDOW_TRICKLE_VENTS = "WindowTrickleVents"
+    PASSIVE_STACK_VENTILATION = "PassiveStackVentilation"
+    DIY_AIR_LEAK_SEALING = "DiyAirLeakSealing"
+    CHIMNEY_REMOVAL_COMPLETE = "ChimneyRemovalComplete"
+    CHIMNEY_REMOVAL_INTERNAL = "ChimneyRemovalInternal"
+    # Window shading, one class per type of system of the catalogue, in m2 of shaded window.
+    SHADING_OUTSIDE_AUTOMATED_EXTERIOR = "ShadingOutsideAutomatedExterior"
+    SHADING_OUTSIDE_AUTOMATED_IN_WALL = "ShadingOutsideAutomatedInWall"
+    SHADING_OUTSIDE_AUTOMATED_IN_WALL_INSULATED = "ShadingOutsideAutomatedInWallInsulated"
+    SHADING_OUTSIDE_MANUAL_EXTERIOR = "ShadingOutsideManualExterior"
+    SHADING_OUTSIDE_MANUAL_IN_WALL = "ShadingOutsideManualInWall"
+    SHADING_OUTSIDE_MANUAL_IN_WALL_INSULATED = "ShadingOutsideManualInWallInsulated"
+    SHADING_INSIDE_PERMANENT = "ShadingInsidePermanent"
+    SHADING_INSIDE_MANUAL = "ShadingInsideManual"
+    SHADING_INSIDE_AUTOMATIC = "ShadingInsideAutomatic"
+    WINDOW_THERMAL_COVERS = "WindowThermalCovers"
+    HYDRAULIC_BALANCING = "HydraulicBalancing"
+    RADIATOR_REFLECTOR_PANELS = "RadiatorReflectorPanels"
+    LOW_ENERGY_LIGHTING = "LowEnergyLighting"
+    DEHUMIDIFIER_STAND_ALONE = "DehumidifierStandAlone"
+    DEHUMIDIFIER_VENTILATING = "DehumidifierVentilating"
+    WHITE_APPLIANCES = "WhiteAppliances"
+    AIR_CONDITIONER_SPLIT = "AirConditionerSplit"
+    AIR_CONDITIONER_MULTI_SPLIT = "AirConditionerMultiSplit"
+    AIR_CONDITIONER_VRF = "AirConditionerVrf"
+    EVAPORATIVE_COOLER = "EvaporativeCooler"
+    TRADITIONAL_THERMOSTATS = "TraditionalThermostats"
+    SMART_HEATING_CONTROLS = "SmartHeatingControls"
+    SMALL_HYDRO_TURBINE = "SmallHydroTurbine"
+    # The wallbox and its installation for one electric car charged at home; never the car, which a household buys with or without a renovation.
+    HOME_CHARGER = "HomeCharger"
+
 
 @enum.unique
 class HeatingSystems(str, enum.Enum):
@@ -673,6 +760,21 @@ class InandOutputType(str, enum.Enum):
 
     WATER_HEATING = "WaterHeating"
     HEATING = "Heating"
+
+
+@enum.unique
+class LpgSourceKind(enum.Enum):
+
+    """Who computes the households of a run with the LoadProfileGenerator (``SimulationParameters.lpg_source``).
+
+    It says where a profile is computed, not which: the same request gives the same profile from both, so the choice is
+    in no cache key and no written parameter file. A profile shipped with HiSim is read from its files either way.
+    """
+
+    #: The LoadProfileGenerator of the installed pylpg, on this machine.
+    LOCAL_PYLPG = "LOCAL_PYLPG"
+    #: The backend's pylpg service (``SimulationParameters.lpg_service_address``).
+    PYLPG_SERVICE = "PYLPG_SERVICE"
 
 
 @enum.unique

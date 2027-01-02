@@ -509,9 +509,10 @@ def test_compute_result_annotation_of_a_running_total_keeps_its_unit() -> None:
 
 
 @pytest.mark.base
-def test_an_output_without_aggregate_gets_no_run_value_on_its_connection() -> None:
-    """An output declared NONE (a controller mode) has no run value, so its edge label carries none."""
-    output = _make_output("Source", "Out", Units.ANY, aggregation=OutputAggregation.NONE)
+@pytest.mark.parametrize("aggregation", [OutputAggregation.NONE, OutputAggregation.RATIO])
+def test_an_output_without_aggregate_gets_no_run_value_on_its_connection(aggregation: OutputAggregation) -> None:
+    """A controller mode (NONE) and a COP (RATIO) have no run value, so their edge labels carry none."""
+    output = _make_output("Source", "Out", Units.ANY, aggregation=aggregation)
     chart = _chart_with_results(output, float("nan"))
     cinput = _make_input(
         target_name="Target",

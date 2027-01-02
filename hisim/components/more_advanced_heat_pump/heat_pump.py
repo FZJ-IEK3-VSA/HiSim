@@ -1232,8 +1232,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             aggregation=OutputAggregation.RATIO,
         )
         self.eer: ComponentOutput = self.add_output(
-            object_name=self.component_name, field_name=self.EER, load_type=LoadTypes.ANY, unit=Units.ANY,
-            output_description="EER of cooling: the heat drawn over the electricity of the compressor; 0 while not cooling.", aggregation=OutputAggregation.RATIO,
+            object_name=self.component_name, field_name=self.EER, load_type=LoadTypes.ANY, unit=Units.ANY, aggregation=OutputAggregation.RATIO,
+            output_description="EER of cooling: the heat drawn over the electricity of the compressor; 1 in passive cooling, which runs none; 0 while not cooling.",
         )
 
         self.heatpump_state: ComponentOutput = self.add_output(

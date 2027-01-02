@@ -287,6 +287,11 @@ class AdvancedElectrolyzer(PhysicsComponent):
     PowerLevel = "PowerLevel"  # %
     ElectricityRealNeeded = "ElectricityRealNeeded"
 
+    #: Hydrogen's lower heating value, in J/kg: the energy of the hydrogen it produces.
+    HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG: ClassVar[float] = PhysicsConfig.get_properties_for_energy_carrier(
+        lt.LoadTypes.GREEN_HYDROGEN
+    ).lower_heating_value_in_joule_per_kg
+
     def __init__(
         self,
         my_simulation_parameters: SimulationParameters,
@@ -472,12 +477,7 @@ class AdvancedElectrolyzer(PhysicsComponent):
             water_consumption = hydrogen_output + oxygen_output
         try:
             # -/- = kg/s * J/kg / W
-            electrolyzer_efficiency = (
-                hydrogen_output
-                * PhysicsConfig.get_properties_for_energy_carrier(
-                    energy_carrier=lt.LoadTypes.GREEN_HYDROGEN
-                ).lower_heating_value_in_joule_per_kg
-            ) / electricity_input
+            electrolyzer_efficiency = hydrogen_output * self.HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG / electricity_input
             assert self.min_power <= electricity_input <= self.max_power
         except ZeroDivisionError:
             electrolyzer_efficiency = 0
@@ -495,8 +495,7 @@ class AdvancedElectrolyzer(PhysicsComponent):
 
     def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:
         """Return the hydrogen produced, by its lower heating value, and the electricity used for it."""
-        hydrogen = PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GREEN_HYDROGEN)
-        hydrogen_in_watt = column(self.HydrogenOutput) * hydrogen.lower_heating_value_in_joule_per_kg
+        hydrogen_in_watt = column(self.HydrogenOutput) * self.HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG
         return {EnergyRatioName.CONVERSION: EnergyRatio(hydrogen_in_watt, column(self.ElectricityRealNeeded))}
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:

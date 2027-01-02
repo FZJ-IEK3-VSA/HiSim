@@ -151,7 +151,7 @@ python_tests(
         "test_energy_manager_roles.py": {"dependencies": ["energy_systems:files", "simulation_parameters:files"], "tags": ["repo_lint"]},
         "test_energy_port_flag_agreement.py": {"dependencies": ["hisim/components:all_components", "simulation_parameters:files"]},
         "test_energy_ports_heat_and_cooling.py": {"dependencies": ["hisim/inputs:smart_devices"]},
-        "test_energy_ratios.py": {"dependencies": ["simulation_parameters:files"]},
+        "test_energy_ratios.py": {"dependencies": ["hisim/components:all_components", "simulation_parameters:files"]},
         "test_energy_system_classes.py": {"dependencies": ["roadmap/declarative_energy_systems:yamls", "simulation_parameters:files"]},
         "test_energy_system_configure.py": {"dependencies": ["energy_systems:files", "hisim/components:tariff_provider", "simulation_parameters:files"]},
         "test_energy_system_constructor_arguments.py": {"dependencies": ["energy_systems:files", "simulation_parameters:files"]},

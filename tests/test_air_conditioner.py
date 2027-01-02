@@ -161,7 +161,7 @@ def test_a_generic_unit_has_the_usual_values_of_its_size(usual: Usual, can_heat:
     assert smallest[AirConditioner.HeatDrawnForCoolingInWatt] == pytest.approx(usual.size_in_watt * usual.cooling_share)
     assert smallest[AirConditioner.Efficiency] == pytest.approx(usual.cooling_efficiency * usual.cooling_ratio)
 
-    assert [len(config.cooling_points), len(config.heating_points)] == [1, int(can_heat)]
+    assert [len(concrete(config.cooling_points)), len(concrete(config.heating_points))] == [1, int(can_heat)]
     assert full[AirConditioner.MinimumHeatingPowerShare] == pytest.approx(usual.heating_share if can_heat else 0.0)
     if can_heat:
         full, smallest = (
@@ -196,7 +196,7 @@ def test_a_catalogue_unit_has_its_own_part_load_or_else_the_usual_one(manufactur
 
 
 @pytest.mark.base
-@pytest.mark.parametrize("value, expected", [(0.3, True), (AUTO, False), (AirConditionerConfig.MINIMUM_COOLING_POWER_SHARE_LAW, False)])
+@pytest.mark.parametrize("value, expected", [(0.3, True), (AUTO, False), (None, False), (AirConditionerConfig.MINIMUM_COOLING_POWER_SHARE_LAW, False)])
 def test_a_law_and_auto_are_no_numbers_yet(value: Any, expected: bool) -> None:
     """Catches a check of a value that the sizing has not given yet."""
     assert AirConditionerConfig.is_a_number(value) is expected
@@ -204,18 +204,143 @@ def test_a_law_and_auto_are_no_numbers_yet(value: Any, expected: bool) -> None:
 
 @pytest.mark.base
 def test_a_field_takes_another_law_whose_result_is_checked() -> None:
-    """A smallest share given by a law of its own is taken when the unit is sized, and refused there when it is impossible."""
+    """A smallest share or rating-point list given by a law of its own is taken when the unit is sized, and refused there when impossible."""
     unit = Units.with_points(minimum_cooling_power_share=law(lambda _ctx: 0.3, reads=(), description="as the maker says"))
     assert unit.resolve(SizingContext()).minimum_cooling_power_share == 0.3
     impossible = Units.with_points(minimum_cooling_power_share=law(lambda _ctx: 1.3, reads=(), description="as nobody says"))
     with pytest.raises(ConfigSizingError, match="minimum cooling power share"):
         impossible.resolve(SizingContext())
 
+    custom_cooling = [AirConditionerRatingPoint(35.0, 4000.0, 3.6)]
+    custom_heating = [AirConditionerRatingPoint(7.0, 4500.0, 4.0)]
+    cooling_law = law(lambda _ctx: custom_cooling, reads=(), description="stated cooling points")
+    heating_law = law(lambda _ctx: custom_heating, reads=(), description="stated heating points")
+    with_laws = Units.with_points(cooling_points=cooling_law, heating_points=heating_law).resolve(SizingContext())
+    assert with_laws.cooling_points == custom_cooling and with_laws.heating_points == custom_heating
+    auto_and_law = Units.with_points(cooling_points=AUTO, heating_points=heating_law).resolve(
+        SizingContext(heating_load_in_watt=5000.0, heating_reference_temperature_in_celsius=-7.0)
+    )
+    assert auto_and_law.heating_points == custom_heating
+    empty_cooling_law = Units.with_points(cooling_points=law(lambda _ctx: [], reads=(), description="empty"))
+    with pytest.raises(ConfigSizingError, match="at least one cooling point"):
+        empty_cooling_law.resolve(SizingContext())
+
+
+@pytest.mark.base
+def test_cooling_points_is_required_at_construction() -> None:
+    """Omitting cooling_points fails at the signature instead of forming an illegal AUTO/empty pair."""
+    with pytest.raises(TypeError, match="cooling_points"):
+        AirConditionerConfig(component_id=ComponentID(name="AirConditioner"))  # type: ignore[call-arg]
+
 
 @pytest.mark.base
 def test_the_default_is_the_generic_unit_of_3500_watt() -> None:
     """It cools and heats."""
     assert AirConditionerConfig.preset_generic_split("AirConditioner") == AirConditionerConfig.for_generic_split("AirConditioner", 3500.0, can_heat=True)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("heating_load_in_watt", [1500.0, 3800.0, 7727.0, 15000.0])
+def test_a_unit_that_heats_a_house_alone_delivers_the_heating_load_on_the_coldest_day(heating_load_in_watt: float) -> None:
+    """The simulated unit gives the heating load at the design outdoor temperature, and everything else is usual for its size.
+
+    Catches a unit whose cooling power is the heating load, and one that takes the efficiencies of another size.
+    """
+    preset = AirConditionerConfig.preset_generic_split_for_the_heating_load("AirConditioner")
+    config = preset.resolve(SizingContext(heating_load_in_watt=heating_load_in_watt, heating_reference_temperature_in_celsius=-7.0))
+    values = Units.step(config, TemperatureOutside=-7.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=1.0)
+    assert values[AirConditioner.HeatDeliveredInWatt] == pytest.approx(heating_load_in_watt)
+    assert config.nominal_cooling_power_in_watt < heating_load_in_watt
+    same_size = AirConditionerConfig.for_generic_split("AirConditioner", config.nominal_cooling_power_in_watt, can_heat=True)
+    assert config == same_size.resolve(SizingContext())
+    # Independent hand-derived check for the 7727 W Aachen design load: between the 5.0 kW (1.180) and 7.1 kW (1.137)
+    # data-sheet medians, nominal cooling C solves C * (1.180 - 0.043 * (C - 5000) / 2100) = 7727 -> C = 6753.854 W.
+    if heating_load_in_watt == 7727.0:
+        assert config.nominal_cooling_power_in_watt == pytest.approx(6753.854, rel=1e-4)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("missing_fact", "context"),
+    [
+        ("heating_load_in_watt", SizingContext(heating_reference_temperature_in_celsius=-7.0)),
+        ("heating_reference_temperature_in_celsius", SizingContext(heating_load_in_watt=7727.0)),
+    ],
+)
+def test_sizing_without_a_required_fact_names_the_missing_fact(missing_fact: str, context: SizingContext) -> None:
+    """Omitting either fact from SizingContext raises ConfigSizingError naming that fact rather than a bare TypeError."""
+    preset = AirConditionerConfig.preset_generic_split_for_the_heating_load("AirConditioner")
+    with pytest.raises(ConfigSizingError, match=missing_fact):
+        preset.resolve(context)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("design_outdoor_temperature_in_celsius", "expected_capacities_in_watt"),
+    [
+        (-7.0, [6000.0, 10000.0]),
+        # Midpoint between -7 °C (60 % of 7 °C capacity) and 7 °C (100 %) is 0 °C (80 %): 6000 / 0.8 = 7500 W at 7 °C, 4500 W at -7 °C.
+        (0.0, [4500.0, 7500.0]),
+    ],
+)
+def test_a_unit_with_less_heat_in_frost_is_larger(
+    monkeypatch: pytest.MonkeyPatch,
+    design_outdoor_temperature_in_celsius: float,
+    expected_capacities_in_watt: List[float],
+) -> None:
+    """With 60 % of its power at -7 °C the unit is sized by the capacity at the given design outdoor temperature, not at 7 °C.
+
+    Catches a law that reads the data sheet's 7 °C or hardcodes one design temperature instead of following the curve.
+    """
+    generic = AirConditionerConfig.for_generic_split
+
+    def weaker_in_frost(name: str, nominal_cooling_power_in_watt: float, can_heat: bool) -> AirConditionerConfig:
+        """Return the generic unit with a second heating point."""
+        config = generic(name, nominal_cooling_power_in_watt, can_heat)
+        (point,) = config.heating_points
+        frost = dataclasses.replace(point, outdoor_temperature_in_celsius=-7.0, capacity_in_watt=0.6 * point.capacity_in_watt, efficiency=2.0)
+        return dataclasses.replace(config, heating_points=[frost, point])
+
+    monkeypatch.setattr(AirConditionerConfig, "for_generic_split", weaker_in_frost)
+    unit = AirConditionerConfig.generic_split_for_heating_load(
+        heating_load_in_watt=6000.0, design_outdoor_temperature_in_celsius=design_outdoor_temperature_in_celsius
+    )
+    assert [point.capacity_in_watt for point in concrete(unit.heating_points)] == pytest.approx(expected_capacities_in_watt)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("heating_load_in_watt", [0.0, -1.0, float("nan"), float("inf"), True, "6000", 10**400])
+def test_a_house_without_a_heating_load_gets_no_unit(heating_load_in_watt: Any) -> None:
+    """The size of a unit for an invalid heating load has no meaning, so it is refused by name."""
+    with pytest.raises(ValueError, match="finite heating load above 0 W"):
+        AirConditionerConfig.generic_split_for_heating_load(heating_load_in_watt=heating_load_in_watt, design_outdoor_temperature_in_celsius=-7.0)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "design_outdoor_temperature_in_celsius", [float("nan"), float("inf"), float("-inf"), 20.0, 35.0, -273.15, True, "-7", 10**400]
+)
+def test_an_invalid_design_outdoor_temperature_is_refused(design_outdoor_temperature_in_celsius: Any) -> None:
+    """A non-finite, non-numeric, or physically impossible design outdoor temperature is refused by name."""
+    with pytest.raises(ValueError, match="design outdoor temperature"):
+        AirConditionerConfig.generic_split_for_heating_load(
+            heating_load_in_watt=6000.0, design_outdoor_temperature_in_celsius=design_outdoor_temperature_in_celsius
+        )
+
+
+@pytest.mark.base
+def test_the_heating_of_a_stated_size_can_be_left_open() -> None:
+    """A unit that states only its cooling heats as is usual for its size, and needs nothing of the house for it.
+
+    Independent check from TypicalSplitUnits at 5000 W: heating/cooling ratio 1.180 -> 5900 W, COP 3.746 at 7 °C.
+    """
+    cooling_only_stated = AirConditionerConfig(
+        component_id=ComponentID(name="AirConditioner"),
+        cooling_points=[AirConditionerRatingPoint(35.0, 5000.0, 3.572)],
+        heating_points=AUTO,
+    )
+    resolved = cooling_only_stated.resolve(SizingContext())
+    assert resolved.heating_points == [AirConditionerRatingPoint(7.0, 5900.0, 3.746)]
 
 
 @pytest.mark.base
@@ -338,8 +463,13 @@ def test_the_unit_calculates_in_a_forced_pass_like_in_any_other(monkeypatch: pyt
 
 @pytest.mark.base
 def test_a_unit_without_heating_points_cannot_heat() -> None:
-    """It publishes 0 as its smallest heating share, and its smallest cooling share also at rest; every other output is then 0."""
-    values = Units.step(Units.with_points(minimum_cooling_power_share=0.4), TemperatureOutside=30.0, TemperatureIndoorAir=20.0, ModulatingPowerSignal=0.0)
+    """It publishes 0 as its smallest heating share, declares no heating tag or space-heating port, and every other output is 0 at rest."""
+    unit = AirConditioner(OneStep.parameters(), Units.with_points(minimum_cooling_power_share=0.4))
+    assert unit.heat_delivered_channel.postprocessing_flag is None
+    assert unit.heat_delivered_channel.energy_port is None
+    values = OneStep(unit).run(
+        {AirConditioner.RequestedPartLoadRatio: 1.0, "TemperatureOutside": 30.0, "TemperatureIndoorAir": 20.0, "ModulatingPowerSignal": 0.0}
+    )
     assert {name: value for name, value in values.items() if value != 0.0} == {AirConditioner.MinimumCoolingPowerShare: 0.4}
 
 
@@ -365,6 +495,8 @@ def test_a_unit_without_heating_points_cannot_heat() -> None:
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, 12.0)]}, "loss-free Carnot cycle"),
         ({"cooling_points": [AirConditionerRatingPoint(35.0, float("nan"), 3.0)]}, "finite and positive"),
         ({"cooling_points": [AirConditionerRatingPoint(35.0, 2000.0, float("inf"))]}, "finite and positive"),
+        ({"cooling_points": AUTO}, "only when it heats the house"),
+        ({"cooling_points": AUTO, "heating_points": [AirConditionerRatingPoint(7.0, 2000.0, 3.0)]}, "only when it heats the house"),
         ({"evaporator_approach_in_kelvin": -1.0}, "evaporator approach"),
         ({"condenser_approach_in_kelvin": float("nan")}, "condenser approach"),
         ({"minimal_refrigerant_lift_in_kelvin": 0.0}, "minimum refrigerant lift"),
@@ -410,15 +542,26 @@ def test_the_lifecycle_costs_are_those_of_the_kind_and_the_size(kind: lt.AirCond
 
 @pytest.mark.base
 def test_the_minimum_lift_is_reported_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Cooling with 10 °C outdoors, a lift of 8 K, logs one warning over two steps; at 30 °C outdoors and at rest none."""
+    """Cooling with 10 °C outdoors, a lift of 8 K, logs one warning across multiple convergence passes and steps; at 30 °C and at rest none."""
     messages: List[str] = []
     monkeypatch.setattr(log, "warning", messages.append)
-    step = OneStep(AirConditioner(OneStep.parameters(), Units.with_points()))
+    unit = AirConditioner(OneStep.parameters(), Units.with_points())
+    step = OneStep(unit)
     running = {"TemperatureIndoorAir": 24.0, "ModulatingPowerSignal": -1.0, "RequestedPartLoadRatio": 1.0}
+    unit.i_save_state()
+    unit.i_restore_state()
     step.run({"TemperatureOutside": 30.0, **running})
+    unit.i_save_state()
+    unit.i_restore_state()
     step.run({"TemperatureOutside": -10.0, **running, "ModulatingPowerSignal": 0.0})
     assert not messages
-    step.run({"TemperatureOutside": 10.0, **running})
+    # Multi-pass timestep following the simulator protocol (save once, restore before every pass).
+    unit.i_save_state()
+    for _pass in range(3):
+        unit.i_restore_state()
+        step.run({"TemperatureOutside": 10.0, **running})
+    unit.i_save_state()
+    unit.i_restore_state()
     step.run({"TemperatureOutside": 10.0, **running})
     assert len(messages) == 1 and "8.00 K" in messages[0]
 

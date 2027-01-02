@@ -205,7 +205,7 @@ class PilotWireFormat:
         "MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig": ("standard",),
         "MoreAdvancedHeatPumpHPLibControllerDHWConfig": ("standard",),
         "DistrictHeatingControllerConfig": ("standard",),
-        "AirConditionerConfig": ("generic_split",),
+        "AirConditionerConfig": ("generic_split", "generic_split_for_the_heating_load"),
         "AirConditionerControllerConfig": ("standard",),
         "SolarThermalSystemConfig": ("flat_plate",),
         "SolarThermalSystemControllerConfig": ("standard",),

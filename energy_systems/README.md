@@ -503,7 +503,8 @@ real one cannot show (§9.3).
 `heating/gas_condensing_boiler`, `heating/gas_conventional_boiler`, `heating/oil_boiler` (conventional),
 `heating/oil_condensing_boiler`, `heating/pellet_boiler`, `heating/wood_chip_boiler`,
 `heating/hydrogen_boiler` (one assembly per fuel and boiler type, D21's amendment), `heating/district_heating`,
-`heating/electric_resistive`, `heating/solar_thermal` (the collectors and their pump controller, charging a
+`heating/electric_resistive`, `heating/air_conditioner` (one split unit that heats and cools the house alone, in the size its
+heating load asks for), `heating/solar_thermal` (the collectors and their pump controller, charging a
 cylinder's solar coil),
 `dhw/indirect_cylinder` (one water temperature), `dhw/stratified_cylinder` (ten water layers, in the houses with a collector),
 `pv/array`, `storage/battery`, `control/ems_self_consumption`, `supply/electricity_grid`,
@@ -511,7 +512,8 @@ cylinder's solar coil),
 `supply/hydrogen_connection` (one supply per fuel; the hydrogen connection's meter is a `GasMeter`) and
 `supply/district_heating_connection`, `mobility/electric_car` (the car, its battery and the charge controller of its
 wallbox; the battery stands outdoors, and `location: HEATED_ZONE` puts it into an integral garage, where its charging
-losses heat the building) and `cooling/air_conditioner` (a split unit and its controller).
+losses heat the building) and `cooling/air_conditioner` (a split unit that only cools, and its controller).
+
 **The composed houses.** Thirteen houses of this directory are composed of these assemblies and have golden references.
 `household_heatpump_building_sizer.composed.energy_system.yaml` is a site plus six imports: the heat pump with hot
 water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and
@@ -527,9 +529,10 @@ home battery. Two imported cars beside the imported `control/ems_self_consumptio
 battery and without one: the second car would get weight 6, the battery's. An import cannot state the weight of a device's feed to the manager. A house
 whose energy manager steers two cars writes the manager and both cars as components of its own, gives the two chargers'
 feeds the weights 5 and 7 in the manager's `inputs`, and lists every other device type in its `observes`.
-`air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that is only cooled: the site
-plus the air conditioner and the grid. An air conditioner can also stand beside a heating assembly, and a house may import
-several: the building's `observes:` finds the heat every device gives to the room air or takes from it by the tags
+`air_conditioner_household_building_sizer.composed.energy_system.yaml` is a house that one air conditioner heats
+and cools: the site plus `heating/air_conditioner` and the grid. A unit that only cools, `cooling/air_conditioner`, can also stand
+beside a heating assembly, and a house may import several: the building's `observes:` finds the heat every device gives to the
+room air or takes from it by the tags
 `HEATING_OF_ROOM_AIR` and `COOLING_OF_ROOM_AIR`, and adds it up.
 A house whose occupants open the windows sets `enable_opening_windows: true` on the building, declares a `WindowController`
 and names it in the building's `inputs`; without one the file is refused (`EF-31`). The closing temperature

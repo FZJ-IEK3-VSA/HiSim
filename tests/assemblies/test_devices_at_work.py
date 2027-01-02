@@ -219,14 +219,19 @@ def test_an_air_conditioner_that_only_runs_at_full_power_draws_more_electricity_
     it saves 2.0 % (3.93 instead of 4.01 kWh).
     """
     advantage_at_smallest_power = TypicalSplitUnits.COOLING_EFFICIENCY_RATIO_AT_MINIMUM_POWER[0].median
-    unit = "cooling-AirConditioner"
+    unit = "air_conditioning-AirConditioner"
     drawn, electricity = [], []
     for minimum_power_share in (0.7, 1.0):
         directory = tmp_path / str(minimum_power_share)
         directory.mkdir()
         day = OneDay(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
-            {"cooling": {"minimum_power_share": minimum_power_share}},
+            {
+                "air_conditioning": {
+                    "cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": 4.099}],
+                    "minimum_cooling_power_share": minimum_power_share,
+                }
+            },
         )
         drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
         electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))
@@ -239,10 +244,30 @@ def test_the_air_conditioner_cools_the_house_on_a_warm_day_in_july(tmp_path: Pat
     """The unit draws 20 kWh of heat from the house, sun on walls and roof included, and holds the room near 25 °C; without it the room gets warmer than 28 °C."""
     day = OneDay("air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", tmp_path)
 
-    unit = "cooling-AirConditioner"
+    unit = "air_conditioning-AirConditioner"
     assert day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt") == pytest.approx(20.2, abs=2.0)
     assert day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption") == pytest.approx(4.0, abs=0.6)
     assert day.series("Building", "TemperatureIndoorAir").max() < 26.5
+
+
+def test_the_air_conditioner_heats_the_house_on_the_coldest_day_of_the_year(tmp_path: Path) -> None:
+    """At -4 °C on average and -6.7 °C in the morning the unit keeps the room at 20 °C.
+
+    Independent order-of-magnitude check: the 7727 W / 27 K (= 286 W/K) design house at -4 °C mean outdoors
+    (ΔT = 24 K over 24 h) loses ~165 kWh gross; subtracting thermal mass damping from the preceding warmer days plus
+    internal/solar gains leaves ~85 kWh net heating. At -4 °C outdoors (Carnot-scaled from the 7 °C rated COP of 3.56
+    with part-load bonus) the daily COP lies in (2.0, 4.5).
+
+    Catches a house whose unit only cools, which is at 7 °C at the end of this day, and a unit too small for the house.
+    """
+    day = OneDay("air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-01-03", tmp_path)
+
+    unit = "air_conditioning-AirConditioner"
+    heat_in_kwh = day.energy_in_kilowatt_hour(unit, "HeatDeliveredInWatt")
+    assert heat_in_kwh == pytest.approx(85.0, abs=8.0)
+    assert 2.0 < heat_in_kwh / day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption") < 4.5
+    assert day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt") == 0.0
+    assert day.series("Building", "TemperatureIndoorAir").min() > 19.0
 
 
 def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_in_july(tmp_path: Path) -> None:
@@ -250,14 +275,14 @@ def test_a_more_efficient_air_conditioner_draws_less_electricity_on_a_warm_day_i
 
     The contract of the assembly cannot test this: it sweeps numbers, and the efficiency stands in a list of rating points.
     """
-    unit = "cooling-AirConditioner"
+    unit = "air_conditioning-AirConditioner"
     drawn, electricity = [], []
     for efficiency in (3.75, 7.5):
         directory = tmp_path / str(efficiency)
         directory.mkdir()
         day = OneDay(
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-07-05", directory,
-            {"cooling": {"cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": efficiency}]}},
+            {"air_conditioning": {"cooling_points": [{"outdoor_temperature_in_celsius": 35.0, "capacity_in_watt": 2000.0, "efficiency": efficiency}]}},
         )
         drawn.append(day.energy_in_kilowatt_hour(unit, "HeatDrawnForCoolingInWatt"))
         electricity.append(day.energy_in_kilowatt_hour(unit, "ElectricalPowerConsumption"))

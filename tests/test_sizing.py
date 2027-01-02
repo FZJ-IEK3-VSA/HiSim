@@ -13,7 +13,7 @@ import dataclasses
 import enum
 import json
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 import pytest
 from dataclasses_json import dataclass_json
@@ -329,6 +329,62 @@ def test_auto_round_trips_through_the_wire_spelling():
     assert restored.power_in_watt is AUTO
     concrete = _SizableFixtureConfig(component_id=ComponentID(name="F"), power_in_watt=750.0)
     assert _SizableFixtureConfig.from_dict(concrete.to_dict()).power_in_watt == 750.0
+
+
+@pytest.mark.base
+def test_a_sizable_list_of_records_round_trips_through_json():
+    """Each record is written as a mapping and read back as a record; ``AUTO`` stays ``AUTO`` and the default is the empty list.
+
+    Catches records that arrive as plain dictionaries, and a list shared between two configurations.
+    """
+
+    @dataclasses.dataclass
+    class _Point:
+        temperature_in_celsius: float
+        power_in_watt: float
+
+    @dataclass_json
+    @dataclass
+    class _PointsConfig(ConfigBase):
+        """A config with one sizable list of records."""
+
+        points: Any = sized_field(rule=law(lambda _ctx: [_Point(7.0, 1.0)], reads=()), value_type=_Point, default_factory=list)
+
+        @classmethod
+        def get_main_classname(cls) -> str:
+            """Returns a dummy classname, as the ConfigBase contract requires."""
+            return "tests.test_sizing._PointsConfig"
+
+    identity = ComponentID(name="F")
+    empty = _PointsConfig(identity)
+    assert empty.points == [] and empty.points is not _PointsConfig(identity).points
+    for points in ([], [_Point(7.0, 4000.0), _Point(35.0, 3500.0)], AUTO):
+        config = _PointsConfig(identity, points=points)
+        assert _PointsConfig.from_json(config.to_json()) == config
+    assert _PointsConfig(identity, points=AUTO).resolve(SizingContext()).points == [_Point(7.0, 1.0)]
+
+    # Custom from_dict and malformed wire records: field-labelled ValueError, never unlabelled TypeError.
+    @dataclasses.dataclass
+    class _ScaledPoint:
+        value: float
+
+        @classmethod
+        def from_dict(cls, mapping: Dict[str, Any]) -> "_ScaledPoint":
+            return cls(value=float(mapping["value"]) * 2.0)
+
+    @dataclass_json
+    @dataclass
+    class _ScaledPointsConfig(ConfigBase):
+        points: Any = sized_field(rule=law(lambda _ctx: [_ScaledPoint(1.0)], reads=()), value_type=_ScaledPoint, default_factory=list)
+
+        @classmethod
+        def get_main_classname(cls) -> str:
+            return "tests.test_sizing._ScaledPointsConfig"
+
+    assert _ScaledPointsConfig.from_dict({"component_id": {"name": "F"}, "points": [{"value": 3.0}]}).points == [_ScaledPoint(6.0)]
+    for bad_record in ("not-a-mapping", {"temperature_in_celsius": 7.0}, {"temperature_in_celsius": 7.0, "power_in_watt": 1.0, "extra": 2.0}):
+        with pytest.raises(ValueError, match=r"_PointsConfig\.points\[0\].*_Point"):
+            _PointsConfig.from_dict({"component_id": {"name": "F"}, "points": [bad_record]})
 
 
 @pytest.mark.base

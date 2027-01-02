@@ -81,6 +81,11 @@ static:
       - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
       - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
       - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
+    generic_split_for_the_heating_load:
+      - [Weather, TemperatureOutside, TemperatureOutside]
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [AirConditionerController, ModulatingPowerSignal, ModulatingPowerSignal]
+      - [AirConditionerController, RequestedPartLoadRatio, RequestedPartLoadRatio]
   AirConditionerController:
     standard:
       - [Building, TemperatureIndoorAir, TemperatureIndoorAir]

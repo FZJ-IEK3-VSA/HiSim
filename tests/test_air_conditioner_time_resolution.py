@@ -45,6 +45,9 @@ class WeekRun:
             "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-08-02", "2021-08-09",
             AirConditioner.HeatDrawnForCoolingInWatt,
         ),
+        "heating in Aachen": Week(
+            "air_conditioner_household_building_sizer.composed.energy_system.yaml", "2021-01-04", "2021-01-11", AirConditioner.HeatDeliveredInWatt
+        ),
     }
 
     @classmethod

@@ -9,10 +9,10 @@ Covers five concerns:
 2.  That ``energy_systems/air_conditioner_household_building_sizer.composed.energy_system.yaml``
     builds the expected eight-component graph (Building, RoomThermostat, Household, Weather,
     HeatingCurveController, AirConditioner, AirConditionerController, ElectricityMeter) with the
-    AC → Building connection of the cooling, the residents' heat gains
+    AC → Building connections of the heating and the cooling, the residents' heat gains
     and the heating curve's heating season wired to the building, and that all mandatory inputs resolve.
 3.  That the expanded composed energy system declares the same eight
-    components and expected presets, and its building and cooling assembly wire together.
+    components and expected presets, and its building and heating assembly wire together.
 4.  That the composed energy system completes a KPI run in which the residents warm the building and
     consume electricity.
 5.  That a second imported air conditioner cools the same building without a change to it.
@@ -30,8 +30,7 @@ import yaml
 from hisim import component as cp, utils
 from hisim.calculation_scope import CalculationScope
 from hisim.components import building, weather
-from hisim.components.air_conditioner import AirConditioner, AirConditionerConfig, AirConditionerController
-from hisim.components.air_conditioner_rating import AirConditionerRatingPoint
+from hisim.components.air_conditioner import AirConditioner, AirConditionerController
 from hisim.components.building.device_channels import DeviceHeatChannels
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.heating_curve import HeatingCurveController
@@ -141,7 +140,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
     with a short one-day simulation, then verifies:
     - exactly eight components (Building, RoomThermostat, Household, Weather, HeatingCurveController,
       AirConditioner, AirConditionerController, ElectricityMeter);
-    - the building reads the AC's cooling on its channel for it;
+    - the building reads the AC's heating and its cooling on its channels for them, and the AC's size covers the building's heating load;
     - ``prepare_calculation`` and ``connect_all_components`` succeed (all
       mandatory inputs resolve), the meter reads the residents' and the air conditioner's
       electricity, and the building's two heat-gain inputs read the residents.
@@ -169,7 +168,7 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
         assert ElectricityMeter in component_types
         assert len(my_sim.wrapped_components) == 8
 
-        # ---- Verify the AC → Building cooling connection --
+        # ---- Verify the AC → Building heating and cooling connections --
         my_building = next(
             wrapped.my_component
             for wrapped in my_sim.wrapped_components
@@ -188,6 +187,11 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
         (cooling_input,) = my_building.get_channel_inputs(DeviceHeatChannels.COOLING)
         assert cooling_input.src_object_name == my_air_conditioner.component_name
         assert cooling_input.src_field_name == my_air_conditioner.HeatDrawnForCoolingInWatt
+        (heating_input,) = my_building.get_channel_inputs(DeviceHeatChannels.HEATING)
+        assert heating_input.src_object_name == my_air_conditioner.component_name
+        assert heating_input.src_field_name == my_air_conditioner.HeatDeliveredInWatt
+        heating_power_at_design_day_in_watt = my_air_conditioner.heating_curve.capacity_in_watt_at(-7.0)
+        assert heating_power_at_design_day_in_watt == pytest.approx(my_building.model_parameters.max_thermal_building_demand_in_watt)
 
         # ---- Verify all mandatory inputs resolve after auto-connection ---------
         my_sim.prepare_calculation()
@@ -222,14 +226,14 @@ def test_setup_function_builds_correct_component_graph(tmp_path: Any, monkeypatc
 
 @pytest.mark.extendedbase
 def test_two_units_cool_one_house_without_a_change_to_the_building(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A second import of the unit is all a second unit takes: the building reads both, and loses what both draw from its rooms.
+    """A second import, here of a unit that only cools, is all it takes: the building reads both, and loses what both draw from its rooms.
 
     A hot July day of the composed house. The run itself fails when a component's energy balance does not close. Catches a building
     that reads one unit only, whose books the second unit's cooling would be missing from.
     """
     LocalLpgStandIn.install(monkeypatch, 3_000.0)
     document = yaml.safe_load(_ENERGY_SYSTEM_YAML.read_text(encoding="utf-8"))
-    document["imports"]["bedroom"] = {**document["imports"]["cooling"], "order": 8}
+    document["imports"]["bedroom"] = {"order": 8, "assembly": "cooling/air_conditioner"}
     two_units = tmp_path / _ENERGY_SYSTEM_YAML.name
     two_units.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     parameters = SimulationParameters(datetime(2021, 7, 20), datetime(2021, 7, 21), 900, result_directory=str(tmp_path / "results"))
@@ -239,7 +243,7 @@ def test_two_units_cool_one_house_without_a_change_to_the_building(tmp_path: Pat
         readers = {item.src_object_name for item in my_building.get_channel_inputs(DeviceHeatChannels.COOLING)}
         simulator.run_all_timesteps()
 
-    assert readers == {"cooling-AirConditioner", "bedroom-AirConditioner"}
+    assert readers == {"air_conditioning-AirConditioner", "bedroom-AirConditioner"}
     results = simulator.results_data_frame
     cooling = [column for column in results.columns if AirConditioner.HeatDrawnForCoolingInWatt in column]
     assert len(cooling) == 2
@@ -254,7 +258,8 @@ def test_two_units_cool_one_house_without_a_change_to_the_building(tmp_path: Pat
 @pytest.mark.base
 def test_recorded_twin_structure() -> None:
     """The canonical composed file expands to 8 components with expected presets and wiring."""
-    expanded, _ = expand_imports(load_energy_system(_ENERGY_SYSTEM_YAML), AssemblyResolver.default())
+    composed = load_energy_system(_ENERGY_SYSTEM_YAML)
+    expanded, _ = expand_imports(composed, AssemblyResolver.default())
     twin = EnergySystemEmitter.to_document(expanded)
     components = twin["components"]
 
@@ -270,7 +275,12 @@ def test_recorded_twin_structure() -> None:
         "hisim.components.electricity_meter.ElectricityMeter",
     }
     assert len(components) == 8
-    # The building reads the residents' heat gains and the heating season. The unit it finds by tag when the run is wired: the test of the graph above.
+    # The building finds the air conditioner by its tags when the run is wired, and reads the residents' heat gains and the heating season.
+    observes = composed.components["Building"].observes
+    assert observes is not None and observes.selectors is not None
+    assert [selector.flow for selector in observes.selectors] == [
+        ("HEAT_TO_BUILDING", "HEATING_OF_ROOM_AIR", "COOLING_OF_ROOM_AIR")
+    ]
     assert "Household" in components["Building"]["inputs"]
     assert "HeatingCurveController" in components["Building"]["inputs"]
 
@@ -278,16 +288,27 @@ def test_recorded_twin_structure() -> None:
     assert components["Building"]["preset"] == "german_single_family_home"
     assert components["Building"]["config"]["number_of_apartments"] == 1.0
 
-    # The assembly's default is the generic unit of 2 kW that only cools. It leaves the part load AUTO, which the size of cooling_points decides.
-    assert components["cooling-AirConditioner"]["preset"] == "generic_split"
-    config = components["cooling-AirConditioner"]["config"]
-    assert set(config) == {"cooling_points", "heating_points"} and config["heating_points"] == []
-    assert [AirConditionerRatingPoint(**point) for point in config["cooling_points"]] == AirConditionerConfig.for_generic_split(
-        "AirConditioner", 2000.0, can_heat=False
-    ).cooling_points
+    # No size stands in the file: the preset leaves it to the heating load of the building.
+    assert components["air_conditioning-AirConditioner"]["preset"] == "generic_split_for_the_heating_load"
+    assert "config" not in components["air_conditioning-AirConditioner"]
 
-    assert components["cooling-AirConditionerController"]["preset"] == "standard"
-    assert "config" not in components["cooling-AirConditionerController"]
+    assert components["air_conditioning-AirConditionerController"]["preset"] == "standard"
+    assert "config" not in components["air_conditioning-AirConditionerController"]
+
+
+@pytest.mark.base
+def test_the_composed_house_heats_on_the_coldest_day_without_lpg_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Base-tier check: on 3 January (-6.7 °C morning, -4 °C mean) the heating assembly keeps the room above 19 °C."""
+    LocalLpgStandIn.install(monkeypatch, 3_000.0)
+    parameters = SimulationParameters(datetime(2021, 1, 3), datetime(2021, 1, 4), 900, result_directory=str(tmp_path / "results"))
+    with CalculationScope.open(label=str(_ENERGY_SYSTEM_YAML), run_directory=parameters.result_directory):
+        simulator = build_energy_system(_ENERGY_SYSTEM_YAML, parameters).simulator
+        simulator.run_all_timesteps()
+    results = simulator.results_data_frame
+    heat_col = next(col for col in results.columns if AirConditioner.HeatDeliveredInWatt in col)
+    temp_col = next(col for col in results.columns if col.startswith("Building - TemperatureIndoorAir "))
+    assert results[heat_col].sum() * 0.25 / 1000.0 > 60.0
+    assert results[temp_col].min() > 19.0
 
 
 @pytest.mark.system_setups

@@ -33,7 +33,7 @@ Decision D7 of `roadmap/stratified_water_storage_spec.md` deleted the non-conser
 
 ### 4.1 Geometry and layer balance
 
-Cylinder geometry matches `SimpleWaterStorage.calculate_surface_area_of_storage` (`H = 4 R`), split into `N >= 2` equal-volume layers (`M_k = M / N`, `C_k = M_k c`, `UA_k` summing to the mixed buffer's `UA`, inter-layer conductance `UA_cond = lambda_eff A / (H / N)`).
+Cylinder geometry matches `WaterVessel.surface_in_m2` (`hisim/components/shared/water_vessel.py`) (`H = 4 R`), split into `N >= 2` equal-volume layers (`M_k = M / N`, `C_k = M_k c`, `UA_k` summing to the mixed buffer's `UA`, inter-layer conductance `UA_cond = lambda_eff A / (H / N)`).
 
 In each sub-step of length `tau = dt / n`:
 

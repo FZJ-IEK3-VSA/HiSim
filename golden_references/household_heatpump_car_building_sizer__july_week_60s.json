@@ -623,6 +623,21 @@
     "unit": "kWh",
     "value": 694.6356204579157
   },
+  "BUI1.Energy Management System.Battery electricity from grid (Battery)": {
+    "building": "BUI1",
+    "name": "Battery electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery",
+      "name": "Battery",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.04268350022810278
+  },
   "BUI1.Energy Management System.Domestic hot water heat pump electricity from grid (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
     "name": "Domestic hot water heat pump electricity from grid",
@@ -636,7 +651,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 1.3747736170829643
+    "value": 2.681977785361176e-09
   },
   "BUI1.Energy Management System.Electric car electricity consumption from grid (L1EVChargeControl_1)": {
     "building": "BUI1",
@@ -647,6 +662,21 @@
       "instance": null,
       "member": "L1EVChargeControl_1",
       "name": "L1EVChargeControl_1",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.0
+  },
+  "BUI1.Energy Management System.Other loads' electricity from grid (L2EMSElectricityController)": {
+    "building": "BUI1",
+    "name": "Other loads' electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "L2EMSElectricityController",
+      "name": "L2EMSElectricityController",
       "path": []
     },
     "tag": "Energy Management System",
@@ -741,7 +771,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 16.145164916261734
+    "value": 0.013472032207800423
   },
   "BUI1.Energy Management System.Space heating heat pump electricity from grid (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",

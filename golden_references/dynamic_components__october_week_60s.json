@@ -383,6 +383,51 @@
     "unit": "kWh",
     "value": 176.2647979142869
   },
+  "BUI1.Energy Management System.Battery electricity from grid (Battery1)": {
+    "building": "BUI1",
+    "name": "Battery electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery1",
+      "name": "Battery1",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.0010885801978418883
+  },
+  "BUI1.Energy Management System.Battery electricity from grid (Battery2)": {
+    "building": "BUI1",
+    "name": "Battery electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery2",
+      "name": "Battery2",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.00125271576367384
+  },
+  "BUI1.Energy Management System.Other loads' electricity from grid (L2EMSElectricityController)": {
+    "building": "BUI1",
+    "name": "Other loads' electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "L2EMSElectricityController",
+      "name": "L2EMSElectricityController",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.12260042495489432
+  },
   "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery1 (L2EMSElectricityController)": {
     "building": "BUI1",
     "name": "Priority for AcBatteryPowerUsedFromBattery1",

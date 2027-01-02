@@ -518,6 +518,21 @@
     "unit": "kWh",
     "value": 0.005734056540231905
   },
+  "BUI1.Energy Management System.Battery electricity from grid (Battery)": {
+    "building": "BUI1",
+    "name": "Battery electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery",
+      "name": "Battery",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.52
+  },
   "BUI1.Energy Management System.Domestic hot water heat pump electricity from grid (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
     "name": "Domestic hot water heat pump electricity from grid",
@@ -531,7 +546,22 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 17.373927369334638
+    "value": 15.148323923362842
+  },
+  "BUI1.Energy Management System.Other loads' electricity from grid (L2EMSElectricityController)": {
+    "building": "BUI1",
+    "name": "Other loads' electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "L2EMSElectricityController",
+      "name": "L2EMSElectricityController",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.0
   },
   "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery (L2EMSElectricityController)": {
     "building": "BUI1",
@@ -606,7 +636,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 42.326120250942246
+    "value": 34.75879530768672
   },
   "BUI1.Energy Management System.Space heating heat pump electricity from grid (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -621,7 +651,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 150.31711659954013
+    "value": 128.26659614011075
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",

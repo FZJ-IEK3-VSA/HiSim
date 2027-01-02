@@ -518,6 +518,21 @@
     "unit": "kWh",
     "value": 0.001679649383381701
   },
+  "BUI1.Energy Management System.Battery electricity from grid (Battery)": {
+    "building": "BUI1",
+    "name": "Battery electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery",
+      "name": "Battery",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.5205610814711656
+  },
   "BUI1.Energy Management System.Domestic hot water heat pump electricity from grid (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
     "name": "Domestic hot water heat pump electricity from grid",
@@ -531,7 +546,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 12.239593755322712
+    "value": 10.330719281727786
   },
   "BUI1.Energy Management System.Domestic hot water solar thermal system electricity from grid (SolarThermalSystem)": {
     "building": "BUI1",
@@ -546,7 +561,22 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 0.01
+    "value": 0.006821736487599059
+  },
+  "BUI1.Energy Management System.Other loads' electricity from grid (L2EMSElectricityController)": {
+    "building": "BUI1",
+    "name": "Other loads' electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "L2EMSElectricityController",
+      "name": "L2EMSElectricityController",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.0
   },
   "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery (L2EMSElectricityController)": {
     "building": "BUI1",
@@ -636,7 +666,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 42.326120250942246
+    "value": 34.99081927761826
   },
   "BUI1.Energy Management System.Space heating heat pump electricity from grid (MoreAdvancedHeatPumpHPLib)": {
     "building": "BUI1",
@@ -651,7 +681,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 150.2633210506896
+    "value": 129.03127724371134
   },
   "BUI1.General.Grid injection of electricity": {
     "building": "BUI1",

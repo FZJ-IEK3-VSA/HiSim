@@ -17,7 +17,7 @@ ranges:
     high: 4.9
     reference: 3.4
     unit: "-"
-    basis: "Range of 61 measured air/water heat pumps in existing buildings (draft; pending human source check)."
+    basis: "Range of 61 measured air/water heat pumps in existing buildings; a good ground-source heat pump can lie above it (draft; pending human source check)."
     source:
       organisation: "Fraunhofer ISE"
       title: "WP-QS im Bestand, final report; press release #30"
@@ -29,16 +29,16 @@ ranges:
     metric: battery_round_trip_percent
     applies_to:
       role: electric_storage
-    low: 72.0
-    high: 93.0
+    low: 78.0
+    high: 90.0
     reference: 84.0
     unit: "%"
-    basis: "AC2BAT x battery x BAT2AC range derived from HTW Stromspeicher-Inspektion 2024 (draft; pending human check)."
+    basis: "78 %: a very efficient system charged at 4000 W, discharged at 200 W (an inefficient one: 63 %); upper end after the best lab values (draft; pending human check)."
     source:
       organisation: "HTW Berlin"
-      title: "Stromspeicher-Inspektion 2024"
-      year: 2024
-      where: "Bild 21 p. 25 and Bild 24 pp. 26-27"
+      title: "Stromspeicher-Inspektion 2026"
+      year: 2026
+      where: "Bild 41 p. 42; path efficiencies pp. 17-20"
     estimate: true
 
   - id: pv_performance_ratio_modern_systems

@@ -1067,9 +1067,9 @@ Rules, each enforced by a `base` test of the table:
 - `metric` is one of the ids of §7.1; the test keeps the two lists equal.
 
 The first version of the table ships with PR 3 and holds: the heat pump SPF (Fraunhofer ISE, to be checked), the
-battery AC-to-AC round trip derived from HTW Berlin's Stromspeicher-Inspektion 2024 (the derivation of the trial:
-AC2BAT × battery × BAT2AC for the worst and the best values with AC2BAT assumed in the BAT2AC range, Bild 21 p. 25
-and Bild 24 pp. 26–27; marked `estimate: true` until a person checks the figures), the PV performance ratio (D20:
+battery AC-to-AC round trip after HTW Berlin's Stromspeicher-Inspektion 2026 (the low end is a very efficient system
+charged at 4000 W and discharged at 200 W, Bild 41 p. 42; the high end follows the best lab values of the power
+paths, pp. 17–20; marked `estimate: true` until a person checks the figures), the PV performance ratio (D20:
 the entry above, an estimate until a source for the performance ratio of recent residential systems is prepared
 and checked; the context sentence names the run's irradiation on the module plane and its specific yield), the
 building's specific heat (TABULA ±20 %, estimate), the internal gains (DIN V 18599-10, estimate until checked), the

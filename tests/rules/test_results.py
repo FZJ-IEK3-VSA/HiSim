@@ -20,8 +20,8 @@ from dataclasses_json import dataclass_json
 from hisim import hydronics, loadtypes as lt
 from hisim.component import ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, FluidLoopError, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopError, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import LoopColumns
 from hisim.setup_rules.hooks import RuleHooks

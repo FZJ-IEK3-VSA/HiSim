@@ -9,7 +9,7 @@ A located device has two fixed outputs of the heat it releases (owner decision D
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 
 
 @pytest.mark.base

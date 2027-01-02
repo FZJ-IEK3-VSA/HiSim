@@ -25,9 +25,9 @@ from hisim.components import (
 )
 from hisim.config import ComponentID, SizingContext, concrete
 from hisim.contracts.carriers import EnergyCarrier
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.setup_kind import SetupKind
 from hisim.dynamic_component import UnfitComponentFeedError
-from hisim.energy_port import EnergyPort
 from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 from hisim.postprocessingoptions import PostProcessingOptions
 from hisim.simulator import SimulationParameters

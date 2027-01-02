@@ -13,9 +13,9 @@ from hisim.component import ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.energy_ports import MeteredExchange
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
-from hisim.energy_port import MeteredExchange
 from hisim.simulationparameters import SimulationParameters
 
 
@@ -312,7 +312,7 @@ class ElectricityMeter(DynamicComponent, cp.MeterComponent):
     def default_connections_for(self, source_component: cp.Component) -> List[DynamicComponentConnection]:
         """What the meter reads of one component: every electricity port it declares, by the port's role.
 
-        An output of the source that declares an :class:`~hisim.energy_port.EnergyPort` of the electricity carrier
+        An output of the source that declares an :class:`~hisim.contracts.energy_ports.EnergyPort` of the electricity carrier
         with the role ``CONSUMPTION`` is fed as consumption, one with the role ``PRODUCTION`` as production (:attr:`FLOW_TAG_OF_ROLE`),
         each at the monitored-only weight: the meter ranks nothing. A component type the output itself is flagged
         with (the PV system's ``PV``) goes with the feed, so that a selection by component type finds it. Nothing

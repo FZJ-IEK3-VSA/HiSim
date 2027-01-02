@@ -16,7 +16,7 @@ controller (#941).
   `P = m c (T_sup - T_ret)` in W (`hisim.hydronics.circuit_power_w`), and its heat over a step of `dt` seconds is
   `Q = m c (T_sup - T_ret) dt`, that heat flow times the step
   (`hisim.postprocessing.energy_balance.ports.LoopColumns.heat_in_kilowatt_hours_per_step`, in kWh), with
-  `c = hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K` (a loop's `c` is its fluid's, `hisim.energy_port.LoopFluid`).
+  `c = hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K` (a loop's `c` is its fluid's, `hisim.contracts.energy_ports.LoopFluid`).
   Neither end books a heat of its own making. Why: before stage B (#908) the hplib heat pump booked hplib's own thermal power, computed at a
   return rounded to 0.1 K and with 4200 J/(kg K), while the storage integrated the flow at 4180 J/(kg K); the two
   differed by up to 1.5 % per step. Now the heat pump books `m c (T_out - T_in)` of its own outputs, and
@@ -54,7 +54,7 @@ controller (#941).
   `WaterTemperatureAtStartOfStepInCelsius`, and the solar controller's switch-on on the lower sensor's,
   `LowerSensorWaterTemperatureAtStartOfStepInCelsius`. A new store follows the rule above.
 - **Power outputs are step means, energy outputs step totals.** A power published for a step is its mean over the
-  step, so power times step length is the step's energy (`hisim/energy_port.py` converts it so). A value at the
+  step, so power times step length is the step's energy (`hisim/contracts/energy_ports.py` converts it so). A value at the
   start or end of the step is a sensor or a state, and its name says so (`WaterTemperatureAtEndOfStepInCelsius`).
 - **Every component that moves energy declares its ports and closes its balance.** Each energy-carrying output
   declares an `EnergyPort` (role `CONSUMPTION`, `PRODUCTION`, `LOSS` or `STORED_CHANGE`, carrier), and so does an
@@ -84,7 +84,7 @@ controller (#941).
 - **Physical constants have one home.** Water's specific heat and density are `hydronics.Water`; a second literal
   (`0.992` kg/l in the occupancy connector's KPI) is a duplicate to remove (`coding_style.md` §1, DRY). A fuel's
   lower heating value is `PhysicsConfig`'s: an energy port on a fuel's mass flow in kg/s is converted by it
-  (`hisim/energy_port.py`, "Ports on mass-flow channels"), so a component hands its fuel over as kg/s and publishes
+  (`hisim/contracts/energy_ports.py`, "Ports on mass-flow channels"), so a component hands its fuel over as kg/s and publishes
   no copy of the flow in W. A car's diesel is handed to no other component and is known in litres: the car books it on an
   output in W, with diesel's heating value per litre, `PhysicsConfig.DIESEL_LOWER_HEATING_VALUE_IN_KWH_PER_LITER`.
 
@@ -96,7 +96,7 @@ Today HiSim mixes conventions:
 |---|---|---|
 | Mass flow of a water circuit | always `>= 0`; the direction is the circuit's topology | `hisim/hydronics.py` |
 | Heat of a water circuit | positive when the supply owner heats the receiver; negative for a cooling circuit (`T_sup < T_ret`), which the balance books as `COOLING` toward the supplier | `hydronics.circuit_power_w`, `energy_balance.ports.DeclaredPorts.book_by_the_supplier_s_sign` |
-| Energy-port values | read with the sign of their role: positive `CONSUMPTION` enters, positive `PRODUCTION` and `LOSS` leave, positive `STORED_CHANGE` is stored; `EnergyPort.negated` turns round an output published the other way | `hisim/loadtypes.py` (`EnergyRole`), `hisim/energy_port.py` |
+| Energy-port values | read with the sign of their role: positive `CONSUMPTION` enters, positive `PRODUCTION` and `LOSS` leave, positive `STORED_CHANGE` is stored; `EnergyPort.negated` turns round an output published the other way | `hisim/loadtypes.py` (`EnergyRole`), `hisim/contracts/energy_ports.py` |
 | Hot water drawn at the tap | positive (`ThermalPowerConsumptionDHW`, stated in its description since #909) | `hisim/components/simple_water_storage.py` |
 | Grid balance of the energy manager | signed net, positive for a surplus to the grid, in an output whose description states no sign (`TotalElectricityToOrFromGrid`) | `hisim/components/controller_l2_energy_management_system.py` |
 | Grid exchange of the electricity meter | import and export both `>= 0` (`ElectricityFromGrid*`, `ElectricityToGrid*`), consumption and production both `>= 0`: the sums of the electricity `CONSUMPTION` and `PRODUCTION` ports it reads, stated in the descriptions since hisim-component-physics-4g9.39 | `hisim/components/electricity_meter.py` |

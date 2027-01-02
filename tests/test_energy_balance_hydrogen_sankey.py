@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Tuple
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.postprocessing.energy_balance.sankey import EdgeKind, NodeKind, SankeyDiagram, SankeyLink
 from tests.test_energy_balance import CONSUMPTION, ELECTRICITY, GAS, HYDROGEN, LOSS, PRODUCTION, SH, SOLAR, STORED, Column, GasMeter, Meter, flows, report, wired_input
 from tests.test_energy_balance_cooling_subsystem import summed_flows

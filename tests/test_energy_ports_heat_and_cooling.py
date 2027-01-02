@@ -24,7 +24,7 @@ from hisim.components.generic_heat_pump import GenericHeatPump, GenericHeatPumpC
 from hisim.components.idealized_electric_heater import IdealizedElectricHeater, IdealizedHeaterConfig
 from hisim.components.simple_heat_source import SimpleHeatSource, SimpleHeatSourceConfig
 from hisim.config import SizingContext
-from hisim.energy_port import LoopFluid, LoopQuantity
+from hisim.contracts.energy_ports import LoopFluid, LoopQuantity
 from tests.test_energy_ports_hydrogen_and_chp import OneStep
 
 pytestmark = pytest.mark.base

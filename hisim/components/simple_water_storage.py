@@ -33,8 +33,8 @@ from hisim.config import (
     sized_field,
 )
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.simulationparameters import SimulationParameters
 
 #: The result type of a bracketed fixed-point solve (:meth:`SimpleDHWStorage.solve_bracketed_fixed_point`).
@@ -489,7 +489,7 @@ class SimpleWaterStorage(cp.PhysicsComponent):
 
         Owner decision D-h of the device-location spec: the tank states its standby heat on one output per
         destination, whatever its location. :attr:`HeatToHeatedZoneInWatt` declares
-        :attr:`hisim.energy_port.EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE` and is read by the building;
+        :attr:`hisim.contracts.energy_ports.EnergyPort.HEAT_RELEASED_INTO_THE_HEATED_ZONE` and is read by the building;
         :attr:`HeatLossInWatt` is a ``LOSS`` of the tank's own carrier, which leaves the house. The location fills one
         of them (:meth:`publish_surroundings`); the other is 0 in every step and books nothing. For example, a buffer
         in an unheated cellar publishes its loss on ``HeatLossInWatt`` as a loss of ``SPACE_HEATING_HEAT``.
@@ -754,7 +754,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
     Generators, controllers and the distribution system never ask which model runs: they read the same ports.
 
     In the energy balance (complete Sankey spec §5.1, hydronic stage E) the buffer tags its circuits as fluid loops
-    (:class:`~hisim.energy_port.FluidLoop`): the heat each generator's loop brings, which the generator supplies, and
+    (:class:`~hisim.contracts.energy_ports.FluidLoop`): the heat each generator's loop brings, which the generator supplies, and
     the heat the distribution system's loop takes, which the buffer supplies; its standby loss and the change of the
     heat it holds (``STORED_CHANGE``). The standby loss is ``UA`` times the buffer's temperature less the temperature
     of its surroundings, which it publishes as :attr:`SurroundingTemperatureInCelsius`: of its three temperature
@@ -1803,7 +1803,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
     of ``m_d`` leaves unmixed and the shortfall is ``ThermalEnergyUnmetDHWInWattHour``.
 
     In the energy balance (complete Sankey spec §5.1, hydronic stage E) the tank tags each charging coil's circuit as
-    a fluid loop (:class:`~hisim.energy_port.FluidLoop`) its generator supplies, the heat drawn at the taps (``PRODUCTION``, to the boundary node
+    a fluid loop (:class:`~hisim.contracts.energy_ports.FluidLoop`) its generator supplies, the heat drawn at the taps (``PRODUCTION``, to the boundary node
     "hot water drawn at the taps": the occupancy reads nothing, so it cannot take it in), its standby loss and the
     change of the heat it holds (``STORED_CHANGE``). The unmet hot water is no flow, since it was never delivered, and
     has no port.

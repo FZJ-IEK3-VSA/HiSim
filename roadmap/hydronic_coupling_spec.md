@@ -107,9 +107,9 @@ nothing is mirrored and no circuit changes owner.
 
 ### 3.5 Energy for KPIs, meters and the energy balance
 
-Because energy is derived, it is derived by one rule in one place. A `HydronicPort` (in `hisim/energy_port.py`,
-next to `EnergyPort` on the energy-balance branch `feat/energy-balance`, #870/#871) names the three outputs of a
-circuit:
+Because energy is derived, it is derived by one rule in one place. A `HydronicPort` (originally in the deleted
+`hisim/energy_port.py` on `feat/energy-balance`, #870/#871; since superseded by `FluidLoop` and `FluidLoopChannel` in
+`hisim/contracts/energy_ports.py`) named the three outputs of a circuit:
 
 ```python
 @dataclass(frozen=True)
@@ -162,7 +162,7 @@ linear with constant coefficients. With `G = Σ m_i c + UA`, `T∞ = (Σ m_i c T
 
 One closed form per call, no sub-stepping, the same for the buffer, the DHW tank and the HDS pipe water. It lives
 in a new module `hisim/hydronics.py` (`MixedNode.step(T0, inflows, UA, T_amb, dt, C) -> (T_end, T_mean, Q_i, loss)`;
-not under `hisim/components/`, because `hisim/energy_port.py`, imported by the base `Component`, delegates to it), so
+not under `hisim/components/`, because `hisim/contracts/energy_ports.py`, imported by the base `Component`, delegates to it), so
 storages stop carrying their own mixing, booking and loss code. Stage A (PR #890) fixed the constants and the open
 parameters (owner, 2026-10-04): water `c = 4180 J/(kg K)`, pinned equal to `PhysicsConfig`'s; water density
 `992 kg/m³`, the value at 40 °C both storages use today, so stages C and D replace arithmetic without moving a number

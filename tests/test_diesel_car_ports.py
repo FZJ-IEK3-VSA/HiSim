@@ -19,8 +19,8 @@ from hisim.components.controller_l1_generic_ev_charge import ChargingStationConf
 from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
 from hisim.components.generic_car import Car, CarConfig
 from hisim.config import ComponentID
+from hisim.contracts.energy_ports import EnergyPort, MeteredExchange
 from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.postprocessing.energy_balance.figure.graph import Flow, FlowKind
 from hisim.postprocessing.energy_balance.figure.style import SankeyStyle
 from hisim.postprocessingoptions import PostProcessingOptions

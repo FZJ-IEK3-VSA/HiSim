@@ -16,9 +16,8 @@ import numpy as np
 import pytest
 
 from hisim import component as cp, loadtypes as lt
-from hisim.contracts.energy_ports import EnergyPort, LoopQuantity
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, LoopQuantity
 from hisim.contracts.port_energies import LoopTag, MeterEnergy, PeerKind, PortEnergies, PortEnergy
-from hisim.energy_port import FluidLoop, LoopFluid
 from hisim.postprocessing.energy_balance import ports as balance_ports
 from hisim.simulationparameters import SimulationParameters
 from tests.test_energy_balance import Column, Meter, house, report, wired_input

@@ -18,8 +18,8 @@ from hisim.components.air_conditioner_rating import AirConditionerRatingPoint, R
 from hisim.components.refrigerant_cycle import RefrigerantCycle
 from hisim.config import AUTO, ComponentID, ConfigBase, DisplayConfig, Sizable, SizingLaw, concrete, constructor, is_auto, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.energy_port import EnergyPort
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.loadtypes import AirConditionerType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
 from hisim.part_load import PartLoadCommand, PartLoadRule, StartOfStepPartLoadRule

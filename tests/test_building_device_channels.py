@@ -12,7 +12,7 @@ from hisim.components.building import Building
 from hisim.components.building.device_channels import DeviceHeatChannels, DeviceHeatInputs
 from hisim.config import ComponentID
 from hisim.config.channels import ChannelDeclarationError
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.setup_rules.energy_ports import RoomHeatNeedsReceiver
 from tests import functions_for_testing as fft
 from tests.room_air_device import RoomAirDevice

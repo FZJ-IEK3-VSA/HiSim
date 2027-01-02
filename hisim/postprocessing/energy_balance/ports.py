@@ -1,7 +1,7 @@
 """The declared energy ports of a finished run, as kWh per step, and who is on the other side of each (hisim-energy-sankeys-9uoo.2).
 
 :class:`DeclaredPorts` reads the result table once: every output that declares an
-:class:`~hisim.energy_port.EnergyPort` becomes a :class:`PortSeries`, its column converted to kWh per step
+:class:`~hisim.contracts.energy_ports.EnergyPort` becomes a :class:`PortSeries`, its column converted to kWh per step
 (a power with the timestep) and turned round when the port is declared ``negated``; the sign of its role is
 applied by the check (:mod:`.check`). An input that declares a port becomes one too, with the column of the output
 connected to it (decision D9 of ``roadmap/fluid_loops_spec.md``); an input that is not connected is left out. A component that declares what it meters
@@ -14,7 +14,7 @@ port's peer is the component it reads; an output port's is the component that re
 port it pairs with, else, for a ``PRODUCTION`` port, the component that reads it; a metered port of electricity or a
 bought carrier goes to the meter that reads it, directly or through exempt components, or to a component that reads
 it. A port with no peer falls back to its carrier's boundary default
-(:meth:`hisim.energy_port.EnergyPort.default_boundary`), such as "natural gas supply" or "heat loss to outdoors", or to nobody, which
+(:meth:`hisim.contracts.energy_ports.EnergyPort.default_boundary`), such as "natural gas supply" or "heat loss to outdoors", or to nobody, which
 leaves the port *unlinked*. A metered port whose peer is no meter and no component is *unmetered*
 (:meth:`DeclaredPorts.unmetered`).
 
@@ -25,7 +25,7 @@ pair once (:meth:`DeclaredPorts.paired_links`). A booking toward a component tha
 meter, a boundary node or nobody stays one-sided without failing.
 
 A fluid loop is declared by the loop tags on its members' channels
-(:class:`~hisim.energy_port.FluidLoopChannel`); each member's tagged channels of one loop are its port set
+(:class:`~hisim.contracts.energy_ports.FluidLoopChannel`); each member's tagged channels of one loop are its port set
 (:class:`~hisim.component.FluidLoopPortSet`), and each port set is one *end* of the loop here.
 :meth:`DeclaredPorts.collect` follows each end's inputs to the outputs connected to them (:class:`LoopColumns`),
 derives the loop's heat once from the three columns and gives both ends that one series, booked by the supplier's
@@ -33,7 +33,7 @@ sign (§3.4 of ``roadmap/fluid_loops_spec.md``): where the supplier heats the wa
 and the receiver's ``CONSUMPTION`` port of the loop's carrier; where it cools it, the receiver's ``PRODUCTION`` port and the
 supplier's ``CONSUMPTION`` port of ``COOLING``. Each end has the other as its peer (:meth:`Wiring.loop_peer`). So a loop
 is a transfer like any other, which :meth:`DeclaredPorts.declared_links` pairs, and it cannot disagree with itself.
-What breaks the rules of :mod:`hisim.energy_port` (two readers of one flow, an end without its match, no or two
+What breaks the rules of :mod:`hisim.contracts.energy_ports` (two readers of one flow, an end without its match, no or two
 suppliers, an end on an exempt component or a meter, a loop that pumps water it cannot account for) is a
 :attr:`DeclaredPorts.loop_breaches` entry, which the setup rule ``AR-06`` of ``hisim/setup_rules/results.py``
 refuses after the run. The rules that need no value of the run refuse it before its first step: the energy-port
@@ -210,7 +210,7 @@ class LoopColumns:
         The heat flow (:meth:`heat_flow_in_watt`) times the step, converted from J to kWh, the same
         operations in the same order, applied to the three columns of the result table at once; so for water it
         agrees to the last bit with the power a component books for the same three values. ``c`` is the loop's fluid's
-        (:attr:`hisim.energy_port.LoopFluid.specific_heat_j_per_kg_k`). For example, flows of 0.1 and 0 kg/s of water
+        (:attr:`hisim.contracts.energy_ports.LoopFluid.specific_heat_j_per_kg_k`). For example, flows of 0.1 and 0 kg/s of water
         over 10 K for one hour carry 4.18 and 0 kWh.
 
         Args:
@@ -419,7 +419,7 @@ class DeclaredPorts:
     exempt: Dict[str, str] = field(default_factory=dict)
     #: What each meter of the run publishes, one reading per metered exchange.
     meters: List[MeterReading] = field(default_factory=list)
-    #: Every breach of the loop rules (:mod:`hisim.energy_port`), at its component; the setup rule AR-06 refuses each.
+    #: Every breach of the loop rules (:mod:`hisim.contracts.energy_ports`), at its component; the setup rule AR-06 refuses each.
     loop_breaches: List["LoopFault"] = field(default_factory=list)
     #: Every port, loop or meter reading whose column the run does not have or whose flow or step cannot be read;
     #: the setup rule AR-07 refuses each.
@@ -896,7 +896,7 @@ class DeclaredPorts:
         ]
 
     def unmetered(self) -> List[PortSeries]:
-        """Every metered port (:attr:`~hisim.energy_port.EnergyPort.is_metered`) whose flow passes no meter.
+        """Every metered port (:attr:`~hisim.contracts.energy_ports.EnergyPort.is_metered`) whose flow passes no meter.
 
         A port of electricity or a bought carrier whose peer is neither a meter nor a component: a boiler's gas port
         that only the supply node feeds, or an electricity port nothing reads (owner decision Q-J: every bought
@@ -995,7 +995,7 @@ class LoopWiring:
 
     @property
     def breaches(self) -> List[LoopFault]:
-        """Every breach of the loop rules of :mod:`hisim.energy_port` the wiring shows, at its component.
+        """Every breach of the loop rules of :mod:`hisim.contracts.energy_ports` the wiring shows, at its component.
 
         The pairing faults come first, then the shared flows, then the ends on an exempt component or a meter, the
         order the balance after the run lists them in. For example, a boiler and a tank that both state
@@ -1075,7 +1075,7 @@ class Wiring:
         For example, a building reading a distribution system's ``HeatDeliveredInWatt`` through its input
         ``HeatReceivedInWatt`` with ``EnergyPort(CONSUMPTION, SPACE_HEATING_HEAT)`` is the paired reader of the
         distribution system's ``EnergyPort(PRODUCTION, SPACE_HEATING_HEAT)`` on that output
-        (:meth:`hisim.energy_port.EnergyPort.pairs_with`). Exempt components and meters are left out.
+        (:meth:`hisim.contracts.energy_ports.EnergyPort.pairs_with`). Exempt components and meters are left out.
 
         Args:
             component_name: The output port's component.
@@ -1117,7 +1117,7 @@ class Wiring:
         source that is exempt or a meter moves none, and the port then takes its carrier's boundary default or is
         unlinked, as an output port without a peer does. For example, a hydrogen tank's input that reads an
         electrolyzer's ``HydrogenOutput`` (a fuel's mass flow, the one place an input port of a metered carrier fits,
-        :meth:`hisim.energy_port.EnergyPort.check_fits_an_input`) has the electrolyzer as its peer.
+        :meth:`hisim.contracts.energy_ports.EnergyPort.check_fits_an_input`) has the electrolyzer as its peer.
 
         Args:
             source_name: The component whose output the input reads.
@@ -1141,7 +1141,7 @@ class Wiring:
         return first is None or second is None or first == second or lt.LoadTypes.ANY in (first, second)
 
     def metered_peer(self, component_name: str, field_name: str, port: EnergyPort) -> Optional[Peer]:
-        """The peer of a metered port (:attr:`~hisim.energy_port.EnergyPort.is_metered`); None when nothing reads it.
+        """The peer of a metered port (:attr:`~hisim.contracts.energy_ports.EnergyPort.is_metered`); None when nothing reads it.
 
         The port watches its own output, whatever its role, and its peer is the first that reads it:
 
@@ -1270,7 +1270,7 @@ class Wiring:
     def loops(self, components: Sequence[Any]) -> LoopWiring:
         """Resolve every declared loop end of the run, find its other end and check the loop rules.
 
-        The rules of :mod:`hisim.energy_port`, each breach a fault: two components besides its owner declaring an end
+        The rules of :mod:`hisim.contracts.energy_ports`, each breach a fault: two components besides its owner declaring an end
         on one mass flow ("one reader"), an end whose other end declares ports but not the same loop ("every member
         or none"), a loop with no or two suppliers (rule 4 of §3.3 of ``roadmap/fluid_loops_spec.md``), and an end
         that an exempt component or a meter declares, which moves no water of its own and is not resolved. The build
@@ -1340,7 +1340,7 @@ class Wiring:
         balance books (:meth:`hisim.component.Component.port_sets_in_the_energy_balance`). For example, a heat
         distribution system's loop declares the emitters' 35 °C design supply, and the boiler's end of the same loop
         resolves to the same three outputs; the report then states the limit on that loop. Only a receiving end can declare a limit
-        (:class:`hisim.energy_port.FluidLoop` refuses one on a supplying end), and an end whose inputs are not
+        (:class:`hisim.contracts.energy_ports.FluidLoop` refuses one on a supplying end), and an end whose inputs are not
         connected resolves to no outputs and gives none.
 
         Args:
@@ -1397,7 +1397,7 @@ class Wiring:
         return None
 
     def peer_of(self, component_name: str, field_name: str, port: EnergyPort) -> Peer:
-        """The peer of one output port (complete Sankey spec, §4.3; :mod:`hisim.energy_port` states the rule).
+        """The peer of one output port (complete Sankey spec, §4.3; :mod:`hisim.contracts.energy_ports` states the rule).
 
         A storage change goes to the component's own store. A metered port goes to the meter or component that reads
         it (:meth:`metered_peer`), any other port to the component the wiring names (:meth:`component_peer`); an input

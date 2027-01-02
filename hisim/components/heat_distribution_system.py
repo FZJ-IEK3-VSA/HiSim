@@ -14,8 +14,8 @@ from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.pipe_water_node import PipeWaterNode
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid
 from hisim.explicit_state_controller import ExplicitStateController
 from hisim.hydronics import NegativeMassFlowError, UnitConversion, Water, circuit_power_w
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl

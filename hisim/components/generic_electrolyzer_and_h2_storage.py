@@ -9,7 +9,7 @@ from hisim import loadtypes as lt, log
 from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
@@ -263,7 +263,7 @@ class AdvancedElectrolyzer(PhysicsComponent):
 
     Its energy ports: the electricity it uses, ``ElectricityRealNeeded`` (``CONSUMPTION``), the hydrogen it produces,
     ``HydrogenOutput`` in kg/s (``PRODUCTION``, counted by hydrogen's lower heating value: a port on a mass-flow
-    channel, :mod:`hisim.energy_port`), and the waste heat it states, ``EnergyLosses`` (``LOSS`` of electricity). A
+    channel, :mod:`hisim.contracts.energy_ports`), and the waste heat it states, ``EnergyLosses`` (``LOSS`` of electricity). A
     hydrogen tank that reads ``HydrogenOutput`` through its input ``ChargingHydrogenAmount`` books the same hydrogen
     as received, so the transfer is linked through that wire. The three do not close: the hydrogen rates of the
     configuration are a supplier's two figures, interpolated without regard to the electricity, so a run that uses this
@@ -673,7 +673,7 @@ class HydrogenStorage(PhysicsComponent):
     """A hydrogen tank: it stores the hydrogen it is offered and releases what is asked of it, within its rates.
 
     Its energy ports, the hydrogen counted by its lower heating value: the hydrogen it is offered, its input
-    ``ChargingHydrogenAmount`` in kg/s (``CONSUMPTION``: a port on a mass-flow channel, :mod:`hisim.energy_port`,
+    ``ChargingHydrogenAmount`` in kg/s (``CONSUMPTION``: a port on a mass-flow channel, :mod:`hisim.contracts.energy_ports`,
     whose peer is the component that hands the hydrogen over, so an electrolyzer's ``HydrogenOutput`` read here is a
     transfer checked through that wire), the hydrogen it hands its consumer, ``HydrogenReleasedInWatt``
     (``PRODUCTION``), the hydrogen it loses, ``HydrogenLossInWatt`` (``LOSS``), and the change of the hydrogen it

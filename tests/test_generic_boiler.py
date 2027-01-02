@@ -9,7 +9,7 @@ from hisim import hydronics, loadtypes as lt, simulator as sim
 from hisim.components import generic_boiler, generic_boiler_burner
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
 from hisim.config import ComponentID, DisplayConfig, SizingContext
-from hisim.energy_port import LoopQuantity
+from hisim.contracts.energy_ports import LoopQuantity
 from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import PumpOperatingPoint

@@ -4,7 +4,7 @@ The simulator freezes one :class:`PostProcessingInput` at the end of a simulatio
 :meth:`~hisim.component.Component.run_record` (:class:`ComponentRunRecord`), the registered outputs
 (:class:`ComponentOutputRecord`), the wired inputs (:class:`ComponentInputRecord`), and the run parameters
 (:class:`RunParameters`). Post-processing reads only these plain frozen contract types and never imports
-``hisim.component``, ``hisim.component_wrapper``, ``hisim.energy_port``, ``hisim.config.channels``,
+``hisim.component``, ``hisim.component_wrapper``, ``hisim.config.channels``,
 ``hisim.components``, or ``hisim.simulator``.
 """
 

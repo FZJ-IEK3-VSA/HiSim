@@ -66,7 +66,7 @@ many-provider aggregation is declared but raises when evaluated (`hisim/config/l
 EnergyPlus and TRNSYS describe a system flat, every unit wired by number or name. Modelica is hierarchical with typed
 connectors, but demanding to author and weak on economics. Assemblies give HiSim nesting, ports that lower to the
 default connections its classes already declare, and a hermetic expansion to a flat file, on top of the balance check
-(`hisim/energy_port.py:1-9`) and the economics layer. The asset is the validated library of country-specific assemblies
+(`hisim/contracts/energy_ports.py`) and the economics layer. The asset is the validated library of country-specific assemblies
 (an Irish immersion cylinder, a Dutch combi boiler), each tested in isolation and in combination (§10.2).
 
 ## 2. Concepts
@@ -331,7 +331,7 @@ Every port is in one of three states, decided per import (or instance) before bi
 
 Rejected (2026-10-02): choosing the carrier by optional connections alone; a missing needed connection would pass
 silently, fuel burned and drawn from no provider (the balance accepts a booking toward "nobody the wiring names",
-`hisim/energy_port.py:21-25`). `required_when` is structured, not an expression: a mapping from parameter to the list of
+`hisim/contracts/energy_ports.py`). `required_when` is structured, not an expression: a mapping from parameter to the list of
 values for which the port is required, all keys conjunctive (`required_when: {energy_carrier: [natural_gas, lpg,
 heating_oil]}`). `active_when`, same shape, makes an optional or a provided port inactive outside its values. **`optional-bind:` names a
 partner the file declares** (an import key or a site entry); the partner may be absent only through a disabled group
@@ -382,7 +382,7 @@ simulator raises on the same mismatch when it connects (`hisim/component_wrapper
 `component.py:407-434`, only records the source). Parameter units are D16's (§2.6).
 
 The energy balance is served by two declarations defined outside this spec and only referenced: the `EnergyPort` of
-every energy-carrying output (#870/#871: direction and carrier, declared in the class, `hisim/energy_port.py`), and the
+every energy-carrying output (#870/#871: direction and carrier, declared in the class, `hisim/contracts/energy_ports.py`), and the
 hydronic naming convention (`MassFlow<c>`, `SupplyTemperature<c>`, `ReturnTemperature<c>`, ownership per leg), by
 which the check recognises a circuit and recomputes `m c ΔT`; once a component's heat crosses a circuit, its heat
 `EnergyPort` is replaced by the circuit (hydronic spec §3.5). Both are needed because energy direction is not derivable
@@ -598,7 +598,7 @@ carrier need names lands at the meter's `{$port: connection}` placeholder as the
 that output, written explicitly** (`from`, tags, weight, as a twin writes it; never the consumer's bare name) (the
 `GenericBoiler`'s `EnergyDemandSh` and `EnergyDemandDhw` for the gas meter), whose `EnergyPort` names the carrier: that
 feed is the fuel link, and the meter the fuel port's balance peer as today (`hisim/components/generic_boiler.py:450`,
-`:501`; `energy_port.py:12-17`). A named output the meter's class declares no feed or more than one feed for is
+`:501`; `hisim/contracts/energy_ports.py`). A named output the meter's class declares no feed or more than one feed for is
 refused by name (`EF-7N`); an output the need does not name is not metered (D30), and the wiring warns when such an
 output takes the need's carrier in. The declarations exist on the constructed meter, so the wiring writes the feeds,
 beside the observers' selections, and the realized record carries them.
@@ -619,7 +619,7 @@ a value the file states itself stays. Refused, by `EF-7L`, are consumers of one 
 fuel their configuration does not state. A meter wired by hand, without a carrier port, still names its source by hand.
 
 LPG is not a carrier yet: `LoadTypes` has `GAS` and `OIL` (`hisim/loadtypes.py:122`, `:129`), the balance carriers have
-no LPG (`loadtypes.py:278-285`, `energy_port.py:101-113`), and LPG houses run the gas twin (`translate.py:513`), which
+no LPG (`loadtypes.py:278-285`, `hisim/contracts/energy_ports.py`), and LPG houses run the gas twin (`translate.py:513`), which
 is how renovisorissues #77 bills them a gas standing charge. `supply/lpg_tank` needs that carrier first (§13).
 
 ### 5.2 A missing provider fails; the RenoVisor adds it explicitly
@@ -633,7 +633,7 @@ import and the carrier's grid exit fee (`catalog_entries.py:292`). A provider wi
 ### 5.3 Carrier-dependent assemblies
 
 Three patterns: (1) **pure parameter** — `GenericBoiler` takes `energy_carrier` (`generic_boiler.py:198`) and its fuel
-ports follow it (`EnergyPort.carrier_of_fuel`, `energy_port.py:116-124`, used at `generic_boiler.py:420`); (2)
+ports follow it (`EnergyPort.carrier_of_fuel`, `hisim/contracts/energy_ports.py`, used at `generic_boiler.py:420`); (2)
 **parameter-selected internal variants** — different components sharing the rest (immersion heater or burner); (3)
 **separate assemblies** where variants share almost nothing (a heat-pump water heater). The storage water heater is
 pattern 2 († does not exist yet: the immersion heater is hisim-renovisor-translator-epc.21):
@@ -1021,8 +1021,8 @@ buffer do not wait for C and D; the buffer-less one does (D25).
 ### 11.2 Energy balance (hisim-energy-sankeys-9uoo, #870/#871)
 
 Members keep their classes' `EnergyPort`s; the two declarations the balance needs, and why, are §3.2. A fuel port's
-peer is the provider's meter observing it (`energy_port.py:12-17`), electricity's whoever observes the output (§4.3).
-The check allows a one-sided booking toward a component without ports (`energy_port.py:21-25`), so the format, not the
+peer is the provider's meter observing it (`hisim/contracts/energy_ports.py`), electricity's whoever observes the output (§4.3).
+The check allows a one-sided booking toward a component without ports (`hisim/contracts/energy_ports.py`), so the format, not the
 balance, refuses a missing provider (§5.2).
 
 ## 12. Worked examples

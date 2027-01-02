@@ -15,9 +15,10 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.component import FluidLoopPortSet
 from hisim.component_system import BuiltSystem
+from hisim.contracts.energy_ports import FluidLoop, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_port import FluidLoop, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.fluid_loops import FluidLoopWalk
+from hisim.setup_rules import fluid_loops as fluid_loops_rules
 from hisim.setup_rules.energy_ports import EnergyPortRule
 from hisim.setup_rules.fluid_loops import (
     FarEndTagged,
@@ -126,18 +127,15 @@ def codes_and_places(faults: Sequence[Any]) -> List[Tuple[str, Optional[str], Op
 
 
 class TestTheFamily:
-    """What every rule of the family shares: the walk, the quantities, the partly connected port set, the error."""
+    """What every rule of the family shares: the walk, the partly connected port set, the error."""
 
     def test_the_walk_of_a_system_holds_its_port_sets_and_their_wiring(self) -> None:
         """Catches a rule reading a walk that misses a member or the wire between two."""
         walk = FluidLoopRule.walk_of(Rig.pair())
 
+        assert fluid_loops_rules.LoopQuantity is LoopQuantity
         assert [port_set.label for port_set in walk.port_sets] == ["Boiler.space_heating", "Tank.generator"]
         assert walk.sources[("Tank", "FlowIn")] == ("Boiler", "FlowOut")
-
-    def test_the_loop_quantities_are_the_energy_port_module_s(self) -> None:
-        """Catches a rule comparing tags against another enum than the one the channels carry."""
-        assert FluidLoopRule.loop_quantity() is LoopQuantity
 
     def test_a_partly_connected_port_set_shows_which_channels_are_connected(self) -> None:
         """Catches the two rules of a partly connected set judging a set wired whole, an idle one or one read twice."""

@@ -2,10 +2,10 @@
 
 The rules read the components of a run with their inputs connected (``BuiltSystem``) and need no value of the run,
 so the build refuses a breach before the first step. Three of them are the fluid-loop rules of
-:mod:`hisim.energy_port` (``EP-01`` to ``EP-03``): the loop ends of a run are resolved by the energy balance's
+:mod:`hisim.contracts.energy_ports` (``EP-01`` to ``EP-03``): the loop ends of a run are resolved by the energy balance's
 :class:`~hisim.postprocessing.energy_balance.ports.Wiring`, which the balance after the run reads again, so those
 rules report what its resolution found. ``EP-04`` and ``EP-05`` are the two rules of the wiring of an
-:class:`~hisim.energy_port.EnergyPort`: one receiver per transfer, and the two ports of one wire pair. ``EP-06`` is
+:class:`~hisim.contracts.energy_ports.EnergyPort`: one receiver per transfer, and the two ports of one wire pair. ``EP-06`` is
 the domain rule that heat released into the heated zone, or given to or taken from its air, has a receiver, waived for a demo and a plant.
 
 Every rule of the family reads the components' port sets, so each requires ``FL-01`` (a loop tagged whole,
@@ -30,7 +30,7 @@ from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolati
 
 if TYPE_CHECKING:
     from hisim.component import ComponentOutput
-    from hisim.energy_port import EnergyPort
+    from hisim.contracts.energy_ports import EnergyPort
     from hisim.postprocessing.energy_balance.ports import LoopFault, Wiring
 
 
@@ -107,7 +107,7 @@ class LoopPairing(EnergyPortRule):
     two suppliers: exactly one member of a loop supplies it (supplies=True)``.
 
     How to fix: tag the other end's channels with a loop on the same outputs, and set ``supplies=True`` on the
-    generator's loop and ``supplies=False`` on the receiving end's (``hisim/energy_port.py``, ``FluidLoop``).
+    generator's loop and ``supplies=False`` on the receiving end's (``hisim/contracts/energy_ports.py``, ``FluidLoop``).
     """
 
     CODE = "EP-01"

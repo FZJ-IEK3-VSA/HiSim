@@ -179,8 +179,9 @@ total turns the edge round, as `SankeyBuilder.add` does) and the ports it came f
    Drawn once, at the receiver's value; the check fails a pair whose totals differ beyond the tolerance and a pair
    only one side books (as today). A difference beyond the tolerance is drawn at the sender, to or from
    `unaccounted`.
-2. **Circuit**: the two ends of a water circuit, both declaring the same `HydronicPort` (supply owner `OUT`, receiver
-   `IN`), paired by who reads the circuit's mass-flow output (`hisim/energy_port.py`, "Hydronic circuits"). Its heat
+2. **Circuit**: the two ends of a water circuit, originally specified as `HydronicPort` (supply owner `OUT`, receiver
+   `IN`) and superseded by `FluidLoop` / `FluidLoopChannel` in the "Fluid loops" section of
+   `hisim/contracts/energy_ports.py`, paired by who reads the circuit's mass-flow output. Its heat
    is `m c (T_sup − T_ret) dt` from the three published values, computed once for both ends, so a circuit cannot
    disagree with itself. **`HydronicPort` gains a carrier** (`SPACE_HEATING_HEAT` or `DOMESTIC_HOT_WATER_HEAT`): the
    diagram must know which heat a circuit carries. A cooling circuit keeps the carrier of its circuit and its
@@ -833,7 +834,7 @@ explicit multi-carrier views beside the carrier filters (§4.5). The arrow rende
 
 **Foundation beads already built** (checked on 4ae6eb82):
 
-- hisim-energy-sankeys-9uoo.1 (the contract): `hisim/energy_port.py` (`EnergyPort` with role, carrier and peer; `HydronicPort`),
+- hisim-energy-sankeys-9uoo.1 (the contract): `hisim/contracts/energy_ports.py` (`EnergyPort` with role, carrier and peer; originally also `HydronicPort`, since replaced by `FluidLoop` / `FluidLoopChannel`),
   `lt.EnergyRole` and `lt.EnergyBalanceCarrier` with every carrier the bead names plus diesel and cooling,
   `Component.add_output(energy_port=...)` with unit validation; #870.
 - hisim-energy-sankeys-9uoo.2 (the check): `hisim/postprocessing/energy_balance/check.py` computes the residual per component and

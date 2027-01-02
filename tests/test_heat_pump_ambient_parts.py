@@ -14,7 +14,7 @@ import pytest
 from hisim import loadtypes as lt
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from tests.test_heat_pump_flow_booking import SingleStep
 from tests.test_heat_pump_space_heating_part_load import HeatPumpStep
 

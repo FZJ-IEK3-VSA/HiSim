@@ -1,11 +1,11 @@
-"""Fluid loops (``hisim/energy_port.py``): their declaration on the channels, the heat they carry and how loops pair.
+"""Fluid loops (``hisim/contracts/energy_ports.py``): their declaration on the channels, the heat they carry and how loops pair.
 
 A component tags each channel of a water loop with ``fluid_loop=`` in its ``add_input`` or ``add_output`` call
-(:class:`~hisim.energy_port.FluidLoopChannel`); the declaration refuses a tag that cannot describe its channel, and
+(:class:`~hisim.contracts.energy_ports.FluidLoopChannel`); the declaration refuses a tag that cannot describe its channel, and
 the component's tagged channels, grouped by loop, are its port sets (:meth:`hisim.component.Component.port_sets`).
 The balance check pairs the two members of a loop through the wiring alone (hydronic stage E, complete Sankey spec
 §4.2): both resolve to the same three outputs and share one heat series, booked by the supplier's sign, the reader
-of a mass flow is the other member of its owner, and the rules of :mod:`hisim.energy_port` hold: one reader per flow,
+of a mass flow is the other member of its owner, and the rules of :mod:`hisim.contracts.energy_ports` hold: one reader per flow,
 every member or none, exactly one supplier, a member that pumps water must see where it goes. Those tests build a
 result table and component stand-ins by hand, as ``tests/test_energy_balance.py`` does.
 """
@@ -20,8 +20,8 @@ import pytest
 
 from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.config import ComponentID
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopFluid, LoopQuantity
 from hisim.postprocessing.energy_balance import DeclaredPorts, EnergyBalanceReport, LoopColumns, PeerKind
 from hisim.postprocessing.energy_balance.sankey import SankeyBuilder
 from hisim.setup_rules.energy_ports import EnergyPortWiringError

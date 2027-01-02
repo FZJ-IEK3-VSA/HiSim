@@ -10,7 +10,7 @@ import pytest
 from hisim import hydronics, loadtypes as lt, simulator as sim
 from hisim.components.generic_district_heating import DistrictHeating, DistrictHeatingConfig, DistrictHeatingController, DistrictHeatingControllerConfig, HeatingMode
 from hisim.config import SizingContext
-from hisim.energy_port import LoopQuantity
+from hisim.contracts.energy_ports import LoopQuantity
 from hisim.subcomponents.pumps import FixedLiftPump
 from tests.part_load_rigs import AllInputsRig
 

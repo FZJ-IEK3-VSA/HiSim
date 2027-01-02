@@ -1,7 +1,7 @@
 """The fluid-loop rules: what the tags and the wiring of a built system must obey for every tagged port set to be a closed loop.
 
 A component tags the four channels of each fluid loop it is a member of, its flow and temperature in and out
-(:class:`hisim.energy_port.FluidLoop`); the build follows the wiring from each ``flow_out`` to the ``flow_in`` that
+(:class:`hisim.contracts.energy_ports.FluidLoop`); the build follows the wiring from each ``flow_out`` to the ``flow_in`` that
 reads it until it is back at the start (:class:`hisim.fluid_loops.FluidLoopWalk`, §3.3 of
 ``roadmap/fluid_loops_spec.md``). The rules read the components of a run with their inputs connected
 (``BuiltSystem``) and need no value of the run, so the build refuses a wiring that is no loop before the first step.
@@ -13,20 +13,20 @@ idle and breaks no rule, like the hot-water side of a boiler in a house without 
 Every rule but ``FL-01`` follows the wiring and requires the connection rules ``CB-04`` to ``CB-06``
 (``ConnectionRules``, ``hisim/setup_rules/components.py``), so a broken connection is refused alone. The faults of
 these rules alone raise ``FluidLoopWiringError``, the error the loop walk raised for them before they moved here. The
-walk and the loop quantities are imported when a rule runs, not with the module, so that collecting the rules imports
-no component module (``hisim/energy_port.py`` imports the components' configuration).
+walk is imported when a rule runs, not with the module, so that collecting the rules imports no component module.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, ClassVar, Dict, List, Optional, Sequence, Tuple, Type
+from typing import TYPE_CHECKING, ClassVar, Dict, List, Optional, Sequence, Tuple
 
 from hisim.component_system import BuiltSystem
+from hisim.contracts.energy_ports import LoopQuantity
 from hisim.setup_rules.components import ConnectionRules
 from hisim.setup_rules.rule import Fault, RuleStage, SetupRule, SetupRuleViolation
 
 if TYPE_CHECKING:
-    from hisim.contracts.energy_ports import FluidLoopEnd, LoopQuantity
+    from hisim.contracts.energy_ports import FluidLoopEnd
     from hisim.fluid_loops import FluidLoopWalk
 
 
@@ -65,18 +65,6 @@ class FluidLoopRule(SetupRule[BuiltSystem]):
         from hisim.fluid_loops import FluidLoopWalk  # pylint: disable=import-outside-toplevel
 
         return FluidLoopWalk(system.components)
-
-    @staticmethod
-    def loop_quantity() -> Type[LoopQuantity]:
-        """Return the enum of the four channels of a port set, ``LoopQuantity``, imported when a rule runs.
-
-        Example: ``FluidLoopRule.loop_quantity().FLOW_OUT`` is the quantity of the channel through which a member sends
-        the flow on. ``hisim/energy_port.py`` imports the components' configuration, which collecting the rules must
-        not (the module docstring).
-        """
-        from hisim.energy_port import LoopQuantity  # pylint: disable=import-outside-toplevel
-
-        return LoopQuantity
 
     @staticmethod
     def partly_connected(walk: FluidLoopWalk, port_set: FluidLoopEnd) -> Optional[Dict[LoopQuantity, bool]]:
@@ -184,13 +172,12 @@ class FarEndTagged(FluidLoopRule):
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
         """Return one fault per untagged reader of a tagged flow out and per untagged source of a tagged flow in."""
         walk = self.walk_of(subject)
-        quantity = self.loop_quantity()
         faults: List[Fault] = []
         for port_set in walk.port_sets:
             name = port_set.component_name
-            flow_out = port_set.channels[quantity.FLOW_OUT].field_name
+            flow_out = port_set.channels[LoopQuantity.FLOW_OUT].field_name
             for reader, field_name, tag in walk.readers.get((name, flow_out), []):
-                if tag is None or tag.quantity is not quantity.FLOW_IN:
+                if tag is None or tag.quantity is not LoopQuantity.FLOW_IN:
                     faults.append(
                         self.fault(
                             f"the loop {port_set.label} leaves {name}.{flow_out} for {reader}.{field_name}, which carries no "
@@ -199,17 +186,17 @@ class FarEndTagged(FluidLoopRule):
                             port=flow_out,
                         )
                     )
-            source = walk.source_of(port_set, quantity.FLOW_IN)
+            source = walk.source_of(port_set, LoopQuantity.FLOW_IN)
             if source is None:
                 continue
             source_tag = walk.output_tags.get(source)
-            if source_tag is None or source_tag.quantity is not quantity.FLOW_OUT:
+            if source_tag is None or source_tag.quantity is not LoopQuantity.FLOW_OUT:
                 faults.append(
                     self.fault(
-                        f"the loop {port_set.label} arrives at {walk.channel_name(port_set, quantity.FLOW_IN)} from "
+                        f"the loop {port_set.label} arrives at {walk.channel_name(port_set, LoopQuantity.FLOW_IN)} from "
                         f"{'.'.join(source)}, which carries no flow_out tag of a fluid loop",
                         component=name,
-                        port=port_set.channels[quantity.FLOW_IN].field_name,
+                        port=port_set.channels[LoopQuantity.FLOW_IN].field_name,
                     )
                 )
         return faults
@@ -241,18 +228,17 @@ class FlowReadOnce(FluidLoopRule):
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
         """Return one fault per flow out that the flow in of more than one port set reads, at that flow out."""
         walk = self.walk_of(subject)
-        quantity = self.loop_quantity()
         faults: List[Fault] = []
         for port_set in walk.port_sets:
             readers = walk.flow_readers(port_set)
             if len(readers) > 1:
                 faults.append(
                     self.fault(
-                        f"the flow {walk.channel_name(port_set, quantity.FLOW_OUT)} of the loop {port_set.label} is read "
+                        f"the flow {walk.channel_name(port_set, LoopQuantity.FLOW_OUT)} of the loop {port_set.label} is read "
                         f"by {len(readers)} port sets, {', '.join(reader.label for reader in readers)}: one flow delivers its "
                         "heat once; a split is a valve component with one loop per branch",
                         component=port_set.component_name,
-                        port=port_set.channels[quantity.FLOW_OUT].field_name,
+                        port=port_set.channels[LoopQuantity.FLOW_OUT].field_name,
                     )
                 )
         return faults
@@ -286,11 +272,10 @@ class LoopCloses(FluidLoopRule):
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
         """Return one fault per partly connected port set whose flow out or flow in is open, at its component."""
         walk = self.walk_of(subject)
-        quantity = self.loop_quantity()
         faults: List[Fault] = []
         for port_set in walk.port_sets:
             connected = self.partly_connected(walk, port_set)
-            if connected is None or (connected[quantity.FLOW_OUT] and connected[quantity.FLOW_IN]):
+            if connected is None or (connected[LoopQuantity.FLOW_OUT] and connected[LoopQuantity.FLOW_IN]):
                 continue
             faults.append(
                 self.fault(
@@ -331,11 +316,10 @@ class WiredWhole(FluidLoopRule):
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
         """Return one fault per port set whose flows are connected and a temperature is not, at its component."""
         walk = self.walk_of(subject)
-        quantity = self.loop_quantity()
         faults: List[Fault] = []
         for port_set in walk.port_sets:
             connected = self.partly_connected(walk, port_set)
-            if connected is None or not (connected[quantity.FLOW_OUT] and connected[quantity.FLOW_IN]):
+            if connected is None or not (connected[LoopQuantity.FLOW_OUT] and connected[LoopQuantity.FLOW_IN]):
                 continue
             faults.append(
                 self.fault(
@@ -372,14 +356,13 @@ class TemperatureFollowsFlow(FluidLoopRule):
     def check(self, subject: BuiltSystem) -> Sequence[Fault]:
         """Return one fault per member of a closed loop whose temperature in reads another output, at that input."""
         walk = self.walk_of(subject)
-        quantity = self.loop_quantity()
         faults: List[Fault] = []
         for members in walk.closed_loops():
             loop = walk.members_label(members)
             for position, member in enumerate(members):
                 previous = members[position - 1]
-                expected = (previous.component_name, previous.channels[quantity.TEMPERATURE_OUT].field_name)
-                temperature_in = (member.component_name, member.channels[quantity.TEMPERATURE_IN].field_name)
+                expected = (previous.component_name, previous.channels[LoopQuantity.TEMPERATURE_OUT].field_name)
+                temperature_in = (member.component_name, member.channels[LoopQuantity.TEMPERATURE_IN].field_name)
                 actual = walk.sources.get(temperature_in)
                 if actual != expected:
                     faults.append(

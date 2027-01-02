@@ -5,7 +5,7 @@ judge it before anything else of the post-processing runs (``hisim/setup_rules/r
 ``hisim/setup_rules/meters.py``): they fail the run with :class:`~hisim.setup_rules.results.EnergyBalanceError` when a
 declared port is NaN or infinite, when a component's balance does not close, when the two sides of a transfer
 disagree beyond the tolerance, when only one of two declared components books a transfer between them, when a fluid
-loop breaks the rules of :mod:`hisim.energy_port` (two components declaring an end on one flow, an end without its
+loop breaks the rules of :mod:`hisim.contracts.energy_ports` (two components declaring an end on one flow, an end without its
 match, a loop pumping water the balance cannot see; :attr:`~.ports.DeclaredPorts.loop_breaches`), or, in a run
 without undeclared components, when a meter publishes other than it reads or a metered port passes no meter
 (:mod:`.meters`); the violation names every one of them. Every run but a demo's also fails on an undeclared component
@@ -24,7 +24,7 @@ every meter with what it publishes, the ports it reads and whether the two agree
 unlinked port; every undeclared component; and every exempt component with its reason. Its ``statistics.loops``
 lists every resolved fluid loop's flow-weighted temperatures and the hours above the emitter's design supply; its
 ``statistics.states`` the runtime, yield, temperatures or cycles of every output a component tagged with a
-:class:`~hisim.energy_port.StatisticTag`, and its ``statistics.site`` the coldest day of the run. Beside it,
+:class:`~hisim.contracts.energy_ports.StatisticTag`, and its ``statistics.site`` the coldest day of the run. Beside it,
 ``energy_sankeys/`` holds ``energy_sankey.json`` (every view's nodes and links: ``overall``, the connected graph, and
 one filter per carrier, every edge of each, and, when the run has cooling, the explicit multi-carrier
 ``cooling_subsystem`` view of :meth:`~.sankey.SankeyDiagram.cooling_links`, which keeps the cooling electricity and
@@ -242,7 +242,7 @@ class EnergyBalanceReport:
         }
 
     def tagged_series(self) -> List[Tuple[str, str, Any, np.ndarray]]:
-        """Return the component, the name, the :class:`~hisim.energy_port.StatisticTag` and the column of every tagged output.
+        """Return the component, the name, the :class:`~hisim.contracts.energy_ports.StatisticTag` and the column of every tagged output.
 
         A generator that publishes its heat per circuit tags each circuit's output with its whole rating. Those
         outputs are added step by step to the generator's total: a boiler's two become one series named
@@ -271,7 +271,7 @@ class EnergyBalanceReport:
         return series
 
     def state_and_site_statistics(self) -> Dict[str, Any]:
-        """Compute ``statistics.states`` and ``statistics.site`` from every output with a :class:`~hisim.energy_port.StatisticTag`.
+        """Compute ``statistics.states`` and ``statistics.site`` from every output with a :class:`~hisim.contracts.energy_ports.StatisticTag`.
 
         The site's coldest day is that of the first tagged outdoor temperature, in the order the components were
         added; every heat generator's peak on the coldest day refers to it.

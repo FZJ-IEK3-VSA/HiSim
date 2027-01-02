@@ -22,7 +22,7 @@ import pytest
 from hisim import component as cp, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.config import ComponentID
-from hisim.energy_port import FluidLoop, FluidLoopChannel, LoopFluid, LoopQuantity
+from hisim.contracts.energy_ports import FluidLoop, FluidLoopChannel, LoopFluid, LoopQuantity
 from hisim.energy_system.executor import build_energy_system
 from hisim.fluid_loops import FluidLoopWalk
 from hisim.setup_rules.fluid_loops import FluidLoopWiringError

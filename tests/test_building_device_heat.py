@@ -29,7 +29,7 @@ from hisim.components.building import Building
 from hisim.components.building.device_channels import DeviceHeatChannels
 from hisim.components.lpg_household import LpgHousehold, LpgHouseholdConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.energy_system.feed_resolution import DynamicConnectionResolver
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import Peer, PeerKind

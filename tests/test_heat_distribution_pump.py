@@ -17,8 +17,8 @@ from hisim.component_wrapper import ComponentWrapper
 from hisim.components import heat_distribution_system
 from hisim.components.heat_distribution_system import HeatDistribution, HeatDistributionConfig, NoHeatGeneratorConnectedError
 from hisim.config import ComponentID
+from hisim.contracts.energy_ports import EnergyPort, LoopQuantity
 from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_port import EnergyPort, LoopQuantity
 from hisim.hydronics import Water
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.setup_rules.fluid_loops import FarEndTagged, FluidLoopWiringError, LoopCloses, LoopTaggedWhole

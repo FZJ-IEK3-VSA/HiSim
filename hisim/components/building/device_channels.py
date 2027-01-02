@@ -8,8 +8,8 @@ from typing import ClassVar, Collection, List, NamedTuple, Optional, Tuple
 
 from hisim import component as cp, loadtypes as lt
 from hisim.config.channels import ChannelDeclarationError, DispatchRule, DynamicConnectionChannel
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection
-from hisim.energy_port import EnergyPort
 
 
 class DeviceHeatInputs(NamedTuple):

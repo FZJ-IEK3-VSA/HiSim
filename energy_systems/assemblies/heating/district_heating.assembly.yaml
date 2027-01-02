@@ -74,7 +74,7 @@ tests:
     - {output: Generator.DistrictHeatDrawn, unit: WATT_HOUR, min: 0, max: 12500}               # SH plus DHW of the step
     - {output: Controller.SupplyTemperatureSetForSHInCelsius, unit: CELSIUS, min: 0, max: 80}
       # the heating curve's supply temperature, which the substation heats to while space heating runs
-    - {output: Controller.DeltaTemperatureNeededForDHW, unit: CELSIUS, min: 0, max: 80}
+    - {output: Controller.DeltaTemperatureNeededForDHW, unit: KELVIN, min: 0, max: 80}
       # the lift the cylinder asks for: from a cold cylinder to the 60 °C aim plus the hysteresis (measured 0 to 33 K)
     - {output: Controller.SupplyTemperatureSetForDHWInCelsius, unit: CELSIUS, min: 0, max: 110}
       # the cylinder's start temperature plus that lift: 75 °C below the aim, 15 K above a cylinder over it, 0 idle

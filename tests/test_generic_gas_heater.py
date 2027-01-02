@@ -45,7 +45,7 @@ def test_gas_heater() -> None:
         "FakeControlSignal",
         "ControlSignal",
         lt.LoadTypes.ANY,
-        lt.Units.PERCENT,
+        lt.Units.FRACTION,
         component_id=ComponentID("FakeControlSignal"),
     )
     operating_mode_channel = cp.ComponentOutput(

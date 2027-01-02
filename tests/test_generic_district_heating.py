@@ -124,7 +124,7 @@ def test_the_hot_water_circuit_reaches_the_set_temperature_within_the_connected_
     [
         "connected_load_in_w",
         "water_input_temperature_deg_c",
-        "delta_temperature_needed_in_celsius",
+        "delta_temperature_needed_in_kelvin",
         "water_mass_flow_rate_in_kg_per_s",
         "expected_thermal_power_delivered_in_w",
         "expected_thermal_energy_delivered_in_watt_hour",
@@ -139,7 +139,7 @@ def test_the_hot_water_circuit_reaches_the_set_temperature_within_the_connected_
 def test_component_get_space_heating_outputs(
     connected_load_in_w: float,
     water_input_temperature_deg_c: float,
-    delta_temperature_needed_in_celsius: float,
+    delta_temperature_needed_in_kelvin: float,
     water_mass_flow_rate_in_kg_per_s: float,
     expected_thermal_power_delivered_in_w: float,
     expected_thermal_energy_delivered_in_watt_hour: float,
@@ -152,7 +152,7 @@ def test_component_get_space_heating_outputs(
 
     circuit = testee._calculate_space_heating_outputs(  # pylint: disable=protected-access  # the space-heating law
         water_mass_flow_rate_in_kg_per_s,
-        delta_temperature_needed_in_celsius,
+        delta_temperature_needed_in_kelvin,
         water_input_temperature_deg_c,
         available_load_in_w=connected_load_in_w
     )

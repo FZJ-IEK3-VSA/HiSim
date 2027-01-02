@@ -226,8 +226,10 @@ class Units(str, enum.Enum):
 
     # Unphysical
     ANY = "-"
+    # A percentage from 0 to 100; a share from 0 to 1 is a FRACTION
     PERCENT = "%"
-    # A dimensionless fraction from 0 to 1, such as a part-load ratio; aggregated as a mean, never summed
+    # A dimensionless share of a whole, such as a part-load ratio from 0 to 1, or from -1 to 1 where the sign is a direction,
+    # as an air conditioner's signal is negative while it cools; aggregated as a mean, never summed
     FRACTION = "fraction"
 
     # Power
@@ -272,6 +274,7 @@ class Units(str, enum.Enum):
 
     # Degrees
     CELSIUS = "°C"
+    # Also the unit of a difference of two temperatures
     KELVIN = "K"
 
     # Degrees

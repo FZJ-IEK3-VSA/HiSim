@@ -1638,7 +1638,7 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 object_name=self.component_name,
                 field_name=self.DeltaTHeatpumpPrimarySide,
                 load_type=LoadTypes.TEMPERATURE,
-                unit=Units.CELSIUS,
+                unit=Units.KELVIN,
                 output_description="Temperature difference of brine at primary side",
             )
 

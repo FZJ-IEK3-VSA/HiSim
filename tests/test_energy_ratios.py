@@ -130,7 +130,9 @@ def test_a_month_has_the_delivered_over_the_used_energy_and_no_mean_of_the_steps
     stub: Any = SimpleNamespace(all_outputs=case.device.outputs, wrapped_components=[SimpleNamespace(my_component=case.device)])
 
     results = case.results()
-    efficiencies = [output.get_pretty_name() for output in case.device.outputs if output.aggregation is lt.OutputAggregation.RATIO]
+    ratio_outputs = [output for output in case.device.outputs if output.aggregation is lt.OutputAggregation.RATIO]
+    assert [output.field_name for output in ratio_outputs] == case.step_efficiencies
+    efficiencies = [output.get_pretty_name() for output in ratio_outputs]
     results.loc[results.index[:3], efficiencies] = 4.0
     run_totals, monthly = Simulator.get_std_results(stub, results)
 
@@ -140,7 +142,6 @@ def test_a_month_has_the_delivered_over_the_used_energy_and_no_mean_of_the_steps
     for ratio, header in headers.items():
         assert monthly[header].iloc[0] == pytest.approx(case.expected[ratio])
         assert pd.isna(monthly[header].iloc[1])
-    assert efficiencies == [f"{case.device.component_name} - {name} [Any - -]" for name in case.step_efficiencies]
     assert monthly[efficiencies].isna().all(axis=None) and run_totals[efficiencies].isna().all(axis=None)
 
 

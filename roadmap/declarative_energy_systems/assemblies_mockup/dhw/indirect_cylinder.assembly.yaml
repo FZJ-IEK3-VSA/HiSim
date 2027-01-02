@@ -53,7 +53,7 @@ tests:
     - {output: DHWStorage.WaterTemperatureFromHeatGenerator, unit: CELSIUS, min: 0, max: 100}          # liquid water
     - {output: DHWStorage.WaterTemperatureFromSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100} # liquid water
     - {output: DHWStorage.WaterMeanTemperatureInStorage, unit: CELSIUS, min: 0, max: 100}              # liquid water
-    - {output: DHWStorage.StandbyTemperatureLoss, unit: CELSIUS, min: 0, max: 10}      # a temperature drop per step: well below 1 K
+    - {output: DHWStorage.StandbyTemperatureLoss, unit: KELVIN, min: 0, max: 10}      # a temperature drop per step: well below 1 K
     - {output: DHWStorage.ThermalEnergyInStorage, unit: WATT_HOUR, min: 0, max: 150000}   # 1000 l at 100 °C over 0 °C is 116 kWh
     - {output: DHWStorage.ThermalEnergyFromHeatGenerator, unit: WATT_HOUR, min: -10000, max: 10000}    # per step, either direction
     - {output: DHWStorage.ThermalEnergyFromSecondaryHeatGenerator, unit: WATT_HOUR, min: -10000, max: 10000}   # zero without solar_coil

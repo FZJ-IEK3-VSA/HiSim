@@ -479,7 +479,7 @@ class GenericBoiler(PhysicsComponent):
     cost_relevance = CostRelevance.PRICED
 
     # Input
-    ControlSignal = "ControlSignal"  # at which Procentage is the GenericBoiler modulating [0..1]
+    ControlSignal = "ControlSignal"  # the share of its greatest power the boiler runs at, from 0 to 1
     #: Whether the controller modulates the burner's power (1) or switches it on and off at one commanded power (0).
     IsModulating = "IsModulating"
     OperatingMode = "OperatingMode"
@@ -555,7 +555,7 @@ class GenericBoiler(PhysicsComponent):
             self.component_name,
             GenericBoiler.ControlSignal,
             lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
+            lt.Units.FRACTION,
             True,
         )
         self.is_modulating_channel: ComponentInput = self.add_input(
@@ -616,7 +616,7 @@ class GenericBoiler(PhysicsComponent):
             self.component_name,
             GenericBoiler.ControlSignalForSpaceHeatingRemainder,
             lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
+            lt.Units.FRACTION,
             False,
         )
         self.temperature_delta_for_space_heating_remainder_channel: ComponentInput = self.add_input(
@@ -2041,7 +2041,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             self.component_name,
             self.ControlSignalToGenericBoiler,
             lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
+            lt.Units.FRACTION,
             output_description="Control signal for modulation of boiler.",
         )
         self.is_modulating_channel: ComponentOutput = self.add_output(
@@ -2073,7 +2073,7 @@ class GenericBoilerController(ExplicitStateController[GenericBoilerControllerSta
             self.component_name,
             self.ControlSignalForSpaceHeatingRemainder,
             lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
+            lt.Units.FRACTION,
             output_description=(
                 "The control signal of a space-heating charge in the rest of a hot-water step: full power while the "
                 "buffer gets such a charge (above the part-load threshold), 0 otherwise."

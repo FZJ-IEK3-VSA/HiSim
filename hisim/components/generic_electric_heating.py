@@ -238,7 +238,7 @@ class ElectricHeating(PhysicsComponent):
             self.component_name, ElectricHeating.HeatingMode, LoadTypes.ANY, Units.ANY, True
         )
         self.delta_temperature_for_dhw_channel: ComponentInput = self.add_input(
-            self.component_name, ElectricHeating.DeltaTemperatureNeededForDHW, LoadTypes.TEMPERATURE, Units.CELSIUS, True
+            self.component_name, ElectricHeating.DeltaTemperatureNeededForDHW, LoadTypes.TEMPERATURE, Units.KELVIN, True
         )
         self.space_heating_power_share_channel: ComponentInput = self.add_input(
             self.component_name, self.SpaceHeatingPowerShare, LoadTypes.ANY, Units.FRACTION, True
@@ -568,13 +568,13 @@ class ElectricHeating(PhysicsComponent):
         """
         if delta_temperature < 0:
             raise ValueError(
-                f"Delta temperature is {delta_temperature} °C"
+                f"Delta temperature is {delta_temperature} K"
                 "but it should not be negative because electric heating cannot provide cooling. "
                 "Please check your electric heating controller."
             )
         if not delta_temperature <= self.REGULATION_LIFT_AT_FULL_POWER_IN_KELVIN:
             raise ValueError(
-                f"Delta temperature is {delta_temperature} °C in timestep {timestep}. "
+                f"Delta temperature is {delta_temperature} K in timestep {timestep}. "
                 f"Expected a finite value between 0 and {self.REGULATION_LIFT_AT_FULL_POWER_IN_KELVIN} K."
             )
 
@@ -864,8 +864,8 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
             self.component_name,
             self.DeltaTemperatureNeededForDHW,
             LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            output_description=f"here a description for {self.DeltaTemperatureNeededForDHW} will follow.",
+            Units.KELVIN,
+            output_description="The lift in K a hot-water charge asks for: the tank's distance below its set temperature plus the hysteresis; 0 without a charge.",
         )
         self.supply_temperature_set_for_dhw_in_celsius_channel: ComponentOutput = self.add_output(
             self.component_name,

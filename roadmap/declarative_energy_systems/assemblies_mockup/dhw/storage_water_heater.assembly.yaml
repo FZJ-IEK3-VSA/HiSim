@@ -116,7 +116,7 @@ tests:
     - {output: Tank.WaterTemperatureFromHeatGenerator, unit: CELSIUS, min: 0, max: 100}          # liquid water
     - {output: Tank.WaterTemperatureFromSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100} # liquid water
     - {output: Tank.WaterMeanTemperatureInStorage, unit: CELSIUS, min: 0, max: 100}              # liquid water
-    - {output: Tank.StandbyTemperatureLoss, unit: CELSIUS, min: 0, max: 10}            # a temperature drop per step: well below 1 K
+    - {output: Tank.StandbyTemperatureLoss, unit: KELVIN, min: 0, max: 10}            # a temperature drop per step: well below 1 K
     - {output: Tank.ThermalEnergyInStorage, unit: WATT_HOUR, min: 0, max: 75000}       # 500 l at 100 °C over 0 °C is 58 kWh
     - {output: Tank.ThermalEnergyFromHeatGenerator, unit: WATT_HOUR, min: -5000, max: 5000}       # per step: 10 kW x 0.25 h, with margin
     - {output: Tank.ThermalEnergyFromSecondaryHeatGenerator, unit: WATT_HOUR, min: -10000, max: 10000}   # zero without solar_coil

@@ -317,7 +317,7 @@ class CHP(PhysicsComponent):
             self.component_name,
             CHP.ControlSignal,
             lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
+            lt.Units.FRACTION,
             mandatory=config.operating_mode is CHPOperatingMode.HEAT,
         )
         self.mass_inp_temp_channel: ComponentInput = self.add_input(

@@ -80,7 +80,7 @@ tests:
     - {output: Heater.ThermalOutputDhwEnergy, unit: WATT_HOUR, min: 0, max: 12500}
     - {output: Heater.ElectricOutputDhwPower, unit: WATT, min: 0, max: 50000}
     - {output: Heater.ElectricOutputDhwEnergy, unit: WATT_HOUR, min: 0, max: 12500}
-    - {output: Controller.DeltaTemperatureNeededForDHW, unit: CELSIUS, min: 0, max: 80}
+    - {output: Controller.DeltaTemperatureNeededForDHW, unit: KELVIN, min: 0, max: 80}
       # the lift the cylinder asks for: from a cold cylinder to the 60 °C aim plus the hysteresis (measured 0 to 35 K)
     - {output: Controller.SupplyTemperatureSetForDHWInCelsius, unit: CELSIUS, min: 60, max: 80}
       # the controller's hot-water target, its aim plus its hysteresis (75 °C by default)

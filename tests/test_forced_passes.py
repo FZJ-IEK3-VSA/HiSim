@@ -244,9 +244,9 @@ CONTROLLERS: Dict[str, Case] = {
     ),
     "SimpleController": Case(  # the heater runs, then the full storage switches it off
         build=Build.example_controller,
-        before=[{"FillLevelPercent": 0.2}],
-        inputs={"FillLevelPercent": 1.0},
-        other_inputs={"FillLevelPercent": 0.5},
+        before=[{"FillLevelPercent": 20.0}],
+        inputs={"FillLevelPercent": 100.0},
+        other_inputs={"FillLevelPercent": 50.0},
     ),
 }
 

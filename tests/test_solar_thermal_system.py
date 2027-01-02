@@ -308,7 +308,7 @@ def _collector_heat_the_series_way(
 
 def _bits(value: Any) -> bytes:
     """The float64 bit pattern of a value: tells 0.0 from -0.0 and one NaN from a number."""
-    return np.float64(value).tobytes()
+    return bytes(np.float64(value).tobytes())
 
 
 @pytest.mark.base

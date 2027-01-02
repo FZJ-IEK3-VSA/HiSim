@@ -57,7 +57,8 @@ def plane_of_array_irradiance_w_m2(
             ghi=ghi,
             dhi=dhi,
         )
-    return np.float64(total_irradiation["poa_global"][0])
+    irradiance_on_collector_in_watt_per_m2: np.float64 = np.float64(total_irradiation["poa_global"][0])
+    return irradiance_on_collector_in_watt_per_m2
 
 
 @dataclass_json

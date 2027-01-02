@@ -59,8 +59,9 @@ class TestSharesOfAHouse:
         "chp": (lt.ComponentType.CHP, 3),
         "heat_pump": (lt.ComponentType.HEAT_PUMP_DHW, 4),
         "electrolyzer": (lt.ComponentType.ELECTROLYZER, 5),
-        "car": (lt.ComponentType.CAR_BATTERY, 6),
-        "battery": (lt.ComponentType.BATTERY, 7),
+        "fuel_cell": (lt.ComponentType.FUEL_CELL, 6),
+        "car": (lt.ComponentType.CAR_BATTERY, 7),
+        "battery": (lt.ComponentType.BATTERY, 8),
     }
 
     #: The name of the manager, whose own the KPI of the measured loads is.
@@ -136,7 +137,7 @@ class TestSharesOfAHouse:
 
     @pytest.mark.base
     def test_each_load_has_a_kpi_of_its_own_and_a_producer_has_none(self) -> None:
-        """Catches a load without a KPI, a CHP or district controller with one, and a KPI under another device's name.
+        """Catches a load without a KPI, a CHP, fuel cell or district controller with one, and a KPI under another device's name.
 
         The electrolyzer has no KPI name of its own and takes that of the other loads, with itself as the source.
         """

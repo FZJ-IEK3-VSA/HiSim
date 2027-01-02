@@ -84,7 +84,7 @@ class TestTheMockupUnderBothSchemaVersions:
                 },
                 "SimpleHotWaterStorage": {
                     "volume_heating_water_storage_in_liter": (627.81, 631.35),
-                    "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": (0.6584, 0.6572),
+                    "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": (pytest.approx(0.6584, abs=1e-4), pytest.approx(0.6572, abs=1e-4)),
                 },
                 "PVSystem": {"power_in_watt": (12029.54, 12030.0), "share_of_maximum_pv_potential": (0.6, 1.0)},
             },

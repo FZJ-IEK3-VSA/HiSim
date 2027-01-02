@@ -10,7 +10,6 @@ from hisim.components.generic_boiler import GenericBoiler
 from hisim.components.generic_pv_system import PVSystemConfig
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.shared.water_vessel import BufferHeatLoss
-from hisim.components.simple_water_storage import SimpleHotWaterStorage, SimpleHotWaterStorageConfig
 from hisim.config.context import SizingContext
 from hisim.loadtypes import EnergyBalanceCarrier, StatisticRole
 from hisim.postprocessing.energy_balance.figure.graph import GraphBuilder
@@ -159,7 +158,7 @@ class DeviceSizeChecks:
     @classmethod
     def _judge_buffer(cls, run: RunData, log: AuditLog) -> None:
         """Judge the insulation of every space-heating buffer and the share of the space heat it loses."""
-        buffers = run.components_of(SimpleHotWaterStorageConfig.MAIN_CLASS)
+        buffers = run.buffers()
         if not buffers:
             log.skip(Checks.BUFFER_U_VALUE, "the run has no space-heating buffer")
         for name in buffers:
@@ -177,7 +176,7 @@ class DeviceSizeChecks:
                 name,
             )
         space_heat = sum(run.space_heat_of_buildings_in_kilowatt_hour().values())
-        balanced = run.balance_components(SimpleHotWaterStorage.__name__)
+        balanced = run.balanced_buffers()
         if not balanced or space_heat <= 0.0:
             log.skip(Checks.BUFFER_LOSS_SHARE, "the energy balance has no buffer, or no space heat for a building")
             return

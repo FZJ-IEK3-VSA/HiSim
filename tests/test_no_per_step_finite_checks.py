@@ -49,6 +49,8 @@ class HotPathScan:
     #: - The buffer's heat capacity is evaluated once, when the buffer is sized and built, and refuses a volume that
     #:   is not a finite positive volume.
     #: - The layered tank turns its geometry into layers once, when it is built.
+    #: - The cross-section of a tank is calculated when it is sized and built, and refuses a volume that is not a finite
+    #:   positive volume.
     #: - The length of the heating pipes is calculated from the floor area once, when the heat distribution system is
     #:   built, and refuses an area that is not a finite positive area.
     EXCEPTIONS: ClassVar[FrozenSet[Tuple[str, str]]] = frozenset(
@@ -61,6 +63,7 @@ class HotPathScan:
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "minimum_thermal_output_power_in_watt_of"),
             ("hisim/components/more_advanced_heat_pump/heat_pump.py", "nominal_mass_flow_in_kg_per_second_of"),
             ("hisim/components/heat_distribution_system/pipe_water_node.py", "pipe_length_in_meter"),
+            ("hisim/components/shared/water_vessel.py", "cross_section_in_m2"),
             ("hisim/components/simple_water_storage.py", "heat_capacity_in_joule_per_kelvin_of"),
             ("hisim/components/stratified_dhw_storage/layers.py", "from_tank_geometry"),
         }

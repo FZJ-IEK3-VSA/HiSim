@@ -1,14 +1,36 @@
-"""The surface of an upright water tank and the heat loss of a new space-heating buffer by its volume."""
+"""The shape of an upright water tank and the heat loss of a new space-heating buffer by its volume."""
 
 import math
 from typing import ClassVar
+
+from hisim import hydronics
+from hisim.config import SizingLaw, law
 
 
 class WaterVessel:
     """The cylinder HiSim's tanks are, four times as high as its radius."""
 
     @staticmethod
-    def surface_in_m2(volume_in_liter: float) -> float:
+    def cross_section_in_m2(volume_in_liter: float) -> float:
+        """Return the area of the tank's bottom, which is also that of its top, in m²; 500 l have 0.366 m².
+
+        Args:
+            volume_in_liter: The tank's volume, in l.
+
+        Returns:
+            The area, in m².
+
+        Raises:
+            NonPositiveHeatCapacityError: If the volume is not finite and above 0 l.
+        """
+        if not (math.isfinite(volume_in_liter) and volume_in_liter > 0.0):
+            raise hydronics.NonPositiveHeatCapacityError(f"A water tank's volume is finite and above 0 l, got {volume_in_liter!r} l.")
+        # volume = pi r² h = 4 pi r³
+        radius_in_m = math.pow(volume_in_liter / hydronics.UnitConversion.LITERS_PER_CUBIC_METER / (4.0 * math.pi), 1.0 / 3.0)
+        return math.pi * radius_in_m * radius_in_m
+
+    @classmethod
+    def surface_in_m2(cls, volume_in_liter: float) -> float:
         """Return the surface of a tank with both its ends, in m²; 500 l have 3.66 m².
 
         Args:
@@ -18,13 +40,10 @@ class WaterVessel:
             The surface, in m².
 
         Raises:
-            ValueError: If the volume is not above 0 l.
+            NonPositiveHeatCapacityError: If the volume is not finite and above 0 l.
         """
-        if not volume_in_liter > 0.0:
-            raise ValueError(f"A water tank's volume is above 0 l, got {volume_in_liter!r} l.")
-        # volume = pi r² h = 4 pi r³, surface = 2 pi r h + 2 pi r² = 10 pi r²
-        radius_in_m = math.pow(volume_in_liter * 1e-3 / (4.0 * math.pi), 1.0 / 3.0)
-        return 10.0 * math.pi * radius_in_m**2
+        # side = 2 pi r h = 8 pi r², and both ends
+        return 10.0 * cls.cross_section_in_m2(volume_in_liter)
 
 
 class BufferHeatLoss:
@@ -49,27 +68,32 @@ class BufferHeatLoss:
     EXPONENT: ClassVar[float] = 0.4
     TEST_TEMPERATURE_DIFFERENCE_IN_KELVIN: ClassVar[float] = 45.0
 
-    @classmethod
-    def standing_loss_in_watt(cls, volume_in_liter: float) -> float:
-        """Return the largest standing loss of a new tank at 45 K above its surroundings, in W; 500 l may lose 116.7 W.
-
-        Args:
-            volume_in_liter: The tank's volume, in l.
-
-        Returns:
-            The standing loss, in W.
-        """
-        return cls.LIMIT_AT_NO_VOLUME_IN_WATT + cls.LIMIT_PER_LITER_TO_THE_EXPONENT_IN_WATT * math.pow(volume_in_liter, cls.EXPONENT)
+    #: The sizing law of both buffer models, which reads the volume of the same configuration.
+    LAW: ClassVar[SizingLaw] = law(
+        lambda _ctx, own: BufferHeatLoss.heat_transfer_coefficient_in_watt_per_m2_per_kelvin(own.value_of("volume_heating_water_storage_in_liter")),
+        reads=(),
+        fields=("volume_heating_water_storage_in_liter",),
+        description=(
+            f"the largest loss of a new tank by Regulation (EU) No 814/2013, ({LIMIT_AT_NO_VOLUME_IN_WATT} + {LIMIT_PER_LITER_TO_THE_EXPONENT_IN_WATT}"
+            f" * volume_heating_water_storage_in_liter^{EXPONENT}) W, divided by {TEST_TEMPERATURE_DIFFERENCE_IN_KELVIN:g} K and the tank's surface"
+        ),
+    )
 
     @classmethod
     def heat_transfer_coefficient_in_watt_per_m2_per_kelvin(cls, volume_in_liter: float) -> float:
-        """Return that loss per m² of the tank's surface and kelvin, in W/(m² K), rounded to 4 decimals; 0.7084 for 500 l.
+        """Return the largest loss of a new tank per m² of its surface and kelvin, in W/(m² K).
+
+        For example, 500 l may lose 116.7 W at 45 K over 3.66 m², which is 0.708 W/(m² K).
 
         Args:
             volume_in_liter: The tank's volume, in l.
 
         Returns:
             The heat transfer coefficient, in W/(m² K).
+
+        Raises:
+            NonPositiveHeatCapacityError: If the volume is not finite and above 0 l.
         """
         surface_in_m2 = WaterVessel.surface_in_m2(volume_in_liter)
-        return round(cls.standing_loss_in_watt(volume_in_liter) / (cls.TEST_TEMPERATURE_DIFFERENCE_IN_KELVIN * surface_in_m2), 4)
+        standing_loss_in_watt = cls.LIMIT_AT_NO_VOLUME_IN_WATT + cls.LIMIT_PER_LITER_TO_THE_EXPONENT_IN_WATT * math.pow(volume_in_liter, cls.EXPONENT)
+        return standing_loss_in_watt / (cls.TEST_TEMPERATURE_DIFFERENCE_IN_KELVIN * surface_in_m2)

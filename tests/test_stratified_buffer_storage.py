@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Mapping, Tuple
 import pandas as pd
 import pytest
 
-from hisim import hydronics, loadtypes as lt
+from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorage, SimpleHotWaterStorageConfig, SimpleWaterStorage
@@ -45,7 +45,7 @@ from hisim.components.stratified_dhw_storage.layers import (
 )
 from hisim.components.stratified_hot_water_storage import StratifiedBufferState, StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
 from hisim.components.stratified_hot_water_storage.storage import WholeStepsTooLongError
-from hisim.config import ComponentID, SizingContext, concrete, presets_of
+from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete, presets_of
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.economics.adapter import extract_cost_facts
 from hisim.energy_system.assemblies.record import ImportRecord
@@ -533,8 +533,8 @@ def test_build_time_refusals_preset_sizing_and_doublecheck() -> None:
         _build_buffer(heat_distribution_inlet_height_as_fraction_of_height=0.9, heat_distribution_outlet_height_as_fraction_of_height=0.1)
     with pytest.raises(ConductionStabilityError):
         _build_buffer(seconds_per_timestep=3600, volume_in_liter=250.0, number_of_layers=40)
-    with pytest.raises(hydronics.NonPositiveHeatCapacityError):
-        _build_buffer(volume_in_liter=0.0, heat_transfer_coefficient_in_watt_per_m2_per_kelvin=0.7)
+    with pytest.raises(ConfigSizingError, match="finite and above 0 l"):  # the heat loss is sized from the volume
+        _build_buffer(volume_in_liter=0.0)
     with pytest.raises(InvertedSensorPocketsError):
         _build_buffer(upper_sensor_height_as_fraction_of_height=0.1)
     with pytest.raises(InvertedSensorPocketsError):

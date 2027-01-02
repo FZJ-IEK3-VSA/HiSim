@@ -129,10 +129,10 @@ def _buffer_volume_in_liter(ctx: SizingContext, own: OwnFields) -> float:
 class SimpleHotWaterStorageConfig(ConfigBase):
     """Configuration of the SimpleHotWaterStorage class.
 
-    The space-heating buffer vessel. The named default is :meth:`preset_buffer`, and
-    ``volume_heating_water_storage_in_liter`` is sizable: the preset leaves it ``AUTO`` and
-    ``.resolve(ctx)`` computes it from the maximal thermal power of the generator the vessel
-    buffers. An author who knows the vessel pins the field instead.
+    The space-heating buffer vessel. The named default is :meth:`preset_buffer`. It leaves three
+    fields ``AUTO``, which ``.resolve(ctx)`` computes: the volume from the maximal thermal power of
+    the generator the vessel buffers, the heat loss from the volume, and the location from the
+    building. An author who knows the vessel pins the fields instead.
 
     ``sizing_option`` says which kind of generator the vessel buffers, and so which
     litres-per-kilowatt figure the volume law applies. It is a field rather than an argument of
@@ -172,22 +172,11 @@ class SimpleHotWaterStorageConfig(ConfigBase):
         ),
     )
 
-    #: Sizing law of the vessel's heat loss: the largest loss of a new tank of the sibling volume (:class:`BufferHeatLoss`).
-    HEAT_LOSS_LAW: ClassVar[SizingLaw] = law(
-        lambda _ctx, own: BufferHeatLoss.heat_transfer_coefficient_in_watt_per_m2_per_kelvin(own.value_of("volume_heating_water_storage_in_liter")),
-        reads=(),
-        fields=("volume_heating_water_storage_in_liter",),
-        description=(
-            "(16.66 + 8.33 * volume_heating_water_storage_in_liter^0.4) W at 45 K over the tank's surface, the largest loss of"
-            " a new tank by Regulation (EU) 814/2013, rounded to 4 decimals"
-        ),
-    )
-
     component_id: ComponentID
     #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of difference. Sizable: left
     #: ``AUTO`` it is the most a new tank of this volume may lose in the EU (:class:`BufferHeatLoss`, with the sources).
     heat_transfer_coefficient_in_watt_per_m2_per_kelvin: Sizable[float] = sized_field(
-        rule=HEAT_LOSS_LAW, unit=lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN, note="Regulation (EU) No 814/2013, Annex II, point 2.1"
+        rule=BufferHeatLoss.LAW, value_type=float, unit=lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN, note="Regulation (EU) No 814/2013, Annex II, point 2.1"
     )
     #: Which kind of generator this vessel buffers, and so which litres-per-kilowatt figure of
     #: :attr:`LITRES_PER_KILOWATT_BY_SIZING_OPTION` the volume law applies. A plain field, not a
@@ -267,14 +256,14 @@ class SimpleHotWaterStorageConfig(ConfigBase):
         What the preset does not fix is how large the tank is:
         ``volume_heating_water_storage_in_liter`` stays ``AUTO`` so that :data:`VOLUME_LAW`
         derives it from the generator's maximal thermal power, and an author who knows the vessel
-        pins the field instead. Nor does it fix where the tank stands: ``installation_location``
-        stays ``AUTO`` and follows the building's technical room.
+        pins the field instead. The heat loss stays ``AUTO`` and follows the volume, and
+        ``installation_location`` stays ``AUTO`` and follows the building's technical room.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
 
         Returns:
-            SimpleHotWaterStorageConfig: The preset configuration, with the volume and the location unsized.
+            SimpleHotWaterStorageConfig: The preset configuration, with the volume, the heat loss and the location unsized.
         """
         return cls(component_id=ComponentID(name=name))
 
@@ -1405,7 +1394,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         or the distribution system's controller sets the fraction of a coarse step its device runs from these
         (:class:`hisim.part_load.StartOfStepPartLoadRule`). For example, a 170 kg buffer at 40 °C in 20 °C
         surroundings that a boiler charges with 0.3 kg/s at 45 °C while the distribution returns 0.27 kg/s at 35 °C
-        over 900 s, losing 3.58 W/K, ends at 40.70 °C.
+        over 900 s, losing 1.82 W/K, ends at 40.75 °C.
 
         Args:
             stsv: The step's values.

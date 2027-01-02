@@ -381,7 +381,7 @@ part-load threshold (`two_mode_buffer_spec.md` §4.2), where the choice is the s
 
 ### 4.2 Geometry
 
-The tank is the cylinder of `WaterVessel.surface_in_m2` (`shared/water_vessel.py`): radius
+The tank is the cylinder of `WaterVessel` (`hisim/components/shared/water_vessel.py`): radius
 `R = (V / 4π)^(1/3)`, height `H = 4R`, cross-section `A = π R²`, side area `2π R H`, two caps of `A`. The 250 l
 preset tank has `R = 0.271 m`, `H = 1.084 m`, `A = 0.231 m²`, a surface of 2.307 m², 248 kg of water
 (`Water.DENSITY_KG_PER_LITER`, 0.992 kg/l) and `C = 1.037 MJ/K`.

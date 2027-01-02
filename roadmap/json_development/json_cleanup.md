@@ -109,7 +109,7 @@ the pressure on the `config_class_overrides` escape hatch.
 ## 5. EMS KPI port-name parsing (spike finding 26)
 
 `get_component_kpi_entries` matches class-name substrings and `"SH"`/`"DHW"` fragments
-inside `output.field_name` (`controller_l2_energy_management_system.py:1309`; verified
+inside `output.field_name` (`controller_l2_energy_management_system/energy_manager.py:1309`; verified
 still true after the identity merge). It only works because scenario ids happen to equal
 class names today. Migrate it onto v1's `my_component_inputs` bookkeeping **before** the
 C-track EMS cutover, so the cutover's golden diff stays purely mechanical.

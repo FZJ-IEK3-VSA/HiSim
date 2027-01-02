@@ -19,7 +19,7 @@ Modules in the assignment that **do not exist** on this branch (already moved to
 
 Added to the group by inspection of `ls hisim/components`: `night_setback_controller.py` (the supplement files it under heat‑generator controllers), `advanced_fuel_cell_controller.py` (component of `ExtendedControllerConfig`), and the four heat‑generator‑shaped legacy dataclasses in `configuration.py`.
 
-**Zero group‑A classes are converted.** `grep -l '@preset\|sized_field' hisim/components/` returns only `building/config.py`, `controller_l2_energy_management_system.py`, `electricity_meter.py`, `generic_boiler.py`, `heat_distribution_system.py`, `loadprofilegenerator_utsp_connector.py`, `weather.py`.
+**Zero group‑A classes are converted.** `grep -l '@preset\|sized_field' hisim/components/` returns only `building/config.py`, `controller_l2_energy_management_system/energy_manager.py`, `electricity_meter.py`, `generic_boiler.py`, `heat_distribution_system.py`, `loadprofilegenerator_utsp_connector.py`, `weather.py`.
 
 **A fact the group needs does not exist yet.** `SizingContext` (`hisim/config/context.py:47-57`) has 11 fields; `set_heating_threshold_outside_temperature_in_celsius` is **not** among them, and `HeatDistributionControllerConfig.SIZING_CONTRIBUTIONS` (`heat_distribution_system.py:1564`) contributes only `water_mass_flow_rate_in_kg_per_second` and `heat_distribution_system_type`. Every generator controller in this group copies that threshold from the HDS controller today. Adding the fact term + context field + contribution is a **prerequisite commit for B2**, and it touches `hisim/config/` — i.e. it is the one place where E6 (locality) does not hold for this batch.
 
@@ -34,7 +34,7 @@ Added to the group by inspection of `ls hisim/components`: `night_setback_contro
 3. **Factories.**
    - `get_default_generic_advanced_hp_lib(set_thermal_output_power_in_watt=Quantity(8000,Watt), heating_reference_temperature_in_celsius=Quantity(-7.0,Celsius), component_id=None)` — `:91`. setups **0**, tests **1** (`tests/test_advanced_heat_pump_hplib.py:218`), hisim **0**.
    - `get_scaled_advanced_hp_lib(heating_load_of_building_in_watt: Quantity[float,Watt], heating_reference_temperature_in_celsius=Quantity(-7.0), name="AdvancedHeatPumpHPLib", component_id=None)` — `:123`. setups **0**, tests **1** (`tests/test_sizing_energy_systems.py:152`), hisim **0**.
-   - **No setup instantiates this class.** It survives only because `simple_water_storage.py:809`, `controller_l2_energy_management_system.py:974`, `electricity_meter.py:384` and `postprocessing/.../opex_and_capex_cost_calculation.py:17` name `HeatPumpHplib` in default connections / KPI dispatch.
+   - **No setup instantiates this class.** It survives only because `simple_water_storage.py:809`, `controller_l2_energy_management_system/energy_manager.py:974`, `electricity_meter.py:384` and `postprocessing/.../opex_and_capex_cost_calculation.py:17` name `HeatPumpHplib` in default connections / KPI dispatch.
 4. **Presets.** Supplement: `air_water`, `air_water_8kw`. **Deviation flagged:** `air_water_8kw` has no basis as a catalogue rating — `model="Generic"` is hplib's generic curve fit and 8000 W is a *default argument*, not a device (`:91`, docstring cites the hplib source line, not a datasheet). Conflict 3's own resolution ("rating suffix only if the number is a real catalogue rating") says drop it. Proposed: **`air_water` only**. The one test that calls the unscaled factory can pass `set_thermal_output_power_in_watt=8000` as a `config:` override.
 5. **Sized fields.**
    - `set_thermal_output_power_in_watt` ← `heating_load_in_watt`, math **copy**: `set_thermal_output_power_in_watt: Quantity[float, Watt] = heating_load_of_building_in_watt` (`advanced_heat_pump_hplib.py:134`). Lives in the factory. Not a constant law.
@@ -430,7 +430,7 @@ Added to the group by inspection of `ls hisim/components`: `night_setback_contro
 ### `L1HeatPumpConfig` (`controller_l1_heatpump.py:42`) → `L1HeatPumpController` (`:173`)
 
 1. Generic vessel controller (building / buffer / DHW).
-2. **status: delete candidate.** **Zero call sites anywhere** — `grep -rn "controller_l1_heatpump\|L1HeatPumpConfig\|L1HeatPumpController"` over `system_setups/`, `tests/` and `hisim/` returns exactly one hit, a *comment* in `controller_l2_energy_management_system.py:164`. It is one of the plan's "3 zombies" (D13), but unlike the other two it still imports cleanly and was not moved to `obsolete/`.
+2. **status: delete candidate.** **Zero call sites anywhere** — `grep -rn "controller_l1_heatpump\|L1HeatPumpConfig\|L1HeatPumpController"` over `system_setups/`, `tests/` and `hisim/` returns exactly one hit, a *comment* in `controller_l2_energy_management_system/energy_manager.py:164`. It is one of the plan's "3 zombies" (D13), but unlike the other two it still imports cleanly and was not moved to `obsolete/`.
 3. Three `@staticmethod` factories, all `(name="Controller", component_id=None)`: `get_default_config_heat_source_controller` `:69`, `…_buffer` `:90`, `…_dhw` `:112`. **0 / 0 / 0** call sites.
 4. **Presets** if it survives. Supplement: `space_heating`, `buffer`, `dhw`. **Agreed** — clean rule‑1 fit (the variant is which vessel is regulated), canonical `space_heating`.
 5. **Sized fields: none in B1.** §6's `t_min/t_max_heating` from an HDS flow‑temperature band and `day_of_heating_season_*` from the weather are both parking‑lot facts.
@@ -522,7 +522,7 @@ The chain is acyclic and at most 3 deep (Building → HDS controller → generat
 
 - **`HeatPumpHplibControllerL1Config` / `HeatPumpHplibController` — dead.** Zero call sites for the config, the factory and the component class.
 
-- **`advanced_heat_pump_hplib.HeatPumpHplibConfig` — near‑dead.** Zero setup uses; 2 test uses; but the *component* class is named by `simple_water_storage.py:809`, `controller_l2_energy_management_system.py:974`, `electricity_meter.py:384` and the capex post‑processing, so it cannot simply be dropped.
+- **`advanced_heat_pump_hplib.HeatPumpHplibConfig` — near‑dead.** Zero setup uses; 2 test uses; but the *component* class is named by `simple_water_storage.py:809`, `controller_l2_energy_management_system/energy_manager.py:974`, `electricity_meter.py:384` and the capex post‑processing, so it cannot simply be dropped.
 
 - **Not a D13 case but a real defect: shared mutable default.** `SolarThermalSystemConfig.get_default_solar_thermal_system` and its capex twin both take `coordinates: Coordinates = Coordinates(50.78, 6.08)` (`:105`, `:145`); `Coordinates` is an unfrozen `@dataclass` (`hisim/component.py:590`), so all configs built from the factory share one instance.
 
@@ -572,7 +572,7 @@ A `4 m²/apartment` law makes `household_gas_solar_thermal.py:191` (`area_m2=4`,
 
 ## P4 batch group B — heat distribution, storages, electricity, EMS and meters
 
-Read: `epic.md`, `plan.md` §P4, `preset_naming_supplement.md`, `sizing_fact_inventory.md` §2/§3/§6, `p3_setup_inventory.md` §3/§4, `p4_class_survey.md` (group A), and the converted pilots (`generic_boiler.py`, `heat_distribution_system.py`, `electricity_meter.py`, `controller_l2_energy_management_system.py`) plus `hisim/config/{presets,sizing,laws,context,contributions,channels}.py`. Branch `energy_system_files`, nothing modified. Sub‑sections are lettered `B‑a…B‑f` so they do not collide with the plan's batch names B1–B8.
+Read: `epic.md`, `plan.md` §P4, `preset_naming_supplement.md`, `sizing_fact_inventory.md` §2/§3/§6, `p3_setup_inventory.md` §3/§4, `p4_class_survey.md` (group A), and the converted pilots (`generic_boiler.py`, `heat_distribution_system.py`, `electricity_meter.py`, `controller_l2_energy_management_system/energy_manager.py`) plus `hisim/config/{presets,sizing,laws,context,contributions,channels}.py`. Branch `energy_system_files`, nothing modified. Sub‑sections are lettered `B‑a…B‑f` so they do not collide with the plan's batch names B1–B8.
 
 ### Scope resolution first
 
@@ -787,7 +787,7 @@ were re-verified against today's file.)*
    **Golden‑parity trap:** line `:119` multiplies the **unrounded** local, while line `:118` stores the rounded capacity. A law written as `Self("custom_battery_capacity_generic_in_kilowatt_hour") * 500` would use the rounded value and drift. Measured on the default archetype (roof 168.9 m² → PV 22 272.28 W): today `capacity = 22.27 kWh`, `inverter = 11 136.14 W`; a `Self(...)`‑based law gives `11 135.00 W` — a 1.14 W difference, far outside the golden `rel_tol = 1e-9`. The inverter law must therefore be `Size.PV_PEAK_POWER_IN_WATT * 0.5` rounded to 2, **not** `Self(capacity) * 500`.
 6. **Facts provided:** none today. §6 wants battery capacity/C‑rate/efficiency facts for `MpcControllerConfig`; no live consumer.
 7. **Behaviour: neutral** for all 11 scaled call sites provided the inverter law reads the fact rather than the sibling field (above). `charge_in_kwh=0`, `discharge_in_kwh=0`, `system_id="SG1"`, `source_weight=1`, `lifetime_in_cycles=5e3` are identical in both factories — no constant disagreement.
-8. **Deletions.** Both factories. No `get_default_connections` at all in the module (the EMS wires the battery from its side, `controller_l2_energy_management_system.py:599`).
+8. **Deletions.** Both factories. No `get_default_connections` at all in the module (the EMS wires the battery from its side, `controller_l2_energy_management_system/energy_manager.py:599`).
 9. **Flags:** none boolean.
 10. **Hazards.**
     - `dynamic_components.py` is the group's only two‑instance case and it **reassigns `component_id` after construction** (`:52`, `:59`: `my_advanced_battery_config_1.component_id = ComponentID("Battery1")`). The preset takes the name as its first argument, so this becomes `preset: standard` under two named components — but the recorder must recognise the mutation as a rename, not an override.
@@ -824,7 +824,7 @@ were re-verified against today's file.)*
 10. **Hazards.**
     - `total_energy_from_grid_in_kwh: float` is a **runtime accumulator living in the config** (`:46`, set to `0.0` by the factory `:70`, read back in `get_cost_opex` at `:344` where it is always the stale `0.0` while the real value is recomputed at `:322-326`). It is dead state that would nonetheless become wire format. Recommend deleting the field in the same commit.
     - `gas_loadtype` is enum‑typed (`lt.LoadTypes`); a sizable version needs `value_type=lt.LoadTypes`.
-    - **`GasMeter` is a `DynamicComponent` with no `CHANNELS` declaration** (`grep -rln CHANNELS hisim/components/` returns only `controller_l2_energy_management_system.py` and `electricity_meter.py`). Until it declares channels, P2's consumer‑side `inputs:` cannot describe its feeds — a prerequisite commit for B5, in its own module (E6 holds).
+    - **`GasMeter` is a `DynamicComponent` with no `CHANNELS` declaration** (`grep -rln CHANNELS hisim/components/` returns only `controller_l2_energy_management_system/energy_manager.py` and `electricity_meter.py`). Until it declares channels, P2's consumer‑side `inputs:` cannot describe its feeds — a prerequisite commit for B5, in its own module (E6 holds).
 
 ### `FuelMeterConfig` (`hisim/components/fuel_meter.py:35`) → `FuelMeter` (`:67`)
 
@@ -919,7 +919,7 @@ were re-verified against today's file.)*
 |---|---|
 | `HeatDistributionConfig` (`heat_distribution_system.py:89`) | **done (P2), complete** — `preset_standard` `:121`, three sized fields `:98-104` including the enum‑typed `heating_system` with `value_type=HeatDistributionSystemType` (P2 R3.7 reference implementation). `get_default_heat_distribution_config` is gone; **22 call sites already use `preset_standard(...).resolve(SizingContext(...))`** (`household_gas_building_sizer.py:362-368` is the canonical shape). Nothing left for B3 on this class. |
 | `ElectricityMeterConfig` (`electricity_meter.py:30`) | **done (P2), partially** — `preset_standard` `:69`, `CHANNELS` `:128-143`, no sized fields (correctly: §6 "pure accounting"). **`get_electricity_meter_default_config` `:51` is still live at 16 setups and 9 test call sites**, while `preset_standard` has exactly **1** (`tests/test_energy_system_wiring.py`). Deleting the legacy factory and moving 25 call sites is a mechanical, byte‑identical B5 commit (both builders produce the same six values). |
-| `EMSConfig` (`controller_l2_energy_management_system.py:47`) | **done (P1), complete** — `preset_optimize_own_consumption` `:79`, four `DynamicConnectionChannel`s `:195-231`, **no legacy factory left** (`get_default_config_ems` no longer exists), 12 setups + 3 tests already on the preset. Nothing sized (inventory §2). The `strategy: str` field still duplicates the preset name (`strategy="optimize_own_consumption"`, `:84`) and is commented "more or less obsolete" — a free deletion in B5. §6's `limit_to_shave` many‑reader has no fact and no provider. |
+| `EMSConfig` (`controller_l2_energy_management_system/energy_manager.py:47`) | **done (P1), complete** — `preset_optimize_own_consumption` `:79`, four `DynamicConnectionChannel`s `:195-231`, **no legacy factory left** (`get_default_config_ems` no longer exists), 12 setups + 3 tests already on the preset. Nothing sized (inventory §2). The `strategy: str` field still duplicates the preset name (`strategy="optimize_own_consumption"`, `:84`) and is commented "more or less obsolete" — a free deletion in B5. §6's `limit_to_shave` many‑reader has no fact and no provider. |
 | `HeatDistributionControllerConfig` (`heat_distribution_system.py:842`) | **done (P2), partially** — see B‑a; two legacy factories at `:930` and `:971`, 21 call sites, and the conversion is **not** result‑neutral for 3 of them. |
 
 ---

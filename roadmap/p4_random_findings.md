@@ -107,7 +107,7 @@ text is kept as written, because the defects it describes are about the energy m
 creates nothing, and the matching inputs are materialised later, in `connect_everything_automatically`, only
 for source components that are actually present. That half is correct. But six `add_component_output` calls
 live *inside* the `get_default_connections_from_*` methods themselves, and
-`controller_l2_energy_management_system.py:357-362` calls all six methods unconditionally in `__init__`.
+`controller_l2_energy_management_system/energy_manager.py:357-362` calls all six methods unconditionally in `__init__`.
 Asking a method to *describe* its connections therefore has the side effect of *creating* the target output,
 whether or not the device exists.
 

@@ -41,14 +41,16 @@ class EnergyRatio:
     used_power_in_watt: pd.Series
 
     def by_month(self) -> pd.Series:
-        """Return the delivered over the used energy of each month, NaN for a month in which the device takes nothing.
+        """Return the delivered over the used energy of each month, NaN for a month without an efficiency.
 
         Example: a heat pump that delivers 4000 W for 1000 W in one step of a month and 1000 W for 500 W in another, and
-        stands still in all others, has 5000 / 1500 = 3.33.
+        stands still in all others, has 5000 / 1500 = 3.33. A month in which a device only stands by has 0. There is no
+        efficiency in a month in which the device takes nothing, or in which more flows back than it delivers: a heat
+        pump that heats no room but defrosts with heat from the rooms' circuit.
 
         Returns:
             The ratios, indexed by the last day of each month.
         """
         delivered = self.delivered_power_in_watt.resample("ME").sum()
         used = self.used_power_in_watt.resample("ME").sum()
-        return delivered / used.where(used > 0.0)
+        return delivered / used.where((used > 0.0) & (delivered >= 0.0))

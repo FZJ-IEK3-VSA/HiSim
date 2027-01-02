@@ -21,9 +21,10 @@ class PerformanceFactors:
         """Return the heat and the electricity of each purpose, step by step.
 
         The electricity is the compressor's with the loss of its starts, and the backup rod's in the mode it heated in; the
-        pump of a ground source is not part of it. The heat for the rooms is net of what a defrost takes back. For example, a
-        step in hot-water mode with 9000 W of heat, 2000 W of compressor and 3000 W of rod counts 9000 W over 5000 W for the
-        hot water and nothing for the rooms.
+        pump of a ground source is not part of it, so passive cooling, which runs only that pump, has no factor. The heat for
+        the rooms is net of what a defrost takes back, also of a defrost during a hot-water charge, since the heat comes from
+        their circuit. For example, a step in hot-water mode with 9000 W of heat, 2000 W of compressor and 3000 W of rod
+        counts 9000 W over 5000 W for the hot water and nothing for the rooms.
 
         Args:
             heat_pump: The heat pump, which names its outputs.
@@ -34,13 +35,12 @@ class PerformanceFactors:
             does not know whether the house asks it to cool, so the one for the cooling is there without any cooling too.
         """
         drawn_for_cooling_in_watt = column(heat_pump.ThermalPowerDrawnForCooling)
-        mode = column(heat_pump.HeatPumpOnOffState)
-        is_cooling = (mode == HeatPumpMode.COOLING) | (drawn_for_cooling_in_watt > 0.0)
-        is_hot_water = mode == HeatPumpMode.DHW
+        is_hot_water = column(heat_pump.HeatPumpOnOffState) == HeatPumpMode.DHW
         rod_in_watt = column(heat_pump.ElectricalInputPowerHeatingRod)
         ratios = {
             EnergyRatioName.SPACE_HEATING: EnergyRatio(
-                delivered_power_in_watt=column(heat_pump.ThermalOutputPowerSH).where(~is_cooling, 0.0),
+                # the circuit's heat is negative while it cools; with the heat drawn for cooling added back, the heating is left
+                delivered_power_in_watt=column(heat_pump.ThermalOutputPowerSH) + drawn_for_cooling_in_watt,
                 used_power_in_watt=column(heat_pump.ElectricalInputPowerSH) + rod_in_watt.where(~is_hot_water, 0.0),
             ),
             EnergyRatioName.COOLING: EnergyRatio(drawn_for_cooling_in_watt, column(heat_pump.ElectricalInputPowerForCooling)),

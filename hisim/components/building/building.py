@@ -224,12 +224,10 @@ class Building(DynamicComponent, cp.PhysicsComponent, BuildingRcNetwork):
     #: How far below its heating setpoint the room has to be before an hour counts as cold, a part of the KPI's name.
     UNDERHEATING_TOLERANCE_IN_KELVIN = ComfortKpiNames.UNDERHEATING_TOLERANCE_IN_KELVIN
     #: KPI names that stay the same whatever the setpoints are, for readers outside HiSim (the
-    #: RenoVisor comfort grades look them up). Each is spelled from its own constant, to one
-    #: decimal like the setpoint-named KPIs below, so a changed limit renames its KPI with it.
+    #: RenoVisor comfort grades look them up). A changed limit renames
+    #: its KPI with it, as for the setpoint-named KPIs below.
     UNDERHEATING_DEGREE_HOURS_KPI = ComfortKpiNames.UNDERHEATING_DEGREE_HOURS
-    OVERHEATING_DEGREE_HOURS_KPI = (
-        f"Degree-hours of building indoor air temperature above {OVERHEATING_THRESHOLD_IN_CELSIUS:.1f} Celsius"
-    )
+    OVERHEATING_DEGREE_HOURS_KPI = ComfortKpiNames.OVERHEATING_DEGREE_HOURS
     #: The outputs whose energy over the run is a KPI, and its name.
     ANNUAL_ENERGY_KPIS: ClassVar[Mapping[str, str]] = MappingProxyType(
         {

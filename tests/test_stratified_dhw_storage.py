@@ -652,9 +652,6 @@ def test_t11_default_sensor_pocket_wiring(swept: List[BuiltComponent]) -> None:
     solar_controller = by_class["SolarThermalSystemController"][0]
     for storage_name in ("SimpleDHWStorage", "StratifiedDHWStorage"):
         coll_map = {c.target_input_name: c.source_output_name for c in collector.default_connections[storage_name]}
-        assert coll_map[SolarThermalSystem.TemperatureCollectorInletAtStartOfStepInCelsius] == (
-            StratifiedDHWStorage.LowerSensorWaterTemperatureAtStartOfStepInCelsius
-        )
         assert coll_map[SolarThermalSystem.TemperatureCollectorInletDegC] == (
             StratifiedDHWStorage.StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius
         )
@@ -775,9 +772,6 @@ def test_t11_solar_warms_a_cold_lower_half_until_the_upper_half_passes_the_maxim
 
     lower_t0_step1 = stsv.get_input_value(controller.storage_temperature_at_start_deg_c_input_channel)
     assert lower_t0_step1 < 25.0
-    assert stsv.get_input_value(collector.inlet_temperature_at_start_of_step_input_channel) == pytest.approx(
-        lower_t0_step1
-    )
     assert output_value(stsv, storage.water_temperature_at_start_of_step_channel) > 70.0
     assert output_value(stsv, controller.control_signal_to_solar_thermal_system_channel) == pump_signal
     if pump_signal == 1.0:
@@ -800,7 +794,6 @@ def test_t11_mixed_cylinder_solar_run_is_bit_identical_between_pockets(tmp_path:
     upper_wires = {
         "SolarThermalSystem": {
             "TemperatureCollectorInletDegC": "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius",
-            "TemperatureCollectorInletAtStartOfStepInCelsius": "WaterTemperatureAtStartOfStepInCelsius",
             "WaterMassFlowInput": "WaterMassFlowRateToSecondaryHeatGenerator",
         },
         "SolarThermalSystemController": {

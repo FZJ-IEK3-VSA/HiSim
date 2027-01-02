@@ -638,8 +638,7 @@ against 5.7 / 9.1 with the mixed cylinder, 5.5 / 7.9 against 5.2 / 7.4 on the ga
 at their set temperatures (coupling spec §5) stay as they are. What does not move within a step is what the
 controllers decide on: the pockets' and the layers' start-of-step values are the committed `T0_k`.
 
-The collector reads the lower pocket's `T0` as `TemperatureCollectorInletAtStartOfStepInCelsius` and the secondary
-coil's sub-step mean as its return; with the default heights at N = 10 the coil's outlet is the mean of the layers 1 and 2,
+The collector reads the secondary coil's sub-step mean as its return, and its controller the lower pocket's `T0`; with the default heights at N = 10 the coil's outlet is the mean of the layers 1 and 2,
 and the lower pocket reads the same two layers by 0.1 and 0.9 (§4.2, §4.6).
 
 **The energy balance and the fluid-loop checks.** The post-run balance (`hisim/postprocessing/energy_balance/check.py`)

@@ -608,10 +608,8 @@ static:
   SolarThermalSystem:
     flat_plate:
       - [SimpleDHWStorage, StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, TemperatureCollectorInletDegC]
-      - [SimpleDHWStorage, LowerSensorWaterTemperatureAtStartOfStepInCelsius, TemperatureCollectorInletAtStartOfStepInCelsius]
       - [SimpleDHWStorage, WaterMassFlowRateToSecondaryHeatGenerator, WaterMassFlowInput]
       - [StratifiedDHWStorage, StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius, TemperatureCollectorInletDegC]
-      - [StratifiedDHWStorage, LowerSensorWaterTemperatureAtStartOfStepInCelsius, TemperatureCollectorInletAtStartOfStepInCelsius]
       - [StratifiedDHWStorage, WaterMassFlowRateToSecondaryHeatGenerator, WaterMassFlowInput]
       - [Weather, TemperatureOutside, TemperatureOutsideDegC]
       - [Weather, GlobalHorizontalIrradiance, GlobalHorizontalIrradianceWM2]

@@ -1495,8 +1495,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         storages, and the surplus electricity is stored as heat. See also SG-ready heat pumps:
         https://de.gridx.ai/wissen/sg-ready.
 
-        The temperature modification outputs go to the heat pumps, the heat distribution system and the building
-        component (see network charts).
+        The raise of the rooms goes to the :class:`RoomThermostat`, those of the two storages go to the heat pump's
+        controllers for space heating and for hot water.
 
         Args:
             set_temperatures_are_raised: Whether the set temperatures are raised in this pass.

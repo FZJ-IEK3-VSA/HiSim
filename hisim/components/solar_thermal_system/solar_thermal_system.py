@@ -286,9 +286,6 @@ class SolarThermalSystem(PhysicsComponent):
     Azimuth: ClassVar[str] = "Azimuth"
     ApparentZenith: ClassVar[str] = "ApparentZenith"
     TemperatureCollectorInletDegC: ClassVar[str] = "TemperatureCollectorInletDegC"
-    #: The collector inlet's temperature at the start of the step: the storage's lower sensor's, which no
-    #: pass of the step moves. The collector does not compute with it.
-    TemperatureCollectorInletAtStartOfStepInCelsius: ClassVar[str] = "TemperatureCollectorInletAtStartOfStepInCelsius"
     ControlSignal: ClassVar[str] = "ControlSignal"
     #: The requested part-load ratio: the fraction of the step the controller commands the pump to run.
     RequestedPartLoadRatio: ClassVar[str] = "RequestedPartLoadRatio"
@@ -440,13 +437,6 @@ class SolarThermalSystem(PhysicsComponent):
             loadtypes.Units.KG_PER_SEC,
             False,
             fluid_loop=self.solar_loop.flow_in,
-        )
-        self.inlet_temperature_at_start_of_step_input_channel: ComponentInput = self.add_input(
-            self.component_name,
-            self.TemperatureCollectorInletAtStartOfStepInCelsius,
-            loadtypes.LoadTypes.TEMPERATURE,
-            loadtypes.Units.CELSIUS,
-            True,
         )
 
         self.control_signal_channel: ComponentInput = self.add_input(
@@ -645,15 +635,13 @@ class SolarThermalSystem(PhysicsComponent):
         The collector's inlet is the storage's return leg of its secondary coil, the lower solar coil of a bivalent
         cylinder, which the storage's own defaults wire the collector into (owner decision of 2026-10-21,
         hisim-dhw-tank-one-return-7kq2). Its step mean is the temperature the collector runs at. The collector
-        computes neither with its start-of-step temperature nor with the solar pump's flow the coil passes back, the
-        loop's fourth wire.
+        does not calculate with the solar pump's flow the coil passes back, the loop's last wire.
 
         Returns:
             The connection list.
         """
         return [
             ComponentConnection(SolarThermalSystem.TemperatureCollectorInletDegC, storage_classname, "StepMeanWaterTemperatureToSecondaryHeatGeneratorInCelsius"),
-            ComponentConnection(self.TemperatureCollectorInletAtStartOfStepInCelsius, storage_classname, "LowerSensorWaterTemperatureAtStartOfStepInCelsius"),
             ComponentConnection(SolarThermalSystem.WaterMassFlowInput, storage_classname, "WaterMassFlowRateToSecondaryHeatGenerator"),
         ]
 

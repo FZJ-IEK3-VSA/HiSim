@@ -13,7 +13,7 @@
 # Control (D21): the heater's L1 thermostat is hardcoded beside both heaters; the EMS may only raise its set point
 # through `ems_modifier`. Gap G5 of the dry-run: the EMS has no DHW modifier for an ELECTRIC_HEATING_DHW consumer
 # today — it raises DomesticHotWaterStorageTemperatureModifier only while a HEAT_PUMP_DHW or HEAT_PUMP feed is ranked
-# (controller_l2_energy_management_system.py:778-790), so binding `ems_modifier: control` needs that EMS change.
+# (controller_l2_energy_management_system/energy_manager.py:778-790), so binding `ems_modifier: control` needs that EMS change.
 #
 # † `tank_and_pipe_insulated` (request leaf, measure hot_water_tank_and_pipe_insulation) returns as a parameter when
 # SimpleDHWStorage has a field for the insulation it changes; the standby loss is fixed today.

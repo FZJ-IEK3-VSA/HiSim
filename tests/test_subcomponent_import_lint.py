@@ -391,9 +391,9 @@ class TestTheUsersOfTheSubcomponents:
 
     def test_the_repository_is_read(self, use: SubcomponentUse) -> None:
         """Catches a file of parts taken for a component, and a known user that is not found."""
-        assert "hisim.components.generic_boiler" in use.component_modules
-        assert "hisim.components.generic_boiler_burner" not in use.component_modules
-        assert use.users_of("hisim.components.generic_boiler_burner") == ["hisim.components.generic_boiler"]
+        assert "hisim.components.generic_boiler.boiler" in use.component_modules
+        assert "hisim.components.generic_boiler.burner" not in use.component_modules
+        assert use.users_of("hisim.components.generic_boiler.burner") == ["hisim.components.generic_boiler.boiler"]
 
     def test_a_package_holds_itself_and_what_is_below_it(self) -> None:
         """Catches ``hisim.components`` taken for a module of ``hisim.component`` because the names begin alike."""

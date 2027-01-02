@@ -584,7 +584,7 @@ class TestTheNaturalGasEmissionFactors:
 
     def test_an_ncv_factor_is_divided_by_gross_over_net(self, database):
         """Each NCV source figure over natural gas's GCV/NCV of 1.1093, rounded to four decimals, is the shipped factor."""
-        from hisim.components.generic_boiler import BoilerEfficiencySources  # deferred: no top-level component imports here
+        from hisim.components.generic_boiler.burner import BoilerEfficiencySources  # deferred: no top-level component imports here
 
         gross_over_net = BoilerEfficiencySources.gross_over_net(lt.LoadTypes.GAS)
         assert gross_over_net == pytest.approx(1.1093, abs=5e-5)

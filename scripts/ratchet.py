@@ -30,7 +30,7 @@ import yaml
 class EntryKey:
     """The identity of one baseline entry: its section and the values of its key fields.
 
-    For example ``EntryKey("imports", ("hisim.components.generic_boiler", "hisim.postprocessing.x", "Helper"))``.
+    For example ``EntryKey("imports", ("hisim.components.generic_boiler.boiler", "hisim.postprocessing.x", "Helper"))``.
     The order of ``fields`` is the order of the layout's key fields, so two keys compare and sort field by field.
     """
 

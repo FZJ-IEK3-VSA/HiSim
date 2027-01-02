@@ -10,7 +10,7 @@ from typing import ClassVar
 
 
 class ComfortKpiNames:
-    """The names of the building's KPIs about cold rooms, and the limits its comfort KPIs count from.
+    """The names of the building's KPIs about rooms too cold or too hot, and the limits its comfort KPIs count from.
 
     ``Building`` publishes them; the energy flow figure and the overview charts read them. Example: the figure asks the
     KPIs of a run for :attr:`UNDERHEATING_DEGREE_HOURS` of a building and compares the value with its plausibility range.
@@ -26,6 +26,8 @@ class ComfortKpiNames:
     UNDERHEATING_DEGREE_HOURS: ClassVar[str] = (
         f"Degree-hours of building indoor air temperature more than {UNDERHEATING_TOLERANCE_IN_KELVIN:.1f} K below its heating set temperature"
     )
+    #: The degree-hours the room air spends above the overheating limit, in K·h.
+    OVERHEATING_DEGREE_HOURS: ClassVar[str] = f"Degree-hours of building indoor air temperature above {OVERHEATING_THRESHOLD_IN_CELSIUS:.1f} Celsius"
     #: The lowest room air temperature of the run, in °C.
     MINIMUM_INDOOR_AIR_TEMPERATURE: ClassVar[str] = "Minimum building indoor air temperature reached"
 

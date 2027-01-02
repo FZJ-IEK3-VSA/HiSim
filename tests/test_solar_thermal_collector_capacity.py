@@ -352,7 +352,6 @@ def test_collector_save_restore_and_energy_balance_closure_over_all_operating_re
                 system.ApparentZenith: 30.0,
                 system.Azimuth: 180.0,
                 system.TemperatureCollectorInletDegC: inlet_c,
-                system.TemperatureCollectorInletAtStartOfStepInCelsius: inlet_c,
                 system.RequestedPartLoadRatio: ratio,
             },
             timestep=timestep,

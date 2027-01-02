@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from hisim import loadtypes as lt
+from hisim.contracts.kpi_names import ComfortKpiNames
 from hisim.postprocessing.energy_balance.figure.graph import DrawnGraph, DrawnNode, Flow, Role
 from hisim.postprocessing.energy_balance.figure.inputs import SankeyInputs
 from hisim.postprocessing.energy_balance.figure.metrics import MetricFinding, Metrics, PlausibilityTable
@@ -336,7 +337,7 @@ class DataPanelBuilder:
 
     MAX_GRID_IMPORT_KPI: ClassVar[str] = "Max power from grid"
     MAX_GRID_EXPORT_KPI: ClassVar[str] = "Max power to grid"
-    OVERHEATING_KPI: ClassVar[str] = "Degree-hours of building indoor air temperature above 26.0 Celsius"
+    OVERHEATING_KPI: ClassVar[str] = ComfortKpiNames.OVERHEATING_DEGREE_HOURS
     TABULA_KPI: ClassVar[str] = "Tabula reference energy need for heating"
 
     @classmethod

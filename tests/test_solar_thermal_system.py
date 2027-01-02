@@ -461,7 +461,6 @@ def test_the_collector_pumps_its_heat_over_the_target_lift_and_its_sensor_reads_
     # the controller's part-load ratio reads the same fake, 1: the pump runs the whole step
     my_sts.part_load_command.requested_ratio_channel.source_output = control
     my_sts.water_temperature_input_channel.source_output = inlet
-    my_sts.inlet_temperature_at_start_of_step_input_channel.source_output = inlet
     my_sts.t_out_channel.source_output = my_weather.air_temperature_output
     my_sts.dhi_channel.source_output = my_weather.dhi_output
     my_sts.ghi_channel.source_output = my_weather.ghi_output
@@ -1163,7 +1162,7 @@ def test_the_collector_sensor_reads_the_saved_continuous_temperature_state() -> 
     """The sensor reads the saved continuous collector temperature (or outside air on step 0), unaffected by pump signal."""
     sensor = solar_thermal_system.SolarThermalSystem.CollectorSensorTemperatureAtStartOfStepInCelsius
     warm_on = CollectorRig.charge(900, requested_ratio=1.0, initial_collector_temperature_in_celsius=53.5)
-    warm_off = CollectorRig.charge(900, requested_ratio=0.0, control_signal=0.0, inlet_at_start_of_step_c=55.0, initial_collector_temperature_in_celsius=53.5)
+    warm_off = CollectorRig.charge(900, requested_ratio=0.0, control_signal=0.0, initial_collector_temperature_in_celsius=53.5)
     assert warm_on[sensor] == warm_off[sensor] == 53.5
     initial = CollectorRig.charge(900, requested_ratio=0.0, control_signal=0.0, initial_collector_temperature_in_celsius=None)
     assert initial[sensor] == 20.0

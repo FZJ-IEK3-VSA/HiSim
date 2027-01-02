@@ -214,7 +214,6 @@ def test_controller_and_collector_agree_at_the_end_of_a_forced_step(
         inputs = CollectorRig.sunny_inputs(
             control_signal=commands[controller.ControlSignalToSolarThermalSystem],
             requested_ratio=commands[controller.RequestedPartLoadRatio],
-            inlet_at_start_of_step_c=storage_c,
         )
         inputs[SolarThermalSystem.TemperatureCollectorInletDegC] = storage_c
         answer = AllInputsRig.step(collector, collector_stsv, collector_fakes, inputs)

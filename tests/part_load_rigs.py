@@ -413,9 +413,7 @@ class CollectorRig:
         return collector
 
     @staticmethod
-    def sunny_inputs(
-        *, control_signal: float, requested_ratio: float, inlet_at_start_of_step_c: float = 45.0
-    ) -> Dict[str, float]:
+    def sunny_inputs(*, control_signal: float, requested_ratio: float) -> Dict[str, float]:
         """Return the inputs of a noon step at a 45 °C tank mean, 800 W/m² global and 100 W/m² diffuse irradiance.
 
         The sun stands 30° from the zenith due south (no weather file, no cache); the air is at 20 °C.
@@ -423,7 +421,6 @@ class CollectorRig:
         Args:
             control_signal: The controller's pump signal, 1 for running.
             requested_ratio: The requested part-load ratio the controller commands.
-            inlet_at_start_of_step_c: The tank's start-of-step temperature, the collector inlet's, °C.
 
         Returns:
             The values by input field name.
@@ -437,7 +434,6 @@ class CollectorRig:
             system.ApparentZenith: 30.0,
             system.Azimuth: 180.0,
             system.TemperatureCollectorInletDegC: 45.0,
-            system.TemperatureCollectorInletAtStartOfStepInCelsius: inlet_at_start_of_step_c,
             system.RequestedPartLoadRatio: requested_ratio,
         }
 
@@ -447,7 +443,6 @@ class CollectorRig:
         requested_ratio: float,
         control_signal: float = 1.0,
         *,
-        inlet_at_start_of_step_c: float = 45.0,
         initial_collector_temperature_in_celsius: Optional[float] = 65.0,
     ) -> Dict[str, float]:
         """Return every output of one step on :meth:`sunny_inputs`.
@@ -459,8 +454,6 @@ class CollectorRig:
             seconds_per_timestep: The step length, s.
             requested_ratio: The requested part-load ratio the controller commands.
             control_signal: The controller's pump signal, 1 for running.
-            inlet_at_start_of_step_c: The tank's start-of-step temperature, the collector inlet's, °C; by default the
-                step mean.
             initial_collector_temperature_in_celsius: Saved start-of-step collector temperature, °C; ``None`` starts at
                 the outside air temperature.
 
@@ -474,7 +467,6 @@ class CollectorRig:
             CollectorRig.sunny_inputs(
                 control_signal=control_signal,
                 requested_ratio=requested_ratio,
-                inlet_at_start_of_step_c=inlet_at_start_of_step_c,
             ),
         )
 

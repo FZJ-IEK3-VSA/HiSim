@@ -7,13 +7,16 @@ simulator's convergence tolerance (1e-4 W) in every step. A step beyond that is 
 over with a fudge factor.
 """
 
+import json
 from pathlib import Path
 from typing import Any, ClassVar, Tuple
 
 import numpy as np
 import pytest
 
+from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.energy_system.executor import run_energy_system
+from hisim.postprocessing.kpi_computation.kpi_address import KpiFinder
 
 pytestmark = pytest.mark.extendedbase
 
@@ -59,14 +62,8 @@ def column(frame: Any, component: str, field_name: str) -> np.ndarray:
     return np.asarray(frame[matches[0]].to_numpy(dtype=float), dtype=float)
 
 
-@pytest.mark.parametrize("setup", Agreement.TWINS)
-def test_the_manager_balance_and_the_meter_sum_agree_per_step(setup: str, tmp_path: Path) -> None:
-    """Catches a meter billing the manager's number, or a device port one of the two sums misses.
-
-    The run is one winter day at 900 s from the recorded twin, offline. ``manager - (export - import)`` is checked in
-    every step; a difference beyond the convergence tolerance names the twin and the largest step.
-    """
-    twin_text = (Agreement.ROOT / "energy_systems" / f"{setup}.composed.energy_system.yaml").read_text(encoding="utf-8")
+def run_one_winter_day(twin_text: str, tmp_path: Path) -> Any:
+    """Run an energy system over the 96 steps of 10 January 2021, offline, and return the built system."""
     twin = tmp_path / "household.energy_system.yaml"
     twin.write_text(twin_text.replace("USE_COMPUTED_PROFILE", "USE_PREDEFINED_PROFILE"), encoding="utf-8")
     parameters = tmp_path / "period.simulation.yaml"
@@ -76,10 +73,21 @@ def test_the_manager_balance_and_the_meter_sum_agree_per_step(setup: str, tmp_pa
         "seconds_per_timestep: 900\n"
         "country: DE\n"
         "logging_level: 3\n"
-        "post_processing_options: []\n",
+        "post_processing_options: [COMPUTE_KPIS, WRITE_KPIS_TO_JSON]\n",
         encoding="utf-8",
     )
-    built = run_energy_system(twin, parameters, result_directory=str(tmp_path / "results"))
+    return run_energy_system(twin, parameters, result_directory=str(tmp_path / "results"))
+
+
+@pytest.mark.parametrize("setup", Agreement.TWINS)
+def test_the_manager_balance_and_the_meter_sum_agree_per_step(setup: str, tmp_path: Path) -> None:
+    """Catches a meter billing the manager's number, or a device port one of the two sums misses.
+
+    The run is one winter day at 900 s from the recorded twin, offline. ``manager - (export - import)`` is checked in
+    every step; a difference beyond the convergence tolerance names the twin and the largest step.
+    """
+    twin_text = (Agreement.ROOT / "energy_systems" / f"{setup}.composed.energy_system.yaml").read_text(encoding="utf-8")
+    built = run_one_winter_day(twin_text, tmp_path)
     frame = built.simulator.results_data_frame
 
     manager = column(frame, "control-EMS", Agreement.MANAGER_BALANCE)
@@ -91,3 +99,30 @@ def test_the_manager_balance_and_the_meter_sum_agree_per_step(setup: str, tmp_pa
         f"{setup}: the manager's balance and the meter's sum differ by up to {np.max(np.abs(difference))} W "
         f"in step {int(np.argmax(np.abs(difference)))}"
     )
+
+
+@pytest.mark.parametrize("with_battery", [True, False])
+def test_the_grid_electricity_of_the_loads_adds_up_to_the_meters_import(with_battery: bool, tmp_path: Path) -> None:
+    """Catches the battery's discharge, or its standby draw, missing from or left in the loads' grid electricity.
+
+    Both sides are KPIs of the same run. Each of the 96 steps may be off by the convergence tolerance, together
+    2.4e-6 kWh.
+    """
+    twin_text = (Agreement.ROOT / "energy_systems" / "household_heatpump_building_sizer.composed.energy_system.yaml").read_text(encoding="utf-8")
+    battery_import = "  battery:\n    order: 15\n    assembly: storage/battery\n    instances: {battery: {}}\n"
+    assert battery_import in twin_text
+
+    run_one_winter_day(twin_text if with_battery else twin_text.replace(battery_import, ""), tmp_path)
+
+    finder = KpiFinder(json.loads((tmp_path / "results" / "all_kpis.json").read_text(encoding="utf-8")))
+    shares_in_kilowatt_hour = {
+        address.name: entry["value"]
+        for address, entry in finder.entries(tag=KpiTagEnumClass.ENERGY_MANAGEMENT_SYSTEM)
+        if address.name.endswith("from grid")
+    }
+    ((_, meter_import),) = finder.entries(name="Total energy from grid")
+    assert ("Battery electricity from grid" in shares_in_kilowatt_hour) == with_battery
+    assert meter_import["value"] > 1.0
+    assert sum(shares_in_kilowatt_hour.values()) == pytest.approx(
+        meter_import["value"], abs=24.0 * Agreement.TOLERANCE_IN_WATT / 1000.0
+    ), shares_in_kilowatt_hour

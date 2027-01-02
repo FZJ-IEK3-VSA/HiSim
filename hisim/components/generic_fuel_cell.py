@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Callable, ClassVar, Dict, List, Tuple
 
 import numpy as np
+import pandas as pd
 from dataclasses_json import dataclass_json
 from scipy.interpolate import interp1d
 
@@ -14,6 +15,7 @@ from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValue
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort
+from hisim.contracts.energy_ratio import EnergyRatio, EnergyRatioName
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
@@ -326,6 +328,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.ANY,
             lt.Units.FRACTION,
             output_description="Current efficiency based on the efficiency curve",
+            aggregation=lt.OutputAggregation.RATIO,
         )
 
         # Total operating time
@@ -642,6 +645,11 @@ class FuelCell(cp.PhysicsComponent):
         stsv.set_output_value(self.total_water, self.total_water_produced_in_kg)
         stsv.set_output_value(self.operating_time, self.total_operating_time_in_h)
         stsv.set_output_value(self.current_efficiency_state, current_eff)
+
+    def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:
+        """Return the electricity produced and the hydrogen consumed for it, by its lower heating value."""
+        hydrogen_in_watt = column(self.CurrentHydrogenFlowRate) * self.HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG
+        return {EnergyRatioName.CONVERSION: EnergyRatio(column(self.PowerOutput), hydrogen_in_watt)}
 
     def write_to_report(self) -> list[str]:
         """Writes a report."""

@@ -338,11 +338,11 @@ class SystemChart:
 
         Returns:
             The ``": <value> <unit> (<kind>)"`` suffix, or ``None`` when ``source_output`` is not
-            a :class:`ComponentOutputRecord` or declares the aggregation ``NONE`` and so has no run value.
+            a :class:`ComponentOutputRecord` or declares an aggregation without a run value (``NONE``, ``RATIO``).
         """
         if not isinstance(source_output, ComponentOutputRecord):
             return None
-        if source_output.aggregation == OutputAggregation.NONE:
+        if not source_output.aggregation.has_aggregate:
             return None
         assert self.ppdt.results_cumulative is not None
         # The unit is runtime-determined from source_output.unit and tracked

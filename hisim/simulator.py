@@ -26,7 +26,7 @@ from hisim.contracts.port_energies import PortEnergies
 from hisim.contracts.run_record import ComponentOutputRecord, PostProcessingInput, RunParameters
 from hisim.contracts.setup_kind import SetupKind
 from hisim.evaluation_order import evaluation_order_of
-from hisim.loadtypes import OutputAggregation
+from hisim.loadtypes import LoadTypes, OutputAggregation, Units
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from hisim.preparation.phase import PreparationPhase
 from hisim.preparation.store import PreparedSeriesStore
@@ -1085,6 +1085,8 @@ class Simulator:
         of such an output means anything. An output that declares no aggregation follows its unit
         (mean for W, °C, ..., sum for Wh, ...), as all outputs did before outputs declared one.
 
+        The monthly frame ends with the columns of :meth:`get_monthly_energy_ratios`, which belong to no output.
+
         The cumulative frame comes from :meth:`get_run_totals`, which a run with only
         ``MAKE_NETWORK_CHARTS`` calls on its own.
 
@@ -1116,7 +1118,7 @@ class Simulator:
             # avoid creating a spurious (empty) index that misaligns on concat.
             if frame.shape[1] == 0:
                 return pd.DataFrame(columns=frame.columns)
-            if aggregation == OutputAggregation.NONE:
+            if not aggregation.has_aggregate:
                 period_index = frame.iloc[:, :1].resample("ME").last().index
                 return pd.DataFrame(np.nan, index=period_index, columns=frame.columns)
             return frame.resample("ME").agg(aggregation.value)
@@ -1133,9 +1135,40 @@ class Simulator:
         reorder = [position_in_combined[original_index] for original_index in range(column_count)]
 
         results_merged_monthly = pd.concat(monthly_frames, axis=1).iloc[:, reorder]
+        components = [wrapped.my_component for wrapped in self.wrapped_components]
+        energy_ratios = Simulator.get_monthly_energy_ratios(results_data_frame, self.all_outputs, components)
+        if energy_ratios:
+            results_merged_monthly = pd.concat([results_merged_monthly, pd.DataFrame(energy_ratios)], axis=1)
         results_merged_cumulative = Simulator.get_run_totals(results_data_frame, self.all_outputs)
 
         return results_merged_cumulative, results_merged_monthly
+
+    @staticmethod
+    def get_monthly_energy_ratios(
+        results_data_frame: pd.DataFrame, all_outputs: List[cp.ComponentOutput], components: List[cp.Component]
+    ) -> Dict[str, pd.Series]:
+        """Return the monthly efficiencies the components declare, such as the heat over the electricity of a heat pump.
+
+        Args:
+            results_data_frame: The per-timestep results, one column per output, indexed by time.
+            all_outputs: The outputs in the order of the columns.
+            components: The components of the run (:meth:`hisim.component.Component.energy_ratios`).
+
+        Returns:
+            The values of the months by column header, for example ``"HeatPump - PerformanceFactorHotWater [Any - -]"``.
+        """
+        positions = {(output.component_name, output.field_name): position for position, output in enumerate(all_outputs)}
+        monthly_ratios: Dict[str, pd.Series] = {}
+        for component in components:
+            name = component.component_name
+
+            def column(field_name: str, name: str = name) -> pd.Series:
+                return results_data_frame.iloc[:, positions[name, field_name]]
+
+            for ratio_name, ratio in component.energy_ratios(column).items():
+                header = ComponentOutputRecord.column_header(name, ratio_name.value, LoadTypes.ANY, Units.ANY)
+                monthly_ratios[header] = ratio.by_month()
+        return monthly_ratios
 
     @staticmethod
     def get_run_totals(results_data_frame: pd.DataFrame, all_outputs: List[cp.ComponentOutput]) -> pd.DataFrame:
@@ -1170,7 +1203,7 @@ class Simulator:
         """Return the value of one output over the whole run, by its aggregation.
 
         Example: a power in W (``MEAN``) gives its mean, an energy in Wh (``SUM``) its total, a
-        running total (``LAST``) its final value, and a controller state (``NONE``) NaN.
+        running total (``LAST``) its final value, and a controller state (``NONE``) or a COP (``RATIO``) NaN.
 
         Args:
             column: The output's time series.

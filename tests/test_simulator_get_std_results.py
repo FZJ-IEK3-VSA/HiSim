@@ -42,7 +42,7 @@ def _make_outputs(units: list[lt.Units]) -> list[cp.ComponentOutput]:
 
 def _make_stub(units: list[lt.Units]) -> SimpleNamespace:
     """Build a minimal stand-in for Simulator carrying only what get_std_results reads."""
-    return SimpleNamespace(all_outputs=_make_outputs(units))
+    return SimpleNamespace(all_outputs=_make_outputs(units), wrapped_components=[])
 
 
 def _reference_std_results(df: pd.DataFrame, outputs: list[cp.ComponentOutput]) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -192,7 +192,7 @@ def test_get_std_results_follows_the_declared_aggregation(seconds_per_timestep: 
         )
         for i, (unit, aggregation) in enumerate(zip(units, declared, strict=True))
     ]
-    stub = SimpleNamespace(all_outputs=outputs)
+    stub = SimpleNamespace(all_outputs=outputs, wrapped_components=[])
 
     cumulative, monthly = Simulator.get_std_results(stub, df)
 

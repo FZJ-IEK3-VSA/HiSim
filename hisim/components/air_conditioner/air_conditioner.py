@@ -802,13 +802,13 @@ class AirConditioner(cp.PhysicsComponent):
         self.part_load_command.publish_actual_ratio(stsv, ratio if heat_in_watt != 0.0 else 0.0)
 
     def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:
-        """Return the heat given to and taken out of the rooms, each with the electricity the device draws for it."""
+        """Return the heat given to and taken out of the rooms, each with its electricity; a unit that only cools has no heat to give."""
         for_cooling_in_watt = column(self.ElectricalPowerConsumptionForCoolingInWatt)
-        for_heating_in_watt = column(self.ElectricalPowerConsumption) - for_cooling_in_watt
-        return {
-            EnergyRatioName.SPACE_HEATING: EnergyRatio(column(self.HeatDeliveredInWatt), for_heating_in_watt),
-            EnergyRatioName.COOLING: EnergyRatio(column(self.HeatDrawnForCoolingInWatt), for_cooling_in_watt),
-        }
+        ratios = {EnergyRatioName.COOLING: EnergyRatio(column(self.HeatDrawnForCoolingInWatt), for_cooling_in_watt)}
+        if self.config.heating_points:
+            for_heating_in_watt = column(self.ElectricalPowerConsumption) - for_cooling_in_watt
+            ratios[EnergyRatioName.SPACE_HEATING] = EnergyRatio(column(self.HeatDeliveredInWatt), for_heating_in_watt)
+        return ratios
 
     def get_component_kpi_entries(
         self,

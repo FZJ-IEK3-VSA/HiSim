@@ -159,3 +159,9 @@ def test_a_heat_pump_without_hot_water_has_no_factor_for_it() -> None:
     rooms_only: Any = SimpleNamespace(**{**vars(MoreAdvancedHeatPumpHPLib), "with_domestic_hot_water_preparation": False})
     ratios = PerformanceFactors.energy_ratios(rooms_only, results.__getitem__)
     assert set(ratios) == {EnergyRatioName.SPACE_HEATING, EnergyRatioName.COOLING}
+
+
+def test_a_unit_that_only_cools_has_no_factor_for_heating() -> None:
+    """A cooling-only air conditioner gets no column that would stay empty and look like a device that never heated."""
+    unit = AirConditioner(SimulationParameters.one_day_only(2021, 3600), AirConditionerUnits.with_points(heating_points=[]))
+    assert set(unit.energy_ratios(lambda _field_name: pd.Series([500.0]))) == {EnergyRatioName.COOLING}

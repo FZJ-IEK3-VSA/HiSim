@@ -186,7 +186,7 @@ NaN semantics (`math.isnan(poa_direct)` → 0, window.py:147; `.fillna(0)`, sola
 
 ### 5.2 Python-specific obstacles
 
-- **L2 EMS dynamic dispatch**: `getattr(self, inputs[i].source_component_class)` (controller_l2_energy_management_system.py:646) and dispatch by class-name-embedded-in-field-name sniffing, admitted fragile in its own docstring (:931–939); inherits `DynamicComponent`; iterative surplus dispatch over source-weight-sorted components (:700–778) whose **iteration order must be preserved** for float-identical accumulation. Needs a typed channel-registry redesign. 🟠
+- **L2 EMS dynamic dispatch**: `getattr(self, inputs[i].source_component_class)` (controller_l2_energy_management_system/energy_manager.py:646) and dispatch by class-name-embedded-in-field-name sniffing, admitted fragile in its own docstring (:931–939); inherits `DynamicComponent`; iterative surplus dispatch over source-weight-sorted components (:700–778) whose **iteration order must be preserved** for float-identical accumulation. Needs a typed channel-registry redesign. 🟠
 - **SimRepository handoffs**: car profile handoff (`lpg_car_information.py:281–335`, consumed via `getattr(self, "simulation_repository", None)` in generic_car:290); price signal → ~20 MPC forecast keys (price_signal:230–234 → mpc:428–504); PID reads 6 thermal coefficients (:134–142). → typed context. 🟡
 - **Checkpointing** via `copy.deepcopy` of state (electrolyzer_h2:394–405, advanced_fuel_cell:271, 415) → `Clone` + swap; maps *perfectly*. 🟢
 - `CarDataProvider` Protocol → trait object. 39 configs → serde. 🟢

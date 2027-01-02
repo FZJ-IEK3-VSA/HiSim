@@ -140,6 +140,7 @@ class CleanHouse:
             "OnOffStateHeatpump": np.where(heats, 1.0, np.where(charges, 2.0, 0.0)),
             "CounterOnOff": np.arange(cls.STEPS) // 24 + 1,
             "ThermalOutputPowerSH": np.where(heats, cls.HEAT_IN_WATT, 0.0),
+            "ThermalPowerDrawnForCooling": 0.0,
             "ThermalPowerDeliveredForSpaceHeating": np.where(heats, cls.HEAT_IN_WATT, 0.0),
             "ThermalOutputPowerDHW": np.where(charges, cls.HEAT_IN_WATT, 0.0),
             "ActualPartLoadRatioSh": np.where(heats, 0.5, 0.0),
@@ -160,9 +161,8 @@ class CleanHouse:
 
     @staticmethod
     def monthly() -> pd.DataFrame:
-        """Return ``all_results_monthly.csv`` of the house; in January it heats no room and so has no factor for it."""
-        rooms = [np.nan] + [4.0] * 11
-        factors = {"PerformanceFactorSpaceHeating": rooms, "PerformanceFactorHotWater": 3.0, "PerformanceFactorCooling": np.nan}
+        """Return ``all_results_monthly.csv`` of the house."""
+        factors = {"PerformanceFactorSpaceHeating": 4.0, "PerformanceFactorHotWater": 3.0, "PerformanceFactorCooling": np.nan}
         columns = {f"{House.HEAT_PUMP} - {name} [Any - -]": value for name, value in factors.items()}
         return pd.DataFrame(columns, index=pd.date_range("2021-01-01", periods=12, freq="ME"))
 
@@ -515,15 +515,26 @@ def test_a_small_buffer_may_lose_more_per_m2(u_value_in_watt_per_m2_per_kelvin: 
 
 
 @pytest.mark.base
-def test_a_month_without_a_factor_does_not_hide_a_low_one(tmp_path: Path) -> None:
-    """A month with electricity and no stated factor and one with a factor of 0.5 are both named."""
+@pytest.mark.parametrize("purpose", ["PerformanceFactorSpaceHeating", "PerformanceFactorHotWater"])
+def test_each_monthly_factor_of_a_heat_pump_is_judged_by_itself(purpose: str, tmp_path: Path) -> None:
+    """A month with heat but no factor and one with a factor of 0.5 are both named, though the other purpose is fine."""
     house = CleanHouse.build()
-    house.monthly.iloc[0] = np.nan
-    house.monthly.iloc[1] = 0.5
+    house.monthly.loc[house.monthly.index[:2], f"{House.HEAT_PUMP} - {purpose} [Any - -]"] = [np.nan, 0.5]
     (finding,) = audit(house, tmp_path / "house").findings
     assert finding.check_id == Checks.COP_OF_MONTHLY_FILE.check_id
-    assert "in 1 months and nothing in 1" in finding.summary
-    assert "{'2021-02': 0.5}; without a value: ['2021-01']" in finding.detail
+    below_one, without_value = finding.detail.split(";")
+    assert f"2021-02 {purpose}" in below_one and f"2021-01 {purpose}" in without_value
+
+
+@pytest.mark.base
+def test_a_month_without_heat_for_the_rooms_needs_no_factor_for_them(tmp_path: Path) -> None:
+    """In January the heat pump only charges hot water and defrosts with heat from the rooms' circuit."""
+    house = CleanHouse.build()
+    house.monthly.loc[house.monthly.index[0], f"{House.HEAT_PUMP} - PerformanceFactorSpaceHeating [Any - -]"] = np.nan
+    january = house.results.index < "2021-02-01"
+    house.results.loc[january, f"{House.HEAT_PUMP} - ThermalOutputPowerSH [Any - -]"] = -10.0
+    findings = audit(house, tmp_path / "house").findings
+    assert Checks.COP_OF_MONTHLY_FILE.check_id not in [finding.check_id for finding in findings]
 
 
 @pytest.mark.base

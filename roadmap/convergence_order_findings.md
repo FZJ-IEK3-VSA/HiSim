@@ -23,7 +23,7 @@ First divergence: one heat-pump SH on/off decision resolving the other way (step
    state holds the valve's mode and the published `State`, and a forced pass republishes that state instead of reading
    `State` back from the step's value vector.
 4. Heat pump sets self.minimum_thermal_output_power = 0.0 on any pass with on_off==2 (:1649), never restored.
-5. EMS i_save_state aliases instead of copying (controller_l2_energy_management_system.py:651-658); harmless today.
+5. EMS i_save_state aliases instead of copying (controller_l2_energy_management_system/energy_manager.py:651-658); harmless today.
 6. force_convergence (after 10 tries, simulator.py:415-416): controllers skip their computation but restore_state has
    already reset their internal state -> output of pass 12 with start-of-step memory; the plant (heat pump, storages,
    EMS, battery) keeps computing with those frozen outputs -> controller and machine carry different states on.

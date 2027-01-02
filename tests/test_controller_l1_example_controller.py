@@ -5,8 +5,11 @@ from typing import Optional
 
 import pytest
 
+from hisim.component_system import BuiltSystem
 from hisim.components.controller_l1_example_controller import SimpleController, SimpleControllerConfig
+from hisim.components.example_storage import SimpleStorage, SimpleStorageConfig
 from hisim.config import ComponentID
+from hisim.setup_rules.components import LoadTypeAgrees, UnitAgrees
 from hisim.simulationparameters import SimulationParameters
 from tests.part_load_rigs import AllInputsRig
 
@@ -96,3 +99,14 @@ def test_the_heater_switches_at_the_two_levels_and_stays_in_between() -> None:
         published.append(outputs[SimpleController.GasHeaterPowerLevel])
 
     assert published == [0.0, 1.0, 1.0, 1.0, 0.0, 0.0]
+
+
+@pytest.mark.base
+def test_the_controller_reads_the_fill_level_of_the_example_storage() -> None:
+    """Catches an input in another unit than the storage's fill level, or for the load type of one kind of storage only."""
+    parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
+    controller = SimpleController(parameters, SimpleControllerConfig.preset_standard("SimpleController"))
+    storage = SimpleStorage(parameters, SimpleStorageConfig.preset_thermal("SimpleStorage"))
+    controller.storage_fill_level_channel.source_output = storage.current_fill_percent
+    wired = BuiltSystem(components=(controller,))
+    assert not [*LoadTypeAgrees().check(wired), *UnitAgrees().check(wired)]

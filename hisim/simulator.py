@@ -1081,7 +1081,7 @@ class Simulator:
         Computes the monthly and cumulative (whole-run) values of every output by the
         output's declared aggregation (:class:`~hisim.loadtypes.OutputAggregation`): ``SUM`` sums
         the time steps of a period, ``MEAN`` averages them, ``LAST`` takes the period's last time
-        step (a running total at the end of the month), and ``NONE`` gives NaN, since no aggregate
+        step (a running total at the end of the month), and ``NONE`` and ``RATIO`` give NaN, since no aggregate
         of such an output means anything. An output that declares no aggregation follows its unit
         (mean for W, °C, ..., sum for Wh, ...), as all outputs did before outputs declared one.
 
@@ -1137,8 +1137,7 @@ class Simulator:
         results_merged_monthly = pd.concat(monthly_frames, axis=1).iloc[:, reorder]
         components = [wrapped.my_component for wrapped in self.wrapped_components]
         energy_ratios = Simulator.get_monthly_energy_ratios(results_data_frame, self.all_outputs, components)
-        if energy_ratios:
-            results_merged_monthly = pd.concat([results_merged_monthly, pd.DataFrame(energy_ratios)], axis=1)
+        results_merged_monthly = pd.concat([results_merged_monthly, pd.DataFrame(energy_ratios)], axis=1)
         results_merged_cumulative = Simulator.get_run_totals(results_data_frame, self.all_outputs)
 
         return results_merged_cumulative, results_merged_monthly

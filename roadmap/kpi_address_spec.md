@@ -58,7 +58,7 @@ untouched, and the frontend translates by the stable fields (`assembly`, `member
 - `Component.component_kpi_entries` (`hisim/component.py:630`, stamping at `:658-659`) fills
   `source` from the component's `ComponentID` (its `path` and member, assemblies D5) wherever an
   entry has none; an entry that reports on behalf of another component (the EMS,
-  `controller_l2_energy_management_system.py:990`) sets that component's source.
+  `controller_l2_energy_management_system/energy_manager.py:990`) sets that component's source.
 - Derived KPIs (General tag, meter-derived cost totals, district totals) keep `source: null`.
 - **`name_of_source_component` is kept for one release** as the same string as `source.name`,
   marked deprecated in the docstring and the contract note: `nameOfSourceComponent` is part of the

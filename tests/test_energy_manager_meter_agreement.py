@@ -13,6 +13,7 @@ from typing import Any, ClassVar, Tuple
 
 import numpy as np
 import pytest
+import yaml
 
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.energy_system.executor import run_energy_system
@@ -109,19 +110,21 @@ def test_the_grid_electricity_of_the_loads_adds_up_to_the_meters_import(with_bat
     2.4e-6 kWh.
     """
     twin_text = (Agreement.ROOT / "energy_systems" / "household_heatpump_building_sizer.composed.energy_system.yaml").read_text(encoding="utf-8")
-    battery_import = "  battery:\n    order: 15\n    assembly: storage/battery\n    instances: {battery: {}}\n"
-    assert battery_import in twin_text
+    if not with_battery:
+        twin = yaml.safe_load(twin_text)
+        del twin["imports"]["battery"]
+        twin_text = yaml.safe_dump(twin, sort_keys=False)
 
-    run_one_winter_day(twin_text if with_battery else twin_text.replace(battery_import, ""), tmp_path)
+    run_one_winter_day(twin_text, tmp_path)
 
     finder = KpiFinder(json.loads((tmp_path / "results" / "all_kpis.json").read_text(encoding="utf-8")))
     shares_in_kilowatt_hour = {
-        address.name: entry["value"]
+        address.key: entry["value"]
         for address, entry in finder.entries(tag=KpiTagEnumClass.ENERGY_MANAGEMENT_SYSTEM)
         if address.name.endswith("from grid")
     }
     ((_, meter_import),) = finder.entries(name="Total energy from grid")
-    assert ("Battery electricity from grid" in shares_in_kilowatt_hour) == with_battery
+    assert any(key.startswith("Battery electricity from grid") for key in shares_in_kilowatt_hour) == with_battery
     assert meter_import["value"] > 1.0
     assert sum(shares_in_kilowatt_hour.values()) == pytest.approx(
         meter_import["value"], abs=24.0 * Agreement.TOLERANCE_IN_WATT / 1000.0

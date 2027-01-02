@@ -677,7 +677,7 @@ cooling electricity, the building's solar gain and internal gains). Who reads wh
   `ELECTRICITY_CONSUMPTION_EMS_CONTROLLED`, `STORED_ENERGY_INCREASE`, `CHARGE_DISCHARGE`, with `ComponentType.PV`,
   `WINDTURBINE`, `BUILDINGS`, `BATTERY`, `CAR_BATTERY` telling the columns apart).
 - The electricity meter and the energy manager select their dynamic inputs by the same `InandOutputType` tags as
-  wire tags (`electricity_meter.py:135-146`, `controller_l2_energy_management_system.py:258-276`).
+  wire tags (`electricity_meter.py:135-146`, `controller_l2_energy_management_system/energy_manager.py:258-276`).
 - `DISPLAY_IN_WEBTOOL` is read by nothing in `hisim/` (a scan of the building branch finds only its declarations).
 - The balance and the Sankey read the ports; so does the meter, which derives the wire tag from the port's role when
   it wires itself (`FLOW_TAG_OF_ROLE`, `electricity_meter.py:127, 347-382` on the building branch: a `CONSUMPTION`

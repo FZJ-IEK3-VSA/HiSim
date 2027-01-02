@@ -226,8 +226,10 @@ class Units(str, enum.Enum):
 
     # Unphysical
     ANY = "-"
+    # A percentage from 0 to 100; a share from 0 to 1 is a FRACTION
     PERCENT = "%"
-    # A dimensionless fraction from 0 to 1, such as a part-load ratio; aggregated as a mean, never summed
+    # A dimensionless share of a whole, such as a part-load ratio from 0 to 1, or from -1 to 1 where the sign is a direction,
+    # as an air conditioner's signal is negative while it cools; aggregated as a mean, never summed
     FRACTION = "fraction"
 
     # Power
@@ -272,6 +274,7 @@ class Units(str, enum.Enum):
 
     # Degrees
     CELSIUS = "°C"
+    # Also the unit of a difference of two temperatures
     KELVIN = "K"
 
     # Degrees
@@ -320,7 +323,7 @@ class OutputAggregation(str, enum.Enum):
       stands still, so its mean says nothing, and it has no monthly value or run total either. The monthly
       table has the ratio of the energies instead, in a column of its own
       (:meth:`hisim.component.Component.energy_ratios`). The values of the steps do mean something, so
-      such an output gets every chart but the monthly bars.
+      such an output gets the charts of its steps, unless it never changes, but no monthly bars.
 
     The KPIs do not read these aggregations; they are computed from the time series.
     """

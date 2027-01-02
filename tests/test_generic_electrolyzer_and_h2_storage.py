@@ -14,6 +14,7 @@ from hisim.components import generic_electrolyzer_and_h2_storage
 from hisim.config import ComponentID, DisplayConfig
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
+from tests.part_load_rigs import AllInputsRig
 
 
 @pytest.mark.base
@@ -117,8 +118,20 @@ def test_hydrogen_generator() -> None:
     assert stsv.values[my_electrolyzer.water_demand_channel.global_index] == pytest.approx(0.001114707341269841)
     # Unused Power of Electrolyzer
     assert stsv.values[my_electrolyzer.unused_power_channel.global_index] == 1600
+    # It gets more than it takes, so it runs at 100 %
+    assert stsv.values[my_electrolyzer.power_level_channel.global_index] == 100
     # Amount of Hydrogen that is stored in Hydrogen-Storage
     assert stsv.values[my_hydrogen_storage.storage_delta.global_index] == pytest.approx(0.0001248472222222222)
+
+
+@pytest.mark.base
+def test_the_fill_level_in_percent_counts_all_hydrogen_in_the_tank() -> None:
+    """A tank of 10 kg that always keeps 2 kg starts with 6 kg; a quarter of an hour at 2 kg/h takes it to 6.5 kg, which is 65 %."""
+    config = generic_electrolyzer_and_h2_storage.ElectrolyzerWithHydrogenStorageConfig.preset_standard("Tank")
+    config.min_capacity, config.max_capacity = 2.0, 10.0
+    tank = generic_electrolyzer_and_h2_storage.HydrogenStorage(SimulationParameters.one_day_only(2021, 900), config)
+    values = AllInputsRig.step_once(tank, {tank.ChargingHydrogenAmount: 2.0 / 3600.0})
+    assert values[tank.CurrentHydrogenFillLevelPercent] == pytest.approx(65.0)
 
 
 @pytest.mark.base

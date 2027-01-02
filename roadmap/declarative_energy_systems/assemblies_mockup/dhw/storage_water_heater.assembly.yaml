@@ -13,7 +13,7 @@
 # Control (D21): the heater's L1 thermostat is hardcoded beside both heaters; the EMS may only raise its set point
 # through `ems_modifier`. Gap G5 of the dry-run: the EMS has no DHW modifier for an ELECTRIC_HEATING_DHW consumer
 # today — it raises DomesticHotWaterStorageTemperatureModifier only while a HEAT_PUMP_DHW or HEAT_PUMP feed is ranked
-# (controller_l2_energy_management_system.py:778-790), so binding `ems_modifier: control` needs that EMS change.
+# (controller_l2_energy_management_system/energy_manager.py:778-790), so binding `ems_modifier: control` needs that EMS change.
 #
 # † `tank_and_pipe_insulated` (request leaf, measure hot_water_tank_and_pipe_insulation) returns as a parameter when
 # SimpleDHWStorage has a field for the insulation it changes; the standby loss is fixed today.
@@ -116,7 +116,7 @@ tests:
     - {output: Tank.WaterTemperatureFromHeatGenerator, unit: CELSIUS, min: 0, max: 100}          # liquid water
     - {output: Tank.WaterTemperatureFromSecondaryHeatGenerator, unit: CELSIUS, min: 0, max: 100} # liquid water
     - {output: Tank.WaterMeanTemperatureInStorage, unit: CELSIUS, min: 0, max: 100}              # liquid water
-    - {output: Tank.StandbyTemperatureLoss, unit: CELSIUS, min: 0, max: 10}            # a temperature drop per step: well below 1 K
+    - {output: Tank.StandbyTemperatureLoss, unit: KELVIN, min: 0, max: 10}            # a temperature drop per step: well below 1 K
     - {output: Tank.ThermalEnergyInStorage, unit: WATT_HOUR, min: 0, max: 75000}       # 500 l at 100 °C over 0 °C is 58 kWh
     - {output: Tank.ThermalEnergyFromHeatGenerator, unit: WATT_HOUR, min: -5000, max: 5000}       # per step: 10 kW x 0.25 h, with margin
     - {output: Tank.ThermalEnergyFromSecondaryHeatGenerator, unit: WATT_HOUR, min: -10000, max: 10000}   # zero without solar_coil

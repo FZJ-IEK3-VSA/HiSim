@@ -296,7 +296,7 @@ class BoilerStep:
         channels = [
             (boiler.control_signal_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             (boiler.operating_mode_channel, lt.LoadTypes.ANY, lt.Units.ANY),
-            (boiler.temperature_delta_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
+            (boiler.temperature_delta_channel, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN),
             (boiler.water_input_temperature_sh_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
             (boiler.water_input_temperature_dhw_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
             (boiler.supply_temperature_set_for_dhw_in_celsius_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),

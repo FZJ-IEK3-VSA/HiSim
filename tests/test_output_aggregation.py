@@ -141,7 +141,7 @@ def test_a_ratio_is_charted_without_monthly_values() -> None:
     selection = ChartSelection.of_results([cop], pd.DataFrame({"cop": [0.0, 3.0, 4.0]}))
 
     assert [output.field_name for _index, output in selection.charted_outputs] == ["COP"]
-    assert [kind for kind in lt.OutputAggregation if not kind.has_aggregate] == [lt.OutputAggregation.NONE, lt.OutputAggregation.RATIO]
+    assert not cop.aggregation.has_aggregate
 
 
 def test_a_constant_output_declared_none_is_listed_as_constant() -> None:

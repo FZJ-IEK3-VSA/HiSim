@@ -63,7 +63,9 @@ def test_house(
     from the post-processed ``all_kpis.json`` and asserts that the EMS
     time-series outputs for total electricity consumption, grid consumption,
     and grid injection agree with the corresponding KPI values and with the
-    sum of per-component consumptions (5 % relative tolerance).
+    sum of per-component consumptions (5 % relative tolerance). The EMS's grid
+    consumption and the sum of the loads' grid KPIs agree to one part in a
+    million, because the KPIs split that very consumption.
 
     Args:
         my_simulation_parameters: Optional simulation parameters. When None,
@@ -72,7 +74,7 @@ def test_house(
 
     Raises:
         AssertionError: If any EMS output disagrees with the corresponding
-            KPI value or component sum beyond a 5 % relative tolerance.
+            KPI value or component sum beyond its relative tolerance.
     """
 
     # =========================================================================================================================================================
@@ -661,8 +663,7 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
     )
     assert "LpgHousehold" not in dispatch_output.field_name
     residents_output = _wire_measured_participant(manager, "Household", lt.ComponentType.RESIDENTS, 1)
-    manager.total_electricity_to_or_from_grid.global_index = 1
-    results = pd.DataFrame({dispatch_output.field_name: [-1000.0, -1000.0], "balance": [-1000.0, -1000.0]})
+    results = pd.DataFrame({dispatch_output.field_name: [-1000.0, -1000.0], "balance": [-700.0, -700.0]})
 
     kpi_entries = manager.component_kpi_entries(
         all_outputs=[dispatch_output, manager.total_electricity_to_or_from_grid], postprocessing_results=results
@@ -674,7 +675,7 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
     assert kpi_entries[0].source.display_name == "Residents"
     assert kpi_entries[0].name_of_source_component == "Household"
     assert kpi_entries[0].unit == "kWh"
-    assert kpi_entries[0].value == pytest.approx(0.5)
+    assert kpi_entries[0].value == pytest.approx(0.35)
 
 
 def _wire_measured_participant(
@@ -1631,7 +1632,7 @@ class TestHoldUnderForcedConvergence:
             (2100.0, 0.0, 500.0, 400.0),
         ],
     )
-    def test_off_mode_keeps_offers_grid_balance_and_consumers_grid_shares(
+    def test_off_mode_keeps_offers_grid_balance_and_consumers_uncovered_draws(
         self,
         pv_production_in_watt: float,
         car_draw_in_watt: float,
@@ -1642,7 +1643,7 @@ class TestHoldUnderForcedConvergence:
 
         Both a deficit step and a below-threshold surplus step decide no raise with the switch on, so every other
         output has to be identical with it off: the car's and the battery's offers, the grid balance, the total
-        consumption, the non-zero district pass-through and the heat pumps' grid-share signals.
+        consumption, the non-zero district pass-through and the signals with the heat pumps' uncovered draws.
         """
         off_house = self.house(incentive_signals_are_on=False)
         on_house = self.house()
@@ -1719,8 +1720,6 @@ class TestHoldUnderForcedConvergence:
         balance = house.manager.total_electricity_to_or_from_grid
         production = [cast(cp.ComponentOutput, measuring_input.source_output) for measuring_input in house.manager.production_inputs]
         all_outputs = [house.space_heating_signal, balance, house.manager.electricity_to_building_from_district_output, *production]
-        for index, output in enumerate(all_outputs):
-            output.global_index = index
         results = pd.DataFrame([[-500.0, -500.0] + [0.0] * (len(all_outputs) - 2), [-1000.0, -1000.0] + [0.0] * (len(all_outputs) - 2)])
 
         entries = house.manager.component_kpi_entries(all_outputs=all_outputs, postprocessing_results=results)
@@ -1965,7 +1964,7 @@ def test_the_car_is_offered_the_surplus_before_its_own_charging() -> None:
     alternated between the passes of a step. The car is offered what is left before it, as the house battery is,
     and what it takes is subtracted for the participants after it. A heat pump after it keeps the booking signal:
     with 3,000 W of surplus, a car above its set point is offered 3,000 W, charges at 3,000 W and leaves 0 W, and a
-    heat pump drawing 2,000 W is then sent -2,000 W, the part it takes from the grid.
+    heat pump drawing 2,000 W is then sent -2,000 W, the part generation does not cover.
     """
     manager = _energy_manager()
 

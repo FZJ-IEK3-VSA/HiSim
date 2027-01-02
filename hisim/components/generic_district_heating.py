@@ -629,13 +629,13 @@ class DistrictHeating(PhysicsComponent):
         """
         if delta_temperature < 0:
             raise ValueError(
-                f"Delta temperature is {delta_temperature} °C"
+                f"Delta temperature is {delta_temperature} K"
                 "but it should not be negative because district heating cannot provide cooling. "
                 "Please check your district heating controller."
             )
         if delta_temperature > self.MAXIMAL_PLAUSIBLE_LIFT_IN_KELVIN:
             raise ValueError(
-                f"Delta temperature is {delta_temperature} °C in timestep {timestep}." "This is way too high. "
+                f"Delta temperature is {delta_temperature} K in timestep {timestep}." "This is way too high. "
             )
 
     def _calculate_space_heating_outputs(
@@ -929,7 +929,7 @@ class DistrictHeatingController(L1ControllerComponent):
             self.DeltaTemperatureNeededForDHW,
             LoadTypes.TEMPERATURE,
             Units.KELVIN,
-            output_description="The lift the hot water still needs to reach its set temperature, a temperature difference in K; 0 while no hot water is charged.",
+            output_description="The lift in K a hot-water charge asks for: the tank's distance below its set temperature plus the hysteresis; 0 without a charge.",
         )
         self.supply_temperature_set_for_sh_in_celsius_channel: ComponentOutput = self.add_output(
             self.component_name, self.SupplyTemperatureSetForSHInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS,

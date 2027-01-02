@@ -782,7 +782,10 @@ class HydrogenStorage(PhysicsComponent):
             HydrogenStorage.CurrentHydrogenFillLevelPercent,
             lt.LoadTypes.ANY,
             lt.Units.PERCENT,
-            output_description="The fill level as a percentage of the capacity, from 0 (empty) to 100 (full).",
+            output_description=(
+                "The hydrogen in the tank as a percentage of its capacity, 100 when full. What always stays in the tank counts too, "
+                "so only a tank without such a floor goes down to 0."
+            ),
         )
         self.storage_delta: ComponentOutput = self.add_output(
             self.component_name,

@@ -568,13 +568,13 @@ class ElectricHeating(PhysicsComponent):
         """
         if delta_temperature < 0:
             raise ValueError(
-                f"Delta temperature is {delta_temperature} °C"
+                f"Delta temperature is {delta_temperature} K"
                 "but it should not be negative because electric heating cannot provide cooling. "
                 "Please check your electric heating controller."
             )
         if not delta_temperature <= self.REGULATION_LIFT_AT_FULL_POWER_IN_KELVIN:
             raise ValueError(
-                f"Delta temperature is {delta_temperature} °C in timestep {timestep}. "
+                f"Delta temperature is {delta_temperature} K in timestep {timestep}. "
                 f"Expected a finite value between 0 and {self.REGULATION_LIFT_AT_FULL_POWER_IN_KELVIN} K."
             )
 
@@ -865,7 +865,7 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
             self.DeltaTemperatureNeededForDHW,
             LoadTypes.TEMPERATURE,
             Units.KELVIN,
-            output_description="The lift the hot water still needs to reach its set temperature, a temperature difference in K; 0 while no hot water is charged.",
+            output_description="The lift in K a hot-water charge asks for: the tank's distance below its set temperature plus the hysteresis; 0 without a charge.",
         )
         self.supply_temperature_set_for_dhw_in_celsius_channel: ComponentOutput = self.add_output(
             self.component_name,

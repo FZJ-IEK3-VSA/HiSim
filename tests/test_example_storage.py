@@ -75,6 +75,7 @@ def test_example_storage() -> None:
     assert 5 == stsv.values[my_example_storage.actual_delta.global_index]
     # Test current storage fill state
     assert 30 == stsv.values[my_example_storage.current_fill.global_index]
+    assert 60 == stsv.values[my_example_storage.current_fill_percent.global_index]
 
     timestep = 301
     log.information(f"timestep = {timestep}")
@@ -82,3 +83,4 @@ def test_example_storage() -> None:
     log.information(f"fill state (after charging and discharging) = {my_example_storage.state.fill_in_kwh}\n")
     # Test current storage fill state
     assert 35 == stsv.values[my_example_storage.current_fill.global_index]
+    assert 70 == stsv.values[my_example_storage.current_fill_percent.global_index]

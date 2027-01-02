@@ -59,6 +59,7 @@ class InputSampler:
     #: Default continuous sampling ranges by unit, ``(low, high)`` in that unit.
     UNIT_RANGES: ClassVar[Mapping[lt.Units, Tuple[float, float]]] = {
         lt.Units.FRACTION: (0.0, 1.0),
+        lt.Units.PERCENT: (0.0, 100.0),
         lt.Units.KELVIN: (2.0, 20.0),
         lt.Units.KG_PER_SEC: (0.0, 0.5),
         lt.Units.LITER: (0.0, 5.0),
@@ -121,8 +122,6 @@ class InputSampler:
             sampled = rng.uniform(210.0, 950.0)
         elif unit == lt.Units.BINARY:
             sampled = float(rng.choice([0, 1]))
-        elif unit == lt.Units.PERCENT:
-            sampled = rng.uniform(20.0, 95.0)
         elif unit == lt.Units.CELSIUS:
             if "average" in field_lower:
                 sampled = rng.uniform(-5.0, 18.0)

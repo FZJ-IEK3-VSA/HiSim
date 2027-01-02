@@ -16,7 +16,7 @@ the state it keeps between steps (:class:`MoreAdvancedHeatPumpHPLibState`).
 import math
 from dataclasses import dataclass, field
 from functools import partial
-from typing import ClassVar, Dict, List, Optional, Tuple, assert_never
+from typing import Callable, ClassVar, Dict, List, Optional, Tuple, assert_never
 
 import numpy as np
 import pandas as pd
@@ -37,6 +37,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
     OperatingTrack,
     SpaceHeatingPowerRange,
 )
+from hisim.components.more_advanced_heat_pump.performance_factors import PerformanceFactors
 from hisim.components.more_advanced_heat_pump.refrigerant import HeatPumpRefrigerant, SpaceHeatingSupplyLimit
 from hisim.components.more_advanced_heat_pump.seasonal_cop import HeatingCompressor, ScopCalibration, StandardizedSeasonalCop
 from hisim.config import (
@@ -59,6 +60,7 @@ from hisim.config import (
 from hisim.contracts.compressor_running_time import CompressorRunningTime, HeatPumpMode
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag
+from hisim.contracts.energy_ratio import EnergyRatio, EnergyRatioName
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.part_load import PartLoadCommand
@@ -1227,9 +1229,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 "0 while not heating. A steady-state COP: it excludes the start-up loss that ElectricalInputPowerSH "
                 "and ElectricalInputPowerDHW carry (ElectricalInputPowerStartUpLoss)."
             ),
+            aggregation=OutputAggregation.RATIO,
         )
         self.eer: ComponentOutput = self.add_output(
-            object_name=self.component_name, field_name=self.EER, load_type=LoadTypes.ANY, unit=Units.ANY, output_description="EER"
+            object_name=self.component_name, field_name=self.EER, load_type=LoadTypes.ANY, unit=Units.ANY, aggregation=OutputAggregation.RATIO,
+            output_description="EER of cooling: the heat drawn over the electricity of the compressor; 1 in passive cooling, which runs none; 0 while not cooling.",
         )
 
         self.heatpump_state: ComponentOutput = self.add_output(
@@ -1375,18 +1379,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
 
         self.thermal_energy_hp_space_heating_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalEnergySH,
-            load_type=LoadTypes.HEATING,
-            unit=Units.WATT_HOUR,
+            object_name=self.component_name, field_name=self.ThermalEnergySH, load_type=LoadTypes.HEATING, unit=Units.WATT_HOUR,
             output_description=f"here a description for {self.ThermalEnergySH} will follow.",
         )
 
         self.electrical_energy_hp_space_heating_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ElectricalEnergySH,
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT_HOUR,
+            object_name=self.component_name, field_name=self.ElectricalEnergySH, load_type=LoadTypes.ELECTRICITY, unit=Units.WATT_HOUR,
             output_description=f"here a description for {self.ElectricalEnergySH} will follow.",
         )
 
@@ -3380,6 +3378,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.defrost_events += defrost.events
         self.state.defrost_time_in_seconds += defrost.duration_in_seconds
 
+    def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:
+        """Return the heat and the electricity for the rooms, the hot water and the cooling (:class:`PerformanceFactors`)."""
+        return PerformanceFactors.energy_ratios(self, column)
+
     def get_component_kpi_entries(
         self,
         all_outputs: List,
@@ -3496,9 +3498,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
             output_heating_energy_in_kilowatt_hour, output_cooling_energy_in_kilowatt_hour = (
                 self.space_heating_and_cooling_energies_in_kilowatt_hour(
                     space_heating_thermal_power_in_watt=space_heating_thermal_power_in_watt.to_numpy(dtype=float),
-                    on_off_state=on_off_state.to_numpy(dtype=float),
-                    seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
                     cooling_power_drawn_in_watt=cooling_power_drawn_in_watt.to_numpy(dtype=float),
+                    seconds_per_timestep=self.my_simulation_parameters.seconds_per_timestep,
                 )
             )
         if not counter_on_off.empty:
@@ -3854,44 +3855,38 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
     @staticmethod
     def space_heating_and_cooling_energies_in_kilowatt_hour(
-        *,
-        space_heating_thermal_power_in_watt: np.ndarray,
-        on_off_state: np.ndarray,
-        seconds_per_timestep: float,
-        cooling_power_drawn_in_watt: np.ndarray,
+        *, space_heating_thermal_power_in_watt: np.ndarray, cooling_power_drawn_in_watt: np.ndarray, seconds_per_timestep: float
     ) -> Tuple[float, float]:
         """Return the space-heating circuit's net heating energy and its cooling energy over the run, in kWh.
 
-        The published mode decides, never the sign of the heat: every step that is not a cooling step adds its signed heat to the
-        heating energy, so the heat a reverse-cycle defrost draws back out of the circuit is subtracted and the heating energy is
-        net at every step length; every cooling step adds the magnitude of its heat to the cooling energy. A long step may hold
-        hot water and cooling at once; its cooling is known by the power drawn for cooling. For example, at 900 s the heats
-        4,000 W, -2,000 W (a whole step of defrost while heating) and -3,000 W in the modes 1, 1 and -1 give 0.5 kWh of heating
-        and 0.75 kWh of cooling.
+        The heat drawn for cooling decides, never the sign of the circuit's heat: the heating energy is the circuit's heat
+        without its cooling (:meth:`PerformanceFactors.heat_for_rooms_in_watt`), so the heat a reverse-cycle defrost draws back
+        out of the circuit is subtracted and the heating energy is net at every step length. A long step may hold hot water,
+        cooling and a defrost at once; its cooling counts as cooling and its defrost against the heating. For example, at
+        900 s the heats 4,000 W, -2,000 W (a whole step of defrost while heating) and -3,000 W with 3,000 W drawn for cooling
+        give 0.5 kWh of heating and 0.75 kWh of cooling.
 
         Args:
             space_heating_thermal_power_in_watt: The published ``ThermalOutputPowerSH`` per step, in W.
-            on_off_state: The published ``OnOffStateHeatpump`` per step: 1 space heating, 2 hot water, -1 cooling, 0 off.
+            cooling_power_drawn_in_watt: The published ``ThermalPowerDrawnForCooling`` per step, in W, 0 or more.
             seconds_per_timestep: The step length, in s.
-            cooling_power_drawn_in_watt: The published ``ThermalPowerDrawnForCooling`` per step, in W.
 
         Returns:
             The net heating energy and the cooling energy, in kWh, the second 0 or more.
 
         Raises:
-            ValueError: If the three series differ in length.
+            ValueError: If the two series differ in length.
         """
-        if not space_heating_thermal_power_in_watt.shape == on_off_state.shape == cooling_power_drawn_in_watt.shape:
+        if space_heating_thermal_power_in_watt.shape != cooling_power_drawn_in_watt.shape:
             raise ValueError(
-                "The heating and cooling energies read the mode of every step of the space-heating heat, got "
-                f"{space_heating_thermal_power_in_watt.shape[0]} heat values for {on_off_state.shape[0]} modes and "
-                f"{cooling_power_drawn_in_watt.shape[0]} values of the heat drawn for cooling."
+                "The heating and cooling energies read the heat drawn for cooling of every step, got "
+                f"{space_heating_thermal_power_in_watt.shape[0]} heat values and {cooling_power_drawn_in_watt.shape[0]} values of the heat drawn for cooling."
             )
-        cooling = (on_off_state == -1) | (cooling_power_drawn_in_watt > 0.0)
+        heat_for_rooms_in_watt = PerformanceFactors.heat_for_rooms_in_watt(space_heating_thermal_power_in_watt, cooling_power_drawn_in_watt)
         watt_hours_per_kilowatt_hour = 1000.0 * hydronics.UnitConversion.JOULES_PER_WATT_HOUR
-        heating_in_kilowatt_hour = float(space_heating_thermal_power_in_watt[~cooling].sum()) * seconds_per_timestep / watt_hours_per_kilowatt_hour
-        cooling_in_kilowatt_hour = 0.0 - float(space_heating_thermal_power_in_watt[cooling].sum()) * seconds_per_timestep / watt_hours_per_kilowatt_hour
-        return heating_in_kilowatt_hour, max(cooling_in_kilowatt_hour, 0.0)
+        heating_in_kilowatt_hour = float(heat_for_rooms_in_watt.sum()) * seconds_per_timestep / watt_hours_per_kilowatt_hour
+        cooling_in_kilowatt_hour = float(cooling_power_drawn_in_watt.sum()) * seconds_per_timestep / watt_hours_per_kilowatt_hour
+        return heating_in_kilowatt_hour, cooling_in_kilowatt_hour
 
     def get_flow_and_return_temperatures(
         self,

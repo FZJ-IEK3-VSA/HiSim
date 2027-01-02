@@ -12,6 +12,7 @@ import pandas as pd
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib as HeatPump
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
+from hisim.contracts.energy_ratio import EnergyRatioName
 from hisim.contracts.kpi_names import BatteryKpiNames
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.setup_kind import SetupKind
@@ -214,7 +215,7 @@ class ConsistencyChecks:
 
     @classmethod
     def run(cls, run: RunData, log: AuditLog) -> None:
-        """Judge the grid import, the losses of buffer and battery, the peaks and the monthly COP."""
+        """Judge the grid import, the losses of buffer and battery, the peaks and the heat pump's heat over electricity by month."""
         cls._judge_ems_grid_import(run, log)
         cls._judge_buffer_loss(run, log)
         cls._judge_battery_loss(run, log)
@@ -390,9 +391,15 @@ class ConsistencyChecks:
 class MonthlyCopChecks:
     """Family 2: a heat pump gives at least as much heat as it draws electricity, in every month and in both files."""
 
+    #: The outputs whose sum is the heat of a purpose; the heat for the rooms is net of defrosts, with the cooling added back.
+    HEAT_OF_PURPOSE: ClassVar[Mapping[EnergyRatioName, Tuple[str, ...]]] = {
+        EnergyRatioName.SPACE_HEATING: (HeatPump.ThermalOutputPowerSH, HeatPump.ThermalPowerDrawnForCooling),
+        EnergyRatioName.HOT_WATER: (HeatPump.ThermalOutputPowerDHW,),
+    }
+
     @classmethod
     def run(cls, run: RunData, log: AuditLog) -> None:
-        """Judge every heat pump month by month: heat over electricity, and the COP the monthly file states."""
+        """Judge every heat pump month by month: heat over electricity from the steps, and as the monthly file states it."""
         heat_pumps = run.publishers(HeatPump.ElectricalInputPowerTotal)
         if not heat_pumps:
             for check in (Checks.COP_FROM_RESULTS, Checks.COP_OF_MONTHLY_FILE):
@@ -405,7 +412,7 @@ class MonthlyCopChecks:
                     log.skip(check, "the heat pump draws no electricity for heating", name)
                 continue
             cls._judge_ratio(run, log, name, (heat / electricity)[is_drawing])
-            cls._judge_monthly_file(run, log, name, is_drawing)
+            cls._judge_monthly_file(run, log, name)
 
     @staticmethod
     def monthly_heat_and_electricity_in_kilowatt_hour(run: RunData, name: str) -> Tuple[pd.Series, pd.Series]:
@@ -434,21 +441,36 @@ class MonthlyCopChecks:
             Evidence(f"'{name}' gives less heat than it draws electricity in {len(low)} months", f"Heat over electricity: {low}", run.path(RunData.RESULTS_FILE)), name,
         )
 
-    @staticmethod
-    def _judge_monthly_file(run: RunData, log: AuditLog, name: str, is_drawing: pd.Series) -> None:
-        """Judge the COP ``all_results_monthly.csv`` states for the months in which the heat pump draws electricity."""
-        column = run.monthly_columns.get((name, HeatPump.COP))
-        if run.monthly is None or column is None:
-            log.skip(Checks.COP_OF_MONTHLY_FILE, f"the run has no {RunData.MONTHLY_FILE} with a column {HeatPump.COP}", name)
+    @classmethod
+    def _judge_monthly_file(cls, run: RunData, log: AuditLog, name: str) -> None:
+        """Judge what ``all_results_monthly.csv`` states as heat over electricity for the rooms and for the hot water.
+
+        Each of the two must be there and at least 1 in every month in which the heat pump gives heat for it. A month in
+        which it heats only the hot water has no value for the rooms.
+        """
+        outputs_by_purpose = {purpose: outputs for purpose, outputs in cls.HEAT_OF_PURPOSE.items() if (name, outputs[0]) in run.columns}
+        missing = [purpose.value for purpose in outputs_by_purpose if (name, purpose.value) not in run.monthly_columns]
+        if run.monthly is None or missing:
+            log.skip(Checks.COP_OF_MONTHLY_FILE, f"the run has no {RunData.MONTHLY_FILE} with a column {' or '.join(missing)}", name)
             return
-        stated = pd.Series(run.monthly[column].to_numpy(dtype=float), index=pd.DatetimeIndex(run.monthly.index).strftime("%Y-%m"))
-        months = [month for month in stated.index if is_drawing.get(month, False)]
-        low = {month: round(float(stated[month]), 2) for month in months if not stated[month] >= 1.0}
+        low: Dict[str, float] = {}
+        without_value: List[str] = []
+        for purpose, outputs in outputs_by_purpose.items():
+            heat_in_watt = sum((run.series(name, output) for output in outputs[1:]), run.series(name, outputs[0]))
+            monthly_heat = heat_in_watt.groupby(pd.DatetimeIndex(heat_in_watt.index).strftime("%Y-%m")).sum()
+            stated = run.monthly[run.monthly_columns[(name, purpose.value)]].astype(float)
+            for month, factor in zip(pd.DatetimeIndex(stated.index).strftime("%Y-%m"), stated, strict=True):
+                if not monthly_heat.get(month, 0.0) > 0.0:
+                    continue
+                if pd.isna(factor):
+                    without_value.append(f"{month} {purpose.value}")
+                elif factor < 1.0:
+                    low[f"{month} {purpose.value}"] = round(factor, 2)
         log.judge(
-            Checks.COP_OF_MONTHLY_FILE, not low,
+            Checks.COP_OF_MONTHLY_FILE, not low and not without_value,
             Evidence(
-                f"{RunData.MONTHLY_FILE} states a COP of '{name}' below 1 for {len(low)} months, the lowest {min(low.values(), default=1.0):.2f}",
-                f"The column is a mean over all steps in which an idle step counts as 0: {low}", run.path(RunData.MONTHLY_FILE),
+                f"{RunData.MONTHLY_FILE} states {len(low)} monthly factors of '{name}' below 1, and lacks {len(without_value)} for months with heat",
+                f"Heat over electricity below 1: {low}; without a value: {without_value}", run.path(RunData.MONTHLY_FILE),
             ),
             name,
         )

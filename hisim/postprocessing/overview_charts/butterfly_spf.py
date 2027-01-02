@@ -19,6 +19,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
+from hisim.contracts.energy_ratio import EnergyRatio
 from hisim.postprocessing.overview_charts.columns import divide_rod_electricity, get_battery_loss_in_kw, get_battery_powers_in_kw, get_house_load_in_kw, refuse_not_finite
 from hisim.postprocessing.overview_charts.common import (
     MIN_DAYS_FOR_MONTHLY,
@@ -126,7 +127,8 @@ class HeatPumpUse:
         values = {name: column for name, column in series.items() if column is not None}
 
         nothing = pd.Series(0.0, index=results.index)
-        heat_rooms = values["ThermalOutputPowerSH"].where(values["ThermalPowerDrawnForCooling"] <= 0.0, 0.0)
+        # the circuit's heat is negative while it cools; with the heat drawn for cooling added back, the heating is left
+        heat_rooms = values["ThermalOutputPowerSH"] + values["ThermalPowerDrawnForCooling"]
         heat_hot_water = values.get("ThermalOutputPowerDHW", nothing)
         rod_rooms, rod_hot_water = divide_rod_electricity(values["ElectricalInputPowerHeatingRod"].to_numpy(), heat_rooms.to_numpy(), heat_hot_water.to_numpy())
         use = cls(
@@ -231,7 +233,8 @@ class MonthlyHeat:
     Attributes:
         generator_label: The name of the generator.
         heat_in_kwh: The heat by what it is for, in kWh.
-        performance_factors: For a heat pump the heat per electricity by what it is for, NaN in a month without it.
+        performance_factors: For a heat pump the heat per electricity by what it is for, NaN in a month without it
+            (:meth:`hisim.contracts.energy_ratio.EnergyRatio.by_month`, as in the monthly result table).
     """
 
     generator_label: str
@@ -257,17 +260,15 @@ class MonthlyHeat:
         if generator is None:
             return None
         if heat_pump is not None:
-            rooms, hot_water = (MonthlySums.in_kwh(heat, timestep_in_hours) for heat in (heat_pump.heat_rooms_in_kw, heat_pump.heat_hot_water_in_kw))
-            for_rooms, for_hot_water = (
-                MonthlySums.in_kwh(electricity, timestep_in_hours) for electricity in (heat_pump.electricity_rooms_in_kw, heat_pump.electricity_hot_water_in_kw)
-            )
+            rooms, hot_water = heat_pump.heat_rooms_in_kw, heat_pump.heat_hot_water_in_kw
+            for_rooms, for_hot_water = heat_pump.electricity_rooms_in_kw, heat_pump.electricity_hot_water_in_kw
+            powers_in_kw = {"Rooms": (rooms, for_rooms), "Hot water": (hot_water, for_hot_water), "Both": (rooms + hot_water, for_rooms + for_hot_water)}
             return cls(
                 generator_label=generator.label,
-                heat_in_kwh={"Rooms": rooms, "Hot water": hot_water},
+                heat_in_kwh={"Rooms": MonthlySums.in_kwh(rooms, timestep_in_hours), "Hot water": MonthlySums.in_kwh(hot_water, timestep_in_hours)},
                 performance_factors={
-                    "Rooms": MonthlySums.ratio(rooms, for_rooms),
-                    "Hot water": MonthlySums.ratio(hot_water, for_hot_water),
-                    "Both": MonthlySums.ratio(rooms + hot_water, for_rooms + for_hot_water),
+                    name: EnergyRatio(1000.0 * heat_in_kw, 1000.0 * electricity_in_kw).by_month().to_numpy()
+                    for name, (heat_in_kw, electricity_in_kw) in powers_in_kw.items()
                 },
             )
         series = {"Rooms": generator.thermal_sh_in_kw, "Hot water": generator.thermal_dhw_in_kw, "Not divided": generator.undivided_in_kw}

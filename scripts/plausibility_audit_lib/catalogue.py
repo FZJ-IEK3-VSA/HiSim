@@ -73,9 +73,7 @@ class Checks:
     SANKEY_PEAKS: ClassVar[Check] = Check("sankey_peak_mismatch", Family.CONSISTENCY, Severity.P0)
     KPI_PEAKS: ClassVar[Check] = Check("kpi_peak_mismatch", Family.CONSISTENCY, Severity.P0)
     COP_FROM_RESULTS: ClassVar[Check] = Check("monthly_heat_below_electricity", Family.CONSISTENCY, Severity.P0)
-    COP_OF_MONTHLY_FILE: ClassVar[Check] = Check(
-        "monthly_cop_below_one", Family.CONSISTENCY, Severity.P0, "hisim-audit-monthly-cop-spf-g7h8"
-    )
+    COP_OF_MONTHLY_FILE: ClassVar[Check] = Check("monthly_cop_below_one", Family.CONSISTENCY, Severity.P0)
     KPI_SPELLING: ClassVar[Check] = Check(
         "kpi_spelling_typo", Family.CONSISTENCY, Severity.P0, "hisim-audit-kpi-suffiency-typo-u1v2"
     )

@@ -134,6 +134,16 @@ def test_a_run_too_short_for_its_charts_draws_no_outputs(option: PostProcessingO
     assert PostProcessor.draws_outputs(ppdt) is draws
 
 
+def test_a_ratio_is_charted_without_monthly_values() -> None:
+    """Catches the line, carpet and single-day charts of a COP lost together with its meaningless monthly mean."""
+    cop = _output("COP", lt.Units.ANY, lt.OutputAggregation.RATIO)
+
+    selection = ChartSelection.of_results([cop], pd.DataFrame({"cop": [0.0, 3.0, 4.0]}))
+
+    assert [output.field_name for _index, output in selection.charted_outputs] == ["COP"]
+    assert not cop.aggregation.has_aggregate
+
+
 def test_a_constant_output_declared_none_is_listed_as_constant() -> None:
     """A mode that never changes is reported with its value rather than dropped silently."""
     outputs = [_output("Mode", lt.Units.ANY, lt.OutputAggregation.NONE)]
@@ -167,12 +177,14 @@ class _RecordingChart:
 
 
 def test_every_chart_kind_draws_only_the_charted_outputs(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The constant output and the output declared NONE get no line, bar, carpet or single-day chart.
+    """The constant output and the output declared NONE get no line, bar, carpet or single-day chart, and a COP no bars.
 
     The single-day charts are drawn twice: by ``PLOT_SINGLE_DAYS`` and by the debugging charts of a
     one-day run (``PLOT_SPECIAL_TESTING_SINGLE_DAY``).
     """
     outputs, results = _selection_case()
+    outputs.append(_output("COP", lt.Units.ANY, lt.OutputAggregation.RATIO))
+    results["cop"] = results["p"] % 5
     selection = ChartSelection.of_results(outputs, results)
     ppdt = SimpleNamespace(
         all_outputs=outputs,
@@ -202,7 +214,8 @@ def test_every_chart_kind_draws_only_the_charted_outputs(monkeypatch: pytest.Mon
     processor.make_single_day_plots(0, ppdt, selection)  # type: ignore[arg-type]
     processor.make_special_one_day_debugging_plots(ppdt, selection)  # type: ignore[arg-type]
 
-    assert _RecordingChart.drawn == ["Comp # Power", "Comp # Missing"] * 5
+    charted, bars = ["Comp # Power", "Comp # Missing", "Comp # COP"], ["Comp # Power", "Comp # Missing"]
+    assert _RecordingChart.drawn == [*charted, *bars, *charted * 3]
 
 
 def _aggregations(component: Any) -> dict[str, lt.OutputAggregation]:
@@ -215,7 +228,7 @@ def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wron
 
     Catches an output whose unit suggests the wrong rule, such as a running total in Wh that a year's
     table would add up again. A running total or counter is LAST, a stored amount or state of charge is
-    MEAN, a price is MEAN, and a multi-valued mode is NONE. No system setup uses these classes.
+    MEAN, a price is MEAN, a multi-valued mode is NONE and an efficiency RATIO. No system setup uses these classes.
     Every other output of each class must stay on the aggregation its unit rule gives it.
     """
     from hisim.components import (  # pylint: disable=import-outside-toplevel
@@ -275,6 +288,7 @@ def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wron
             fuel_cell,
             {
                 generic_fuel_cell.FuelCell.FuelCellState: lt.OutputAggregation.NONE,
+                generic_fuel_cell.FuelCell.CurrentEfficiency: lt.OutputAggregation.RATIO,
                 generic_fuel_cell.FuelCell.TotalEnergyProduced: lt.OutputAggregation.LAST,
                 generic_fuel_cell.FuelCell.NumberofCycles: lt.OutputAggregation.LAST,
                 generic_fuel_cell.FuelCell.TotalRampUpTime: lt.OutputAggregation.LAST,

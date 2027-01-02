@@ -328,7 +328,7 @@ class FuelCell(cp.PhysicsComponent):
             lt.LoadTypes.ANY,
             lt.Units.PERCENT,
             output_description="Current efficiency based on the efficiency curve",
-            aggregation=lt.OutputAggregation.NONE,
+            aggregation=lt.OutputAggregation.RATIO,
         )
 
         # Total operating time

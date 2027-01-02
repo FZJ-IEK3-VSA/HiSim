@@ -316,9 +316,11 @@ class OutputAggregation(str, enum.Enum):
       a timer that restarts at every switch, or an angle of the sun is ``NONE``: no monthly
       value or run total of it means anything. Such an output gets no charts, and its cells in
       the aggregated tables are empty (NaN); the per-time-step exports still contain it;
-    - a ratio of two powers, such as a COP or an efficiency, is ``NONE`` too: it is 0 while the device
-      stands still, so its mean says nothing. The monthly table has the ratio of the energies instead,
-      in a column of its own (:meth:`hisim.component.Component.energy_ratios`).
+    - a ratio of two powers, such as a COP or an efficiency, is ``RATIO``: it is 0 while the device
+      stands still, so its mean says nothing, and it has no monthly value or run total either. The monthly
+      table has the ratio of the energies instead, in a column of its own
+      (:meth:`hisim.component.Component.energy_ratios`). The values of the steps do mean something, so
+      such an output gets every chart but the monthly bars.
 
     The KPIs do not read these aggregations; they are computed from the time series.
     """
@@ -331,6 +333,13 @@ class OutputAggregation(str, enum.Enum):
     LAST = "last"
     #: No aggregate: a monthly value or run total of this output means nothing.
     NONE = "none"
+    #: No aggregate, as for ``NONE``, but the values of the single steps are worth a chart: a COP or an efficiency.
+    RATIO = "ratio"
+
+    @property
+    def has_aggregate(self) -> bool:
+        """Return whether the steps combine into a monthly value and a run total; false for a mode and for a COP."""
+        return self not in (OutputAggregation.NONE, OutputAggregation.RATIO)
 
     @classmethod
     def units_averaged_by_default(cls) -> frozenset[Units]:

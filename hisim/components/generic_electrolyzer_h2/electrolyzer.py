@@ -535,7 +535,7 @@ class Electrolyzer(cp.PhysicsComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Current efficiency based on the efficiency curve",
-            aggregation=lt.OutputAggregation.NONE,
+            aggregation=lt.OutputAggregation.RATIO,
         )
 
         # Total operating time

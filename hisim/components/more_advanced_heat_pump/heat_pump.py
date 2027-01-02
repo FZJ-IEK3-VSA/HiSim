@@ -1229,11 +1229,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 "0 while not heating. A steady-state COP: it excludes the start-up loss that ElectricalInputPowerSH "
                 "and ElectricalInputPowerDHW carry (ElectricalInputPowerStartUpLoss)."
             ),
-            aggregation=OutputAggregation.NONE,
+            aggregation=OutputAggregation.RATIO,
         )
         self.eer: ComponentOutput = self.add_output(
             object_name=self.component_name, field_name=self.EER, load_type=LoadTypes.ANY, unit=Units.ANY,
-            output_description="EER of cooling: the heat drawn over the electricity of the compressor; 0 while not cooling.", aggregation=OutputAggregation.NONE,
+            output_description="EER of cooling: the heat drawn over the electricity of the compressor; 0 while not cooling.", aggregation=OutputAggregation.RATIO,
         )
 
         self.heatpump_state: ComponentOutput = self.add_output(

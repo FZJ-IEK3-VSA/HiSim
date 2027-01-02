@@ -7,7 +7,7 @@ The package's modules:
 
 ``energy_manager`` imports ``grid_shares``, never the other way round.
 
-This ``__init__`` re-exports these three, so
+This ``__init__`` re-exports ``EMSConfig``, ``EMSState`` and ``L2GenericEnergyManagementSystem``, so
 ``hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem`` is the path an energy-system
 file records. The small records the controller calculates with are imported from ``energy_manager``.
 """

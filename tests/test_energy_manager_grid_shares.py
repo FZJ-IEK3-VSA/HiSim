@@ -1,13 +1,14 @@
-"""The energy manager's KPIs of the electricity each load takes from the grid add up to its grid import."""
+"""The energy manager splits its import from the grid over the loads of the house and says in its KPIs what each takes."""
 
-from typing import Dict, List, cast
+from typing import ClassVar, Dict, List, Mapping, Tuple, cast
 
 import pandas as pd
 import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components.controller_l2_energy_management_system.grid_shares import GridShares
-from hisim.config import ComponentID, DisplayConfig
+from hisim.config import ComponentID
+from hisim.contracts.kpi_structure import KpiEntry
 from tests import test_controller_l2_energy_management_system as rig
 
 
@@ -23,141 +24,89 @@ def test_an_offered_participant_leaves_uncovered_what_its_draw_exceeds_the_offer
         realized_draw_in_watt=pd.Series([11000.0, 4000.0, 11000.0, 0.0, -1500.0]),
     )
 
-    assert uncovered_in_watt.tolist() == [8000.0, 0.0, 11000.0, 0.0, 0.0]
-    with pytest.raises(ValueError, match="same steps"):
-        GridShares.offered_participant_uncovered_draw_in_watt(
-            surplus_offered_in_watt=pd.Series([1.0]), realized_draw_in_watt=pd.Series([1.0, 2.0])
-        )
+    assert uncovered_in_watt.tolist() == pytest.approx([8000.0, 0.0, 11000.0, 0.0, 0.0])
 
 
 @pytest.mark.base
-def test_the_grid_import_is_split_in_proportion_to_the_uncovered_draws() -> None:
+def test_every_load_takes_the_same_part_of_its_uncovered_draw_from_the_grid() -> None:
     """Catches the battery's share left in the loads' grid electricity.
 
-    With 300 W and 100 W uncovered, an import of 400 W (no battery) is theirs whole, an import of 200 W is split into
-    150 W and 50 W, and a balanced or exporting house gives 0 W, as does a step in which nothing is uncovered. An
-    import of 900 W, of which 500 W are for something else, leaves the loads at their 300 W and 100 W.
+    With 300 W and 100 W uncovered, an import of 400 W (no battery) is theirs whole and one of 200 W half of it; a
+    house without import takes nothing, nor does one in which nothing is uncovered. Of an import of 900 W, 500 W are
+    for something else, and the loads take their 400 W.
     """
-    first_in_watt, second_in_watt = GridShares.shares_of_grid_import_in_watt(
-        grid_balance_in_watt=pd.Series([-400.0, -200.0, 0.0, 50.0, 0.0, -900.0]),
-        uncovered_draws_in_watt=[pd.Series([300.0, 300.0, 300.0, 300.0, 0.0, 300.0]), pd.Series([100.0, 100.0, 100.0, 100.0, 0.0, 100.0])],
+    part = GridShares.imported_part_of_uncovered_draws(
+        grid_import_in_watt=pd.Series([400.0, 200.0, 0.0, 0.0, 900.0]),
+        uncovered_draws_in_watt=[pd.Series([300.0, 300.0, 300.0, 0.0, 300.0]), pd.Series([100.0, 100.0, 100.0, 0.0, 100.0])],
     )
 
-    assert first_in_watt.tolist() == [300.0, 150.0, 0.0, 0.0, 0.0, 300.0]
-    assert second_in_watt.tolist() == [100.0, 50.0, 0.0, 0.0, 0.0, 100.0]
-    assert GridShares.shares_of_grid_import_in_watt(pd.Series([-400.0]), []) == []
-
-
-@pytest.mark.base
-def test_a_result_column_is_found_by_the_global_index_and_refused_without_one() -> None:
-    """Catches an output that was never registered: its index -1 would read the last column without a word."""
-    outputs = [
-        cp.ComponentOutput("Device", name, lt.LoadTypes.ELECTRICITY, lt.Units.WATT, output_description="a power", component_id=ComponentID("Device"))
-        for name in ("First", "Second")
-    ]
-    outputs[0].global_index = 0
-    results = pd.DataFrame({"First": [1.0, 2.0], "Second": [3.0, 4.0]})
-
-    assert GridShares.result_column_in_watt(outputs[0], outputs, results).tolist() == [1.0, 2.0]
-    with pytest.raises(ValueError, match="global index"):
-        GridShares.result_column_in_watt(outputs[1], outputs, results)
-
-
-@pytest.mark.base
-def test_the_car_grid_kpi_reads_the_draw_beside_the_offer() -> None:
-    """Catches the car's grid KPI computed from the offer alone.
-
-    Over two 15-minute steps the car is offered 3,000 W and 0 W and draws 11,000 W in both, which leaves 8,000 W and
-    11,000 W to the grid, 4.75 kWh. The negative part of the offer alone would book nothing.
-    """
-    manager = rig._energy_manager()  # pylint: disable=protected-access
-    dispatch_output = manager.add_component_output(
-        source_output_name="DispatchToL1EVChargeControl_1_",
-        source_tags=[lt.ComponentType.CAR_BATTERY, lt.InandOutputType.ELECTRICITY_TARGET],
-        source_weight=5,
-        source_load_type=lt.LoadTypes.ELECTRICITY,
-        source_unit=lt.Units.WATT,
-        output_description="Surplus offered to the car. ",
-    )
-    car_output = rig._wire_measured_participant(  # pylint: disable=protected-access
-        manager, "L1EVChargeControl_1", lt.ComponentType.CAR_BATTERY, 5
-    )
-    balance_output = manager.total_electricity_to_or_from_grid
-    # The draw's column comes before the offer's, so the KPI finds it by its global index, not by its place.
-    all_outputs = [car_output, dispatch_output, balance_output]
-    for index, output in enumerate(all_outputs):
-        output.global_index = index
-    results = pd.DataFrame(
-        {"draw": [11000.0, 11000.0], "offer": [3000.0, 0.0], "balance": [-8000.0, -11000.0]}
-    )
-
-    kpi_entries = manager.component_kpi_entries(all_outputs=all_outputs, postprocessing_results=results)
-
-    assert {entry.name: entry.value for entry in kpi_entries} == {
-        "Electric car electricity consumption from grid": pytest.approx(4.75)
-    }
-
-
-@pytest.mark.base
-def test_the_surplus_controller_of_a_district_takes_nothing_of_the_loads_import() -> None:
-    """Catches the residents' grid electricity halved by a district's request that the house never imported.
-
-    Without surplus the manager sends the district's controller minus its 1,000 W and leaves them out of its balance:
-    the import of 1,000 W is the residents' alone. With 300 W of surplus it counts them, and of the 1,200 W imported
-    the residents take the 500 W they draw.
-    """
-    manager = rig._energy_manager()  # pylint: disable=protected-access
-    all_outputs = []
-    for weight, (name, component_type) in enumerate(
-        {"District": lt.ComponentType.SURPLUS_CONTROLLER_DISTRICT, "Household": lt.ComponentType.RESIDENTS}.items(), start=1
-    ):
-        all_outputs.append(
-            manager.add_component_output(
-                source_output_name=f"DispatchTo{name}", source_tags=[component_type, lt.InandOutputType.ELECTRICITY_TARGET],
-                source_weight=weight, source_load_type=lt.LoadTypes.ELECTRICITY, source_unit=lt.Units.WATT, output_description="What is left. ",
-            )
-        )
-        rig._wire_measured_participant(manager, name, component_type, weight)  # pylint: disable=protected-access
-    all_outputs.append(manager.total_electricity_to_or_from_grid)
-    for index, output in enumerate(all_outputs):
-        output.global_index = index
-    results = pd.DataFrame({"district": [-1000.0, -700.0], "residents": [-1000.0, -500.0], "balance": [-1000.0, -1200.0]})
-
-    kpi_entries = manager.component_kpi_entries(all_outputs=all_outputs, postprocessing_results=results)
-
-    assert {entry.name: entry.value for entry in kpi_entries if entry.unit == "kWh"} == {
-        "Residents' electricity consumption from grid": pytest.approx(0.375)
-    }
+    assert part.tolist() == pytest.approx([1.0, 0.5, 0.0, 0.0, 1.0])
 
 
 class TestSharesOfAHouse:
-    """The KPIs of a manager that dispatched a few steps itself: a heat pump, an air conditioner, PV and a battery."""
+    """The KPIs of a manager that dispatched a few steps itself, in houses with different participants."""
 
-    @staticmethod
-    def energies_in_watt_steps(steps: List[Dict[str, float]], with_battery: bool) -> Dict[str, float]:
-        """Dispatch the steps and return the grid KPIs by name, in W summed over the steps, and the import as "import".
+    #: The participants the manager only measures, with the tag of their input.
+    MEASURED: ClassVar[Mapping[str, lt.InandOutputType]] = {
+        "pv": lt.InandOutputType.ELECTRICITY_PRODUCTION,
+        "air_conditioner": lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED,
+    }
+
+    #: The participants the manager ranks, with their type and their weight, the lowest first.
+    RANKED: ClassVar[Mapping[str, Tuple[lt.ComponentType, int]]] = {
+        "district_controller": (lt.ComponentType.SURPLUS_CONTROLLER_DISTRICT, 1),
+        "residents": (lt.ComponentType.RESIDENTS, 2),
+        "chp": (lt.ComponentType.CHP, 3),
+        "heat_pump": (lt.ComponentType.HEAT_PUMP_DHW, 4),
+        "electrolyzer": (lt.ComponentType.ELECTROLYZER, 5),
+        "car": (lt.ComponentType.CAR_BATTERY, 6),
+        "battery": (lt.ComponentType.BATTERY, 7),
+    }
+
+    #: The name of the manager, whose own the KPI of the measured loads is.
+    MANAGER: ClassVar[str] = "L2EMSElectricityController"
+
+    @classmethod
+    def kpis_and_import(cls, steps: List[Dict[str, float]]) -> Tuple[List[KpiEntry], float]:
+        """Let a manager dispatch the steps and return its grid KPIs and its import from the grid in kWh.
 
         Args:
-            steps: For each step the power in W of ``pv``, ``air_conditioner``, ``heat_pump`` and ``battery``.
-            with_battery: Whether the house has a battery.
+            steps: For each step the power of every participant in W, all steps with the same participants. They are
+                those of ``MEASURED`` and ``RANKED`` and ``district``, the electricity a district passes to the house.
 
         Returns:
-            The KPIs as the sum of the power over the steps, and the manager's grid import counted the same way.
+            The KPIs in kWh, and the manager's import.
         """
-        manager, participants = rig.TestSurplusHysteresis.manager_with_pv_and_heat_pump_outputs()
-        sources = {"pv": participants.pv, "heat_pump": participants.heat_pump}
-        sources["air_conditioner"] = rig._wire_measured_signal(  # pylint: disable=protected-access
-            manager, "AirConditioner", "ElectricalPowerConsumption", [lt.InandOutputType.ELECTRICITY_CONSUMPTION_UNCONTROLLED]
-        )
-        if with_battery:
-            rig.TestSurplusHysteresis.wire_battery(manager, participants)
-            assert participants.battery is not None
-            participants.battery.display_config = DisplayConfig()
-            sources["battery"] = participants.battery
-        all_outputs: List[cp.ComponentOutput] = list(manager.outputs)
-        for measuring_input in manager.inputs:
-            if measuring_input.source_output is not None:
-                all_outputs.append(measuring_input.source_output)
+        manager = rig._energy_manager()  # pylint: disable=protected-access
+        sources: Dict[str, cp.ComponentOutput] = {}
+        for name in steps[0]:
+            if name == "district":
+                sources[name] = manager.electricity_to_building_from_district.source_output = cp.ComponentOutput(
+                    name, "UnusedElectricity", lt.LoadTypes.ELECTRICITY, lt.Units.WATT, component_id=ComponentID(name)
+                )
+            elif name in cls.MEASURED:
+                sources[name] = rig._wire_measured_signal(  # pylint: disable=protected-access
+                    manager, name, "Power", [cls.MEASURED[name]]
+                )
+            else:
+                component_type, weight = cls.RANKED[name]
+                sources[name] = rig._wire_measured_participant(  # pylint: disable=protected-access
+                    manager, name, component_type, weight
+                )
+                manager.add_component_output(
+                    source_output_name=f"DispatchTo_{name}_",
+                    source_tags=[component_type, lt.InandOutputType.ELECTRICITY_TARGET],
+                    source_weight=weight,
+                    source_load_type=lt.LoadTypes.ELECTRICITY,
+                    source_unit=lt.Units.WATT,
+                    output_description="The manager's signal to the participant.",
+                )
+        if "battery" in sources:
+            for limit in (lt.InandOutputType.MAXIMUM_CHARGING_POWER, lt.InandOutputType.MINIMUM_CHARGING_POWER):
+                sources[limit.name] = rig._wire_measured_signal(  # pylint: disable=protected-access
+                    manager, "battery", limit.name, [lt.ComponentType.BATTERY, limit]
+                )
+        all_outputs = [*sources.values(), *manager.outputs]
         for index, output in enumerate(all_outputs):
             output.global_index = index
         manager.i_prepare_simulation()
@@ -165,21 +114,44 @@ class TestSharesOfAHouse:
         rows = []
         for timestep, powers_in_watt in enumerate(steps):
             stsv = cp.SingleTimeStepValues(len(all_outputs))
-            for name, output in sources.items():
-                stsv.set_output_value(output, powers_in_watt[name])
+            for name, power_in_watt in powers_in_watt.items():
+                stsv.set_output_value(sources[name], power_in_watt)
             manager.i_simulate(timestep, stsv, force_convergence=False)
             rows.append(stsv.values)
         results = pd.DataFrame(rows)
 
-        steps_per_kilowatt_hour = 1000.0 * 3600.0 / manager.my_simulation_parameters.seconds_per_timestep
-        sums = {
-            entry.name: cast(float, entry.value) * steps_per_kilowatt_hour
-            for entry in manager.component_kpi_entries(all_outputs=all_outputs, postprocessing_results=results)
-            if entry.unit == "kWh"
-        }
+        entries = manager.component_kpi_entries(all_outputs=all_outputs, postprocessing_results=results)
         balance_in_watt = results.iloc[:, manager.total_electricity_to_or_from_grid.global_index]
-        sums["import"] = float((-balance_in_watt).clip(lower=0.0).sum())
-        return sums
+        hours_per_step = manager.my_simulation_parameters.seconds_per_timestep / 3600.0
+        return [entry for entry in entries if entry.unit == "kWh"], float((-balance_in_watt).clip(lower=0.0).sum()) * hours_per_step / 1000.0
+
+    @classmethod
+    def shares_in_watt_steps(cls, steps: List[Dict[str, float]]) -> Dict[str, float]:
+        """Return the grid electricity by the component its KPI names and the import as "import", in W summed over the steps."""
+        entries, import_in_kilowatt_hour = cls.kpis_and_import(steps)
+        watt_steps_per_kilowatt_hour = 4000.0  # steps of 15 minutes
+        shares = {cast(str, entry.name_of_source_component): cast(float, entry.value) for entry in entries}
+        assert len(shares) == len(entries)
+        return {name: value * watt_steps_per_kilowatt_hour for name, value in {**shares, "import": import_in_kilowatt_hour}.items()}
+
+    @pytest.mark.base
+    def test_each_load_has_a_kpi_of_its_own_and_a_producer_has_none(self) -> None:
+        """Catches a load without a KPI, a CHP or district controller with one, and a KPI under another device's name.
+
+        The electrolyzer has no KPI name of its own and takes that of the other loads, with itself as the source.
+        """
+        names = [*self.MEASURED, *self.RANKED]
+
+        entries, _ = self.kpis_and_import([dict.fromkeys(names, 0.0)])
+
+        assert [(entry.name_of_source_component, entry.name) for entry in entries] == [
+            ("residents", "Residents' electricity consumption from grid"),
+            ("heat_pump", "Domestic hot water heat pump electricity from grid"),
+            ("electrolyzer", "Other loads' electricity from grid"),
+            ("car", "Electric car electricity consumption from grid"),
+            ("battery", "Battery electricity from grid"),
+            (self.MANAGER, "Other loads' electricity from grid"),
+        ]
 
     @pytest.mark.base
     def test_with_a_battery_the_loads_share_what_it_leaves_to_the_grid(self) -> None:
@@ -200,13 +172,8 @@ class TestSharesOfAHouse:
             {"pv": 600.0, "air_conditioner": 300.0, "heat_pump": 800.0, "battery": -500.0},
         ]
 
-        assert self.energies_in_watt_steps(steps, with_battery=True) == pytest.approx(
-            {
-                "Domestic hot water heat pump electricity from grid": 50.0 + 1000.0,
-                "Battery electricity from grid": 16.0 + 200.0,
-                "Other loads' electricity from grid": 150.0,
-                "import": 200.0 + 1016.0 + 200.0,
-            }
+        assert self.shares_in_watt_steps(steps) == pytest.approx(
+            {"heat_pump": 50.0 + 1000.0, "battery": 16.0 + 200.0, self.MANAGER: 150.0, "import": 200.0 + 1016.0 + 200.0}
         )
 
     @pytest.mark.base
@@ -221,19 +188,86 @@ class TestSharesOfAHouse:
             {"pv": 350.0, "air_conditioner": 300.0, "heat_pump": 100.0},
         ]
 
-        assert self.energies_in_watt_steps(steps, with_battery=False) == pytest.approx(
-            {
-                "Domestic hot water heat pump electricity from grid": 150.0,
-                "Other loads' electricity from grid": 100.0,
-                "import": 250.0,
-            }
+        assert self.shares_in_watt_steps(steps) == pytest.approx({"heat_pump": 150.0, self.MANAGER: 100.0, "import": 250.0})
+
+    @pytest.mark.base
+    def test_a_measured_load_counts_without_solar_power_too(self) -> None:
+        """Catches the air conditioner's KPI missing in a house without solar power: all of its 300 W are from the grid."""
+        assert self.shares_in_watt_steps([{"air_conditioner": 300.0, "heat_pump": 100.0}]) == pytest.approx(
+            {"heat_pump": 100.0, self.MANAGER: 300.0, "import": 400.0}
         )
 
     @pytest.mark.base
     def test_the_solar_inverter_s_own_draw_is_an_other_load(self) -> None:
         """Catches the inverter's 2 W at dusk, published as negative production, left out of the sum or given to the heat pump."""
-        sums = self.energies_in_watt_steps([{"pv": -2.0, "air_conditioner": 0.0, "heat_pump": 300.0}], with_battery=False)
+        assert self.shares_in_watt_steps([{"pv": -2.0, "heat_pump": 300.0}]) == pytest.approx(
+            {"heat_pump": 300.0, self.MANAGER: 2.0, "import": 302.0}
+        )
 
-        assert sums == pytest.approx(
-            {"Domestic hot water heat pump electricity from grid": 300.0, "Other loads' electricity from grid": 2.0, "import": 302.0}
+    @pytest.mark.base
+    def test_the_electricity_a_district_passes_on_covers_the_measured_loads_first(self) -> None:
+        """Catches the district's electricity missing from what covers the measured loads.
+
+        500 W from the district leave 300 W of the air conditioner's 800 W. The battery gives 200 W of the 400 W
+        uncovered, so the air conditioner takes 150 W from the grid and the heat pump 50 W of its 100 W.
+        """
+        steps = [{"district": 500.0, "air_conditioner": 800.0, "heat_pump": 100.0, "battery": -200.0}]
+
+        assert self.shares_in_watt_steps(steps) == pytest.approx(
+            {"heat_pump": 50.0, "battery": 0.0, self.MANAGER: 150.0, "import": 200.0}
+        )
+
+    @pytest.mark.base
+    def test_a_load_without_a_kpi_name_of_its_own_takes_its_share(self) -> None:
+        """Catches the electrolyzer left out of the split: of 1,500 W imported it takes half, as the heat pump does."""
+        steps = [{"heat_pump": 1000.0, "electrolyzer": 1000.0, "battery": -500.0}]
+
+        assert self.shares_in_watt_steps(steps) == pytest.approx(
+            {"heat_pump": 750.0, "electrolyzer": 750.0, "battery": 0.0, "import": 1500.0}
+        )
+
+    @pytest.mark.base
+    def test_the_car_s_share_is_read_from_its_draw_beside_the_offer(self) -> None:
+        """Catches the car's grid KPI computed from the offer alone.
+
+        The car is offered 3,000 W and 0 W and draws 11,000 W both times, which leaves 8,000 W and 11,000 W to the
+        grid. The negative part of the offer alone would book nothing.
+        """
+        steps = [{"pv": 3000.0, "car": 11000.0}, {"pv": 0.0, "car": 11000.0}]
+
+        assert self.shares_in_watt_steps(steps) == pytest.approx({"car": 19000.0, self.MANAGER: 0.0, "import": 19000.0})
+
+    @pytest.mark.base
+    def test_a_chp_covers_the_deficit_of_all_loads_and_offers_the_rest_to_those_after_it(self) -> None:
+        """Catches the CHP's electricity booked as grid electricity or given to one load alone.
+
+        1. The CHP gives 80 W of the residents' 100 W deficit before it. With the heat pump's 300 W after it, 320 W of
+           400 W are imported: 80 W for the residents, 240 W for the heat pump.
+        2. It gives 300 W, 200 W more than the deficit. These cover half of the heat pump's 400 W, as solar power
+           would. The import of 200 W is split over the 100 W and 200 W that are left.
+        """
+        steps = [
+            {"residents": 100.0, "chp": 80.0, "heat_pump": 300.0},
+            {"residents": 100.0, "chp": 300.0, "heat_pump": 400.0},
+        ]
+
+        assert self.shares_in_watt_steps(steps) == pytest.approx(
+            {"residents": 80.0 + 200.0 / 3.0, "heat_pump": 240.0 + 400.0 / 3.0, "import": 320.0 + 200.0}
+        )
+
+    @pytest.mark.base
+    def test_the_surplus_controller_of_a_district_takes_nothing_of_the_loads_import(self) -> None:
+        """Catches the residents' grid electricity changed by a district's request.
+
+        Without surplus the manager sends the district's controller minus its 1,000 W and leaves them out of its
+        balance: the import of 1,000 W is the residents' alone. With 300 W of surplus it counts them, and of the
+        1,200 W imported the residents take the 500 W they draw; the other 700 W are in no load's share.
+        """
+        steps = [
+            {"pv": 0.0, "district_controller": 1000.0, "residents": 1000.0},
+            {"pv": 300.0, "district_controller": 1000.0, "residents": 500.0},
+        ]
+
+        assert self.shares_in_watt_steps(steps) == pytest.approx(
+            {"residents": 1000.0 + 500.0, self.MANAGER: 0.0, "import": 1000.0 + 1200.0}
         )

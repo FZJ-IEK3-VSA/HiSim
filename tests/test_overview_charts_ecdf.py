@@ -17,7 +17,7 @@ from hisim.components.building import Building
 from hisim.components.building.building import degree_hours_above, degree_hours_below
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.simple_water_storage import SimpleDHWStorage
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.postprocessing.energy_balance.check import BalanceCheck, ComponentBalance
 from hisim.postprocessing.energy_balance.ports import Peer, PortSeries
 from hisim.postprocessing.overview_charts import runner

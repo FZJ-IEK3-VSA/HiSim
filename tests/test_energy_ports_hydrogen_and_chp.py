@@ -35,7 +35,7 @@ from hisim.components.generic_electrolyzer_h2 import Electrolyzer, ElectrolyzerC
 from hisim.components.generic_fuel_cell import FuelCell, FuelCellConfig
 from hisim.components.transformer_rectifier import Transformer, TransformerConfig
 from hisim.config import ComponentID, SizingContext
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.energy_balance.ports import Peer, PeerKind, Wiring
 from hisim.simulationparameters import SimulationParameters
@@ -110,7 +110,7 @@ class OneStep:
         """The component's balance over the step from its ports, as a mean power in W.
 
         Consumption minus production, losses and stored change, each port converted from its unit as the energy
-        balance converts it (:meth:`hisim.energy_port.EnergyPort.kilowatt_hours_per_step`). An input port books the
+        balance converts it (:meth:`hisim.contracts.energy_ports.EnergyPort.kilowatt_hours_per_step`). An input port books the
         value its fake source gave it in ``inputs``, as the balance books the column of the output an input reads.
 
         Args:

@@ -16,7 +16,7 @@ does not hold; :class:`~hisim.postprocessingoptions.PostProcessingOptions` ``EXP
 
 Coverage: the heat generators, the electricity devices and the occupancy declare their ports, the meters their
 published exchanges; the water storages and the heat distribution system tag their water circuits as fluid loops
-(:class:`~hisim.energy_port.FluidLoop`) on their channels, as the generators at the other end do (PR 3 of the spec's
+(:class:`~hisim.contracts.energy_ports.FluidLoop`) on their channels, as the generators at the other end do (PR 3 of the spec's
 §9, hydronic stage E, hisim-hydronics-fxix.6). A component that declares no port and is not exempt is drawn as an
 undeclared node, and only a demo may run with one (``AR-10``). The energy-port rules of
 ``hisim/setup_rules/energy_ports.py`` refuse a wiring that breaks a rule of the ports before the run simulates.

@@ -321,9 +321,9 @@ def test_importing_postprocessing_loads_no_component_model_or_simulator() -> Non
     forbidden_prefixes = (
         "hisim.component",
         "hisim.component_wrapper",
-        "hisim.energy_port",
         "hisim.components",
         "hisim.config.channels",
+        "hisim.energy_port",
         "hisim.simulator",
     )
     script = (

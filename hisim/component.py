@@ -23,10 +23,21 @@ import pandas as pd
 
 from hisim import config as cfg, loadtypes as lt, log
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
-from hisim.contracts.energy_ports import ComponentKind, FluidLoopEnd, FluidLoopPortSetRecord, LoopChannelRef
+from hisim.contracts.energy_ports import (
+    ComponentKind,
+    EnergyPort,
+    FluidLoop,
+    FluidLoopChannel,
+    FluidLoopEnd,
+    FluidLoopError,
+    FluidLoopPortSetRecord,
+    LoopChannelRef,
+    LoopQuantity,
+    MeteredExchange,
+    StatisticTag,
+)
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource
 from hisim.contracts.run_record import ComponentInputRecord, ComponentOutputRecord, ComponentRunRecord
-from hisim.energy_port import EnergyPort, FluidLoop, FluidLoopChannel, FluidLoopError, LoopQuantity, MeteredExchange, StatisticTag
 from hisim.preparation.store import PreparedSeriesStore
 from hisim.simulationparameters import SimulationParameters
 
@@ -81,10 +92,10 @@ class ComponentOutput:
         it is built.
 
         An output that carries energy states its role and carrier in the component's energy
-        balance with ``energy_port`` (:mod:`hisim.energy_port`); the balance check and the
+        balance with ``energy_port`` (:mod:`hisim.contracts.energy_ports`); the balance check and the
         Sankeys read nothing else. An output that is a leg of a fluid loop, the flow or the
         temperature of the fluid leaving the component, says so with ``fluid_loop``
-        (:class:`~hisim.energy_port.FluidLoopChannel`); a channel takes one of the two or neither.
+        (:class:`~hisim.contracts.energy_ports.FluidLoopChannel`); a channel takes one of the two or neither.
 
         ``display_config`` is the owning component's display configuration, set by
         :meth:`Component.add_output` and the dynamic components' output builders. With
@@ -104,7 +115,7 @@ class ComponentOutput:
         that is wrong, e.g. ``LAST`` for a running total in Wh, whose monthly sum means nothing.
 
         ``statistic`` names what the output represents for the statistics of the balance report, for example a
-        battery's state of charge (:class:`~hisim.energy_port.StatisticTag`).
+        battery's state of charge (:class:`~hisim.contracts.energy_ports.StatisticTag`).
 
         Raises:
             ValueError: If ``field_name`` or ``object_name`` is not a well-formed identifier.
@@ -112,8 +123,8 @@ class ComponentOutput:
                 construction can pass anything, and an unusable prefix would defeat the rule
                 on the very column name it exists for. Also if ``energy_port`` is given for an
                 output that is neither a power nor an energy nor a fuel's mass flow
-                (:meth:`hisim.energy_port.EnergyPort.validate_unit`), or if the unit does not fit ``statistic``
-                (:meth:`hisim.energy_port.StatisticTag.check_fits`).
+                (:meth:`hisim.contracts.energy_ports.EnergyPort.validate_unit`), or if the unit does not fit ``statistic``
+                (:meth:`hisim.contracts.energy_ports.StatisticTag.check_fits`).
             FluidLoopError: If ``fluid_loop`` does not fit the output: a quantity of an input, a
                 unit other than its quantity's, or an ``energy_port`` beside it.
         """
@@ -214,10 +225,10 @@ class ComponentInput:
                 not exist (e.g. a heat pump's DHW electrical power output when
                 domestic hot water preparation is disabled).
             fluid_loop: The fluid loop this input is a leg of, the flow or the temperature of the
-                fluid arriving, and which quantity (:class:`~hisim.energy_port.FluidLoopChannel`);
+                fluid arriving, and which quantity (:class:`~hisim.contracts.energy_ports.FluidLoopChannel`);
                 None for an input that is no leg of a loop.
             energy_port: What the energy arriving on this input is in the component's balance
-                (:mod:`hisim.energy_port`): the balance books the column of the output connected to
+                (:mod:`hisim.contracts.energy_ports`): the balance books the column of the output connected to
                 it, with that output's component as the peer. None for an input that books nothing.
 
         Raises:
@@ -230,7 +241,7 @@ class ComponentInput:
                 flow that spelled their names by different rules would be a trap for every
                 reader of both. Also if ``energy_port`` is given for an input that is neither a
                 power nor an energy nor a fuel's mass flow, or does not fit an input
-                (:meth:`hisim.energy_port.EnergyPort.check_fits_an_input`).
+                (:meth:`hisim.contracts.energy_ports.EnergyPort.check_fits_an_input`).
         """
         cfg.NameSyntax.require_component_key(object_name)
         cfg.NameSyntax.require_identifier(field_name, "component input")
@@ -290,7 +301,7 @@ class ComponentInput:
 class FluidLoopPortSet(FluidLoopEnd):
     """One component's channels of one fluid loop, keyed by the quantity each carries.
 
-    The build groups a component's tagged channels by the :class:`~hisim.energy_port.FluidLoop` their tags name
+    The build groups a component's tagged channels by the :class:`~hisim.contracts.energy_ports.FluidLoop` their tags name
     (:meth:`group`); one group is a port set, with one channel of each of the fluid's four quantities (D1 of
     ``roadmap/fluid_loops_spec.md``) and, where the member tags it, the output with the heat it books. For example, a
     buffer's ``generator`` set holds its inputs ``WaterMassFlowRateFromHeatGenerator`` (``FLOW_IN``) and
@@ -511,7 +522,7 @@ class Component:
         A meter declares it, for example the electricity meter its grid import and export. The energy balance then
         draws the meter as a node between the carrier's boundary node and the devices whose metered ports it reads,
         and checks per step that what it publishes equals what it reads (owner decision Q-J of the complete Sankey
-        spec, :class:`hisim.energy_port.MeteredExchange`). It is a method, not a class attribute, because a meter's
+        spec, :class:`hisim.contracts.energy_ports.MeteredExchange`). It is a method, not a class attribute, because a meter's
         carrier may be its configuration's: a gas meter counts natural gas in one house and hydrogen in the next.
 
         The lifecycle cost engine bills what is declared here and nothing else: the import at the carrier's price, the
@@ -682,12 +693,12 @@ class Component:
         """Adds an input definition; ``fluid_loop`` tags it as a leg of a fluid loop, ``energy_port`` as a port.
 
         An input takes one of the two or neither. ``energy_port`` books the energy arriving on the input in the
-        component's balance (:mod:`hisim.energy_port`), so a component that receives energy needs no output that
+        component's balance (:mod:`hisim.contracts.energy_ports`), so a component that receives energy needs no output that
         copies the input.
 
         Raises:
             ComponentNameMismatchError: If ``object_name`` is not this component's name (:meth:`refuse_a_foreign_object_name`).
-            FluidLoopError: If the tag does not fit the input (:meth:`hisim.energy_port.FluidLoopChannel.check_fits`) or
+            FluidLoopError: If the tag does not fit the input (:meth:`hisim.contracts.energy_ports.FluidLoopChannel.check_fits`) or
                 repeats one of the component's (:meth:`refuse_a_repeated_fluid_loop_tag`).
             ValueError: If the energy port does not fit the input (:class:`ComponentInput`).
         """
@@ -722,12 +733,12 @@ class Component:
         infinity in any other. ``aggregation`` declares how its time steps are combined into monthly values and a
         run total; left out, the unit decides (:meth:`hisim.loadtypes.OutputAggregation.of_unit`). ``fluid_loop``
         tags the output as a leg of one of the component's fluid loops; an output takes it or ``energy_port``, never
-        both. ``statistic`` asks for the output's statistics in the balance report (:class:`~hisim.energy_port.StatisticTag`).
+        both. ``statistic`` asks for the output's statistics in the balance report (:class:`~hisim.contracts.energy_ports.StatisticTag`).
 
         Raises:
             ComponentNameMismatchError: If ``object_name`` is not this component's name (:meth:`refuse_a_foreign_object_name`).
             ValueError: If ``output_description`` is missing, or the output's unit does not fit ``statistic``.
-            FluidLoopError: If the tag does not fit the output (:meth:`hisim.energy_port.FluidLoopChannel.check_fits`)
+            FluidLoopError: If the tag does not fit the output (:meth:`hisim.contracts.energy_ports.FluidLoopChannel.check_fits`)
                 or repeats one of the component's (:meth:`refuse_a_repeated_fluid_loop_tag`).
         """
         self.refuse_a_foreign_object_name(object_name, field_name)
@@ -784,7 +795,7 @@ class Component:
 
         A port set has one channel per quantity, so two channels with one tag would leave the loop's flow or
         temperature ambiguous; and the component names each of its loops once, so two different
-        :class:`~hisim.energy_port.FluidLoop` objects with one name (one stating ``supplies=True``, the other
+        :class:`~hisim.contracts.energy_ports.FluidLoop` objects with one name (one stating ``supplies=True``, the other
         ``False``) would be two loops the reports could not tell apart. For example, a buffer that tagged two inputs
         ``self.generator_loop.flow_in`` is refused at the second.
 

@@ -425,7 +425,7 @@ class EnergyBalanceCarrier(str, enum.Enum):
     component that reads the series names, and it is a carrier of its own because no meter reads it; the component
     turns it into ``ELECTRICITY`` (owner decision of 2026-10-28 on bead hisim-component-physics-4g9.69).
     A port whose wiring names no peer takes its carrier's boundary default where one exists
-    (:meth:`hisim.energy_port.EnergyPort.default_boundary`); electricity and heat have none, and such a port is
+    (:meth:`hisim.contracts.energy_ports.EnergyPort.default_boundary`); electricity and heat have none, and such a port is
     unlinked.
     """
 
@@ -453,7 +453,7 @@ class EnergyBalanceCarrier(str, enum.Enum):
 class StatisticRole(str, enum.Enum):
     """What an output represents for the statistics of ``balance_report.json``.
 
-    A component tags an output with a :class:`hisim.energy_port.StatisticTag` in
+    A component tags an output with a :class:`hisim.contracts.energy_ports.StatisticTag` in
     :meth:`hisim.component.Component.add_output`. The report then derives runtimes, full-load hours, battery cycles
     and temperature ranges (:class:`hisim.postprocessing.energy_balance.statistics.StateStatistics`) without knowing
     any component class.
@@ -573,17 +573,17 @@ class EnvironmentNode(str, enum.Enum):
     in and does not convert) and every other ``LOSS`` port to ``HEAT_LOSS_TO_OUTDOORS`` (heat that leaves the house:
     the envelope's losses, a tank's standby loss in a cellar, a boiler's flue loss), chosen by the carrier (owner
     decision D-e of ``roadmap/device_location_spec.md``). A port that names its node itself goes there instead
-    (:meth:`hisim.energy_port.EnergyPort.default_boundary`). The source and the sink of ambient heat are two nodes, so
+    (:meth:`hisim.contracts.energy_ports.EnergyPort.default_boundary`). The source and the sink of ambient heat are two nodes, so
     the Sankey draws the one left and the other right (owner decision Q-M of
     ``roadmap/complete_energy_sankeys_spec.md``). ``HEAT_SOURCE`` is the fixed heat source of a ground collector
     (``SimpleHeatSource``), which its ports name (Q-O). ``GRID_IMPORT`` and ``GRID_EXPORT`` are where the
     electricity meter's published import comes from and its export goes to, which no port names
-    (:meth:`hisim.energy_port.MeteredExchange.import_node`). ``HOT_WATER_USE`` is the hot water drawn
+    (:meth:`hisim.contracts.energy_ports.MeteredExchange.import_node`). ``HOT_WATER_USE`` is the hot water drawn
     at the taps, ``RESIDENTS`` the residents' body heat, ``DRIVING`` the energy cars use to drive and ``WIND_TURBINE``
     the wind turbine a series stands for, whose electricity the component that reads the series takes (carrier
     ``WIND_ELECTRICITY``). The supply node of a bought carrier, such as
     "natural gas supply", is derived from its carrier and not listed here
-    (:meth:`hisim.energy_port.EnergyPort.supply_node_name`).
+    (:meth:`hisim.contracts.energy_ports.EnergyPort.supply_node_name`).
     """
 
     AMBIENT_HEAT_SOURCE = "ambient heat source"

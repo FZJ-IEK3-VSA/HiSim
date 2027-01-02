@@ -20,12 +20,12 @@ a file that moves to another package changes group with it. `hisim.components.sh
 | infrastructure | caching, write guard, result paths, calculation scope and progress | leaves |
 | parameters | simulation parameters, post-processing options | leaves, infrastructure |
 | config | `hisim.config` | leaves |
-| contracts | `hisim.contracts` (the types that cross the seams: port energies, KPI types & addresses, cost facts & errors, uncertainty, tariff contracts & resolver protocol, evidence vocabulary & provenance records, the cost overview, `SetupKind`, `SavedChartResolution`, `EnergyCarrier`) | leaves, config, parameters |
+| contracts | `hisim.contracts` (the types that cross the seams: energy ports & fluid loops, port energies, KPI types & addresses, cost facts & errors, uncertainty, tariff contracts & resolver protocol, evidence vocabulary & provenance records, the cost overview, `SetupKind`, `SavedChartResolution`, `EnergyCarrier`) | leaves, config, parameters |
 | shared_code | `hisim.components.shared` (types and pure helpers several components use) | leaves, config |
 | lpg | `hisim.lpg` (the LoadProfileGenerator service layer: calcspecs, sources (the local pylpg and the backend's service), the profile store, local runs' working directories, seeds, time conversion, result records; no component) | leaves, config, infrastructure, preparation |
 | preparation | `hisim.preparation` (the preparation phase: steps, plan, the calculation's store of prepared series, the unsized view; runs before sizing and before any component exists) | leaves, config, infrastructure |
 | subcomponents | `hisim.subcomponents` | leaves, config, shared_code |
-| component_model | component, component_system, dynamic_component, energy_port, evaluation_order, part_load, explicit_state_controller, fluid_loops | the foundation, preparation |
+| component_model | component, component_system, dynamic_component, evaluation_order, part_load, explicit_state_controller, fluid_loops | the foundation, preparation |
 | components | `hisim.components` | the foundation, component_model, subcomponents, shared_code, lpg, preparation |
 | postprocessing, economics | their packages | leaves, parameters, contracts, infrastructure |
 | simulator | simulator, component_wrapper, component_trace (the call recorder) | the foundation, component_model, postprocessing, economics, preparation |

@@ -12,9 +12,9 @@ from hisim.component import ComponentConnection, ComponentInput, ComponentOutput
 from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.energy_ports import EnergyPort, StatisticTag
 from hisim.contracts.kpi_names import BatteryKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.loadtypes import ComponentType, EnergyBalanceCarrier, EnergyRole, InandOutputType, InstallationLocation, LoadTypes, StatisticRole, Units
 from hisim.simulationparameters import SimulationParameters
 

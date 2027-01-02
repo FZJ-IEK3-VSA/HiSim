@@ -2,7 +2,7 @@
 
 An output of a component can say in two ways that it is electricity consumed, produced or stored. Its
 ``postprocessing_flag`` holds ``lt.InandOutputType`` members, by which the KPI computation and the energy manager
-select their columns. Its ``energy_port`` (:class:`hisim.energy_port.EnergyPort`) states the output's role and
+select their columns. Its ``energy_port`` (:class:`hisim.contracts.energy_ports.EnergyPort`) states the output's role and
 carrier in its component's energy balance, which the balance check, the Sankey and the electricity meter read. Three
 flags have a port that means the same: ``ELECTRICITY_CONSUMPTION_*`` an electricity ``CONSUMPTION`` port,
 ``ELECTRICITY_PRODUCTION`` an electricity ``PRODUCTION`` port, and ``STORED_ENERGY_INCREASE`` an electricity
@@ -30,7 +30,7 @@ from hisim import loadtypes as lt
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.transformer_rectifier import Transformer
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 from tests.component_sweep import ComponentSweep
 

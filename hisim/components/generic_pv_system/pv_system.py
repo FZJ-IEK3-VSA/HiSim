@@ -29,9 +29,9 @@ from hisim.components.generic_pv_system.config import PVSystemConfig
 from hisim.components.generic_pv_system.preparation import PvPowerRatioSeries, PvSeriesStep, read_pv_series, write_pv_series  # noqa: F401  # pylint: disable=unused-import
 from hisim.config import DisplayConfig, concrete
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
+from hisim.contracts.energy_ports import EnergyPort, StatisticTag
 from hisim.contracts.kpi_names import PhotovoltaicKpiNames
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
-from hisim.energy_port import EnergyPort, StatisticTag
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 

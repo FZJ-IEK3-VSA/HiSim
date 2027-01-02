@@ -11,9 +11,9 @@ from hisim import component, loadtypes as lt, log, simulator as sim
 from hisim.components import generic_pv_system, weather
 from hisim.components.generic_pv_system import calculation
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.run_record import PostProcessingInput, RunParameters
-from hisim.energy_port import EnergyPort
 from hisim.postprocessing.kpi_computation.compute_kpis import KpiGenerator
 from hisim.postprocessing.postprocessing_datatransfer import PostProcessingDataTransfer
 from tests import functions_for_testing as fft

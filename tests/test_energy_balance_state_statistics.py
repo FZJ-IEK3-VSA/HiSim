@@ -21,7 +21,7 @@ from hisim.components.generic_pv_system import PVLibModuleAndInverterEnum, PVSys
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleHotWaterStorage
 from hisim.config import ComponentID
-from hisim.energy_port import EnergyPort, StatisticTag
+from hisim.contracts.energy_ports import EnergyPort, StatisticTag
 from hisim.energy_system.executor import run_energy_system
 from hisim.postprocessing.energy_balance.export import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.statistics import StateStatistics

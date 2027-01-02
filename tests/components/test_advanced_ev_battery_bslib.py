@@ -29,7 +29,7 @@ from hisim.components.advanced_ev_battery_bslib import CarBattery, CarBatteryCon
 from hisim.components.building import Building
 from hisim.components.electricity_meter import ElectricityMeter, ElectricityMeterConfig
 from hisim.config import ComponentID
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.energy_system.codec import ConfigValueCodec
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.ports import Peer, PeerKind

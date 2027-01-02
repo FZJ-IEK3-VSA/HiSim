@@ -100,7 +100,7 @@ states the date and the commit of the review, so a reader sees how old the answe
 | R13 | Do its KPIs come from its own outputs and configuration only? | B11 |
 | R14 | Reimplementation-readiness: no hidden input (file read, cache, random number, wall clock, global) outside `i_prepare_simulation`, no behaviour that depends on evaluation order? | B5, B9 |
 | R15 | Is every default connection declared so that the Python setup and the energy-system file wire the same inputs to the same outputs? | CLAUDE.md, "Connecting components"; `energy_systems/README.md` |
-| R16 | Does every water or brine circuit it is a member of declare its fluid loop, with one supplier and one pump owner per loop? | `hisim/energy_port.py` `FluidLoop`; `modelling_guide.md` §1 |
+| R16 | Does every water or brine circuit it is a member of declare its fluid loop, with one supplier and one pump owner per loop? | `hisim/contracts/energy_ports.py` `FluidLoop`; `modelling_guide.md` §1 |
 | R17 | Are its subcomponents built once from its own configuration, marked, shared with no other component, and tested alone? | `component_design_principles.md` C |
 | R18 | Does it declare its cost relevance, and return its cost facts itself if it is priced? | `hisim/component.py` `cost_relevance`, `get_cost_facts` |
 | R19 | Are its public names (class path, config fields, presets, port names, KPI names) stable, and was every past change of a result or a name made by the rules? | `results_and_interfaces.md` §2, §4, §5 |

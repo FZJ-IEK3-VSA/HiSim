@@ -186,7 +186,7 @@ resolved there, `negated` and the supplier's sign of a loop, so no reader repeat
   heat pump that never runs is still a heat subject. The loop tag counts because the heat distribution system tags its
   loop in every position but books it only in `PARALLEL` (G1). Over a staged plan, the union of the stages' heat
   subjects, by subject name (G8).
-- **Priced carrier**: `EnergyPort.METERED_CARRIERS` (energy_port.py:365): electricity and the seven bought carriers.
+- **Priced carrier**: `EnergyPort.METERED_CARRIERS` (`hisim/contracts/energy_ports.py`): electricity and the seven bought carriers.
 - **Net consumption** of carrier `c` by `s`: its `CONSUMPTION` ports of `c` minus its `PRODUCTION` ports of `c`; `s` is a
   consumer of `c` when it is positive. A home battery counts its losses: the electricity balance also takes off the
   rise of its stored energy (its `STORED_CHANGE` port), which is neither used nor lost; an EV battery all its charge (it gives

@@ -11,9 +11,9 @@ from hisim.component import ComponentInput
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, preset, sized_field
 from hisim.config.channels import ConfiguredCarrier, DispatchRule, DynamicConnectionChannel, PortTypeCompatibility
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import EnergyPort, MeteredExchange
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.dynamic_component import DynamicComponent, DynamicComponentConnection, DynamicConnectionInput, DynamicConnectionOutput
-from hisim.energy_port import EnergyPort, MeteredExchange
 from hisim.simulationparameters import SimulationParameters
 
 

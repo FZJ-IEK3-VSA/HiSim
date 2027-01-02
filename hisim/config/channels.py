@@ -52,8 +52,8 @@ from hisim.config.names import NameSyntax
 class ChannelEnergyPort(Protocol):
     """Structural view of an energy port declared on a dynamic connection channel.
 
-    Keeps :mod:`hisim.config.channels` independent of :mod:`hisim.energy_port`; every
-    :class:`~hisim.energy_port.EnergyPort` satisfies this protocol structurally.
+    Keeps :mod:`hisim.config.channels` independent of :mod:`hisim.contracts.energy_ports`; every
+    :class:`~hisim.contracts.energy_ports.EnergyPort` satisfies this protocol structurally.
     """
 
     @property

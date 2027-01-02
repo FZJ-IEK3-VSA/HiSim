@@ -573,7 +573,7 @@ def write_isolation_files(document: Mapping[str, Any], directory: Path, day: dat
 def unmetered_carriers(components: Iterable[Component]) -> List[str]:
     """The carriers the components move through a metered port and no component of them meters, sorted.
 
-    A metered port (:attr:`~hisim.energy_port.EnergyPort.is_metered`) is a ``CONSUMPTION`` or ``PRODUCTION`` output
+    A metered port (:attr:`~hisim.contracts.energy_ports.EnergyPort.is_metered`) is a ``CONSUMPTION`` or ``PRODUCTION`` output
     port of electricity or of a bought carrier; a component meters the carriers of its
     :meth:`~hisim.component.Component.metered_exchanges`. Example: an occupancy whose electricity port is metered and
     an oil boiler whose heating-oil port is, beside a fuel meter of heating oil, give ``["electricity"]``.

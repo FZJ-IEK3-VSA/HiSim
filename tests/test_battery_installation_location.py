@@ -26,7 +26,7 @@ from hisim import loadtypes as lt
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
 from hisim.components.building.building import Building
 from hisim.config import ComponentID, ConfigSizingError, SizingContext
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from tests.part_load_rigs import AllInputsRig, Parameters
 from tests.test_water_storage_installation_location import PinnedTwin
 

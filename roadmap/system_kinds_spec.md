@@ -811,7 +811,7 @@ waivers of §4.2 are written against them.
 | a household occupancy | one household per connector (more through the LPG); a predefined profile exists; a car's profile is published by exactly one occupancy; a car runs on electricity or diesel | `cmp/loadprofilegenerator_utsp_connector.py`; `lpg_car_information.py`; `generic_car.py:CarConfig.for_household` | build | R | |
 | substation DHW share | in parallel mode the DHW load is below the connected load | `cmp/generic_district_heating.py` | per step | B | |
 | the storage's converged temperature | the mean water temperature in [0, 90] °C after convergence | `cmp/simple_water_storage.py:SimpleWaterStorage.check_converged_mean_water_temperature` (the one non-empty `i_doublecheck`) | per step | K | a domestic tank's cap; a process tank would raise it |
-| the loop carriers | `SPACE_HEATING_HEAT`, `DOMESTIC_HOT_WATER_HEAT`, `AMBIENT_HEAT` | `hisim/energy_port.py:FluidLoop.LOOP_CARRIERS` | declaration | K | a process-heat loop needs a carrier |
+| the loop carriers | `SPACE_HEATING_HEAT`, `DOMESTIC_HOT_WATER_HEAT`, `AMBIENT_HEAT` | `hisim/contracts/energy_ports.py:FluidLoop.LOOP_CARRIERS` | declaration | K | a process-heat loop needs a carrier |
 
 The remaining component refusals are physics guards (K, stay): the heat pump's SCOP range and W55 ≤
 W35, power ≥ 1 W, COP > 0 when running; the boiler's efficiency range and control signal in [0, 1]; the

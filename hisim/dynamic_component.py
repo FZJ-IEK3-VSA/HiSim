@@ -9,7 +9,7 @@ from hisim import log
 from hisim.component import Component, ComponentInput, ComponentOutput
 from hisim.config import ConfigBase, DisplayConfig, NameSyntax
 from hisim.config.channels import ChannelDeclarationError, ConfiguredCarrier, DynamicConnectionChannel, ResolvedDynamicConnection
-from hisim.energy_port import EnergyPort
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.simulationparameters import SimulationParameters
 
 

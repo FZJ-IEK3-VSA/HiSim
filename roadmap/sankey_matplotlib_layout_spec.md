@@ -355,7 +355,7 @@ Definitions, each a static function of `LoopStatistics` in a new module
   why the KPI "Mean flow temperature" differs.
 - `design_supply_limit_in_celsius`, `design_limit_source` and `hours_above_design_supply`: present when the
   receiving end declares a design supply temperature; the hours with flow, in either direction, in which the supply
-  exceeds it. The heat distribution system declares it: `FluidLoop` (`hisim/energy_port.py`) gains an optional
+  exceeds it. The heat distribution system declares it: `FluidLoop` (`hisim/contracts/energy_ports.py`) gains an optional
   `design_supply_temperature_in_celsius` with its `design_limit_source`, which only a receiving end
   (`supplies=False`) may declare. `HeatDistribution` sets it from its emitter law's design point,
   `EmitterDesign.at` of the heating system and its configured design supply and return
@@ -372,7 +372,7 @@ Definitions, each a static function of `LoopStatistics` in a new module
 
 The renderer must not know which output of which class is "the tank temperature". A component says it about
 itself, once, where it declares the output: `Component.add_output(..., statistic=StatisticTag(...))`, beside the
-existing `energy_port=` argument. `hisim/loadtypes.py` gains the enum `StatisticRole`, `hisim/energy_port.py` the
+existing `energy_port=` argument. `hisim/loadtypes.py` gains the enum `StatisticRole`, `hisim/contracts/energy_ports.py` the
 frozen data class `StatisticTag(role, rated_in_watt=None, capacity_in_kilowatt_hour=None,
 module_area_in_square_metre=None)`:
 

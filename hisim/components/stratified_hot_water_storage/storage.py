@@ -24,8 +24,8 @@ from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, Pos
 from hisim.components.stratified_dhw_storage.layers import InvertedCoilPortsError, InvertedSensorPocketsError, LayerStep, LayerWeights, StratifiedLayers
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, StatisticTag
 from hisim.simulationparameters import SimulationParameters
 
 

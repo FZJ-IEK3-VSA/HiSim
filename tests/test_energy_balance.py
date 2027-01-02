@@ -21,8 +21,8 @@ import pytest
 from hisim import component as cp, loadtypes as lt
 from hisim.component_system import BuiltSystem
 from hisim.config import ComponentID
+from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_port import EnergyPort, FluidLoop, LoopFluid, LoopQuantity, MeteredExchange
 from hisim.physics_constants import PhysicsConfig
 from hisim.postprocessing.energy_balance import EnergyBalanceReport
 from hisim.postprocessing.energy_balance.check import RoleTotals

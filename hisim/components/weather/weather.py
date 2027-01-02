@@ -19,7 +19,7 @@ from hisim.components.weather.config import WeatherConfig
 from hisim.components.weather.preparation import WeatherYearSeries
 from hisim.config import DisplayConfig
 from hisim.contracts.cost_facts import CostRelevance
-from hisim.energy_port import StatisticTag
+from hisim.contracts.energy_ports import StatisticTag
 from hisim.preparation.step import PreparedKind
 from hisim.simulationparameters import SimulationParameters
 

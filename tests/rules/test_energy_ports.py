@@ -17,8 +17,8 @@ from hisim import component as cp, loadtypes as lt
 from hisim.cli_setup_rules import SetupRuleCommands
 from hisim.component_system import BuiltSystem
 from hisim.config import ComponentID
+from hisim.contracts.energy_ports import EnergyPort
 from hisim.contracts.setup_kind import SetupKind
-from hisim.energy_port import EnergyPort
 from hisim.energy_system.rules import ALL_RULES
 from hisim.postprocessing.energy_balance.ports import LoopFault
 from hisim.setup_rules.energy_ports import (

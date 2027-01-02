@@ -518,6 +518,36 @@
     "unit": "kWh",
     "value": 294.041008425104
   },
+  "BUI1.Energy Management System.Battery electricity from grid (Battery)": {
+    "building": "BUI1",
+    "name": "Battery electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "Battery",
+      "name": "Battery",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.002
+  },
+  "BUI1.Energy Management System.Other loads' electricity from grid (L2EMSElectricityController)": {
+    "building": "BUI1",
+    "name": "Other loads' electricity from grid",
+    "source": {
+      "assembly": null,
+      "import": null,
+      "instance": null,
+      "member": "L2EMSElectricityController",
+      "name": "L2EMSElectricityController",
+      "path": []
+    },
+    "tag": "Energy Management System",
+    "unit": "kWh",
+    "value": 0.0
+  },
   "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery (L2EMSElectricityController)": {
     "building": "BUI1",
     "name": "Priority for AcBatteryPowerUsedFromBattery",
@@ -561,7 +591,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 29.555394481405973
+    "value": 0.012695968359246565
   },
   "BUI1.Fuel Meter.Total energy consumption (FuelMeter)": {
     "building": "BUI1",

@@ -126,6 +126,9 @@ registries:
   hisim.components.building:
     may_load: []
     reason: the package's lazy facade (PEP 562) imports its own submodules on first access
+  hisim.components.controller_l2_energy_management_system:
+    may_load: []
+    reason: the package's lazy facade (PEP 562) imports its own submodules on first access
   hisim.components.generic_car:
     may_load: []
     reason: the package's lazy facade (PEP 562) imports its own submodules on first access

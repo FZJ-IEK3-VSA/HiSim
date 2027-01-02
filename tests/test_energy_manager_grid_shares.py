@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from hisim import component as cp, loadtypes as lt
-from hisim.components.controller_l2_energy_management_grid_shares import GridShares
+from hisim.components.controller_l2_energy_management_system.grid_shares import GridShares
 from hisim.config import ComponentID, DisplayConfig
 from tests import test_controller_l2_energy_management_system as rig
 

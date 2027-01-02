@@ -17,7 +17,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import component as cp, dynamic_component, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput
-from hisim.components.controller_l2_energy_management_grid_shares import GridShares
+from hisim.components.controller_l2_energy_management_system.grid_shares import GridShares
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.contracts.cost_facts import CostRelevance

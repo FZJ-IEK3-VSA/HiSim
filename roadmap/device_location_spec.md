@@ -208,7 +208,7 @@ Consequence: no twin changes for either field; the realized record is where a re
   air temperature at the start of the step in the heated zone, the cellar temperature in an unheated space, the
   outside temperature outdoors.
 - **Standby loss** (W): a tank's heat flow to its surroundings, `UA (T_tank − T_surrounding)`, with `UA` in W/K
-  the tank's loss coefficient (2 W/(m² K) over 3.66 m² of a 500 l buffer, 7.3 W/K; 0.36 W/(m² K) for the
+  the tank's loss coefficient (0.71 W/(m² K) over 3.66 m² of a 500 l buffer, 2.6 W/K; 0.36 W/(m² K) for the
   hot-water tank). Negative while the surroundings are warmer than the water.
 - **Internal gain** (W): heat released inside the heated zone, which the 5R1C model of ISO 13790 (C.3) puts half on
   the air node and the rest on the surface and mass nodes: the occupants' body heat, the appliances' heat, and

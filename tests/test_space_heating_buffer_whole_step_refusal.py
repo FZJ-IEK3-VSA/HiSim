@@ -25,6 +25,7 @@ import yaml
 from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.components.simple_water_storage import MixedNodeStepTooLongError, SimpleHotWaterStorage, SimpleHotWaterStorageConfig
+from hisim.config.context import SizingContext
 from hisim.energy_system.errors import EnergySystemWiringError
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
 from tests.part_load_rigs import Parameters
@@ -56,7 +57,7 @@ class BufferBuild:
             SimpleHotWaterStorageConfig.preset_buffer("Buffer"),
             volume_heating_water_storage_in_liter=cls.VOLUME_IN_LITER,
             installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-        )
+        ).resolve(SizingContext())
         buffer: SimpleHotWaterStorage = SimpleHotWaterStorage(Parameters.one_day(seconds_per_timestep, **extra), config)
         return buffer
 

@@ -123,14 +123,14 @@ class Tanks:
             buffer_config = SimpleHotWaterStorageConfig.preset_buffer("Buffer")
             buffer_config.volume_heating_water_storage_in_liter = cls.BUFFER_VOLUME_IN_LITER
             buffer_config.installation_location = location
-            buffer: SimpleHotWaterStorage = SimpleHotWaterStorage(parameters, buffer_config)
+            buffer: SimpleHotWaterStorage = SimpleHotWaterStorage(parameters, buffer_config.resolve(SizingContext()))
             return buffer
         if tank_class is StratifiedHotWaterStorage:
             layered_buffer_config = StratifiedHotWaterStorageConfig(
                 component_id=ComponentID(name="Buffer"),
                 volume_heating_water_storage_in_liter=cls.BUFFER_VOLUME_IN_LITER,
                 installation_location=location,
-            )
+            ).resolve(SizingContext())
             layered_buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=layered_buffer_config)
             return layered_buffer
         if tank_class is StratifiedDHWStorage:

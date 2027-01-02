@@ -9,6 +9,7 @@ from hisim.components.advanced_battery_bslib import BatteryConfig
 from hisim.components.generic_boiler import GenericBoiler
 from hisim.components.generic_pv_system import PVSystemConfig
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLibConfig
+from hisim.components.shared.water_vessel import BufferHeatLoss
 from hisim.components.simple_water_storage import SimpleHotWaterStorage, SimpleHotWaterStorageConfig
 from hisim.config.context import SizingContext
 from hisim.loadtypes import EnergyBalanceCarrier, StatisticRole
@@ -163,10 +164,13 @@ class DeviceSizeChecks:
             log.skip(Checks.BUFFER_U_VALUE, "the run has no space-heating buffer")
         for name in buffers:
             u_value = float(run.config(name)["heat_transfer_coefficient_in_watt_per_m2_per_kelvin"])
+            volume_in_liter = float(run.config(name)["volume_heating_water_storage_in_liter"])
+            # A tank below 105 l has more surface per litre, so a new one may have a larger U-value.
+            largest = max(cls.LARGEST_BUFFER_U_VALUE, BufferHeatLoss.heat_transfer_coefficient_in_watt_per_m2_per_kelvin(volume_in_liter))
             log.judge(
-                Checks.BUFFER_U_VALUE, u_value <= cls.LARGEST_BUFFER_U_VALUE,
+                Checks.BUFFER_U_VALUE, u_value <= largest,
                 Evidence(
-                    f"The U-value of '{name}' is {u_value:g} W/(m²·K), more than {cls.LARGEST_BUFFER_U_VALUE:g}",
+                    f"The U-value of '{name}' is {u_value:g} W/(m²·K), more than {largest:g}",
                     "An insulated buffer loses less.",
                     run.path(RunData.REALIZED_FILE),
                 ),

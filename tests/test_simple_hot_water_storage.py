@@ -1,10 +1,17 @@
 """Test for simple hot water storage."""
 
+import dataclasses
+import math
+from typing import Any
+
 import pytest
 
 from hisim import loadtypes as lt
 from hisim.components import simple_water_storage
+from hisim.components.shared.water_vessel import BufferHeatLoss, WaterVessel
+from hisim.components.stratified_hot_water_storage import StratifiedHotWaterStorageConfig
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, auto_fields
+from hisim.simulationparameters import SimulationParameters
 
 
 def _buffer_sized_at(
@@ -106,19 +113,71 @@ def test_the_buffer_law_reads_the_sizing_option_beside_it() -> None:
 def test_the_buffer_preset_pins_the_vessel_and_leaves_the_volume_open() -> None:
     """Test that the buffer preset fixes the vessel's physics and nothing else.
 
-    What the preset states is the heat loss coefficient and that the generator is of no particular kind. What it does not state is how large the vessel is.
+    What the preset states is that the generator is of no particular kind. What it does not state is how large the vessel is, what it loses and where it stands.
     """
     config = simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer(
         "SimpleHotWaterStorage"
     )
 
     assert config.component_id == ComponentID(name="SimpleHotWaterStorage")
-    assert config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin == 2.0
     assert (
         config.sizing_option
         == simple_water_storage.HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM
     )
-    assert set(auto_fields(config)) == {"volume_heating_water_storage_in_liter", "installation_location"}
+    assert set(auto_fields(config)) == {
+        "heat_transfer_coefficient_in_watt_per_m2_per_kelvin",
+        "volume_heating_water_storage_in_liter",
+        "installation_location",
+    }
+
+
+@pytest.mark.base
+def test_a_tank_has_the_surface_of_a_cylinder_four_radii_high() -> None:
+    """A radius of 0.5 m and a height of 2 m hold 1570.8 l and have 7.854 m² of surface."""
+    assert WaterVessel.surface_in_m2(500.0 * math.pi) == pytest.approx(2.5 * math.pi)
+    with pytest.raises(ValueError, match="above 0 l, got 0.0 l"):
+        WaterVessel.surface_in_m2(0.0)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    "volume_in_liter, loss_of_a_data_sheet_in_watt",
+    [(400.0, 75.0), (720.0, 91.0), (474.7, 97.9), (480.0, 109.0), (887.0, 141.0)],
+    ids=["Viessmann Vitocell 100-E", "Stiebel Eltron SBP 700 E", "TWL EP 500", "Solarbayer P8 500", "Solarbayer P8 1000"],
+)
+def test_a_buffer_loses_what_a_new_tank_may_lose_and_little_more_than_one_on_the_market(
+    volume_in_liter: float, loss_of_a_data_sheet_in_watt: float
+) -> None:
+    """The buffer built from the preset loses the EU's limit at 45 K, and no more than 1.5 times what data sheets state."""
+    config = dataclasses.replace(
+        simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer("Buffer"),
+        volume_heating_water_storage_in_liter=volume_in_liter,
+        installation_location=lt.InstallationLocation.UNHEATED_SPACE,
+    ).resolve(SizingContext())
+    buffer = simple_water_storage.SimpleHotWaterStorage(SimulationParameters.one_day_only(2021, 900), config)
+    standing_loss_in_watt = buffer.heat_loss_coefficient_in_watt_per_kelvin * 45.0
+    assert standing_loss_in_watt == pytest.approx(16.66 + 8.33 * volume_in_liter**0.4, rel=1e-3)
+    assert loss_of_a_data_sheet_in_watt <= 1.01 * standing_loss_in_watt <= 1.5 * loss_of_a_data_sheet_in_watt
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("config_class", [simple_water_storage.SimpleHotWaterStorageConfig, StratifiedHotWaterStorageConfig])
+def test_both_buffers_follow_one_law_and_a_stated_heat_loss_counts(config_class: Any) -> None:
+    """A buffer of 412.33 l gets 0.7543 W/(m² K) in either model, and an old one the 2.0 its file states."""
+    preset = dataclasses.replace(config_class.preset_buffer("Buffer"), volume_heating_water_storage_in_liter=412.33)
+    context = SizingContext(technical_room_location=lt.InstallationLocation.UNHEATED_SPACE)
+    assert preset.resolve(context).heat_transfer_coefficient_in_watt_per_m2_per_kelvin == 0.7543
+    stated = dataclasses.replace(preset, heat_transfer_coefficient_in_watt_per_m2_per_kelvin=2.0)
+    assert stated.resolve(context).heat_transfer_coefficient_in_watt_per_m2_per_kelvin == 2.0
+
+
+@pytest.mark.base
+def test_the_largest_loss_of_a_new_tank_follows_its_volume() -> None:
+    """500 l may lose 116.7 W at 45 K, which is 0.7084 W/(m² K); a small tank loses less, but more per m²."""
+    assert BufferHeatLoss.standing_loss_in_watt(500.0) == pytest.approx(116.71, abs=0.01)
+    assert BufferHeatLoss.heat_transfer_coefficient_in_watt_per_m2_per_kelvin(500.0) == 0.7084
+    assert BufferHeatLoss.standing_loss_in_watt(100.0) == pytest.approx(69.22, abs=0.01)
+    assert BufferHeatLoss.heat_transfer_coefficient_in_watt_per_m2_per_kelvin(100.0) == 1.2284
 
 
 @pytest.mark.base

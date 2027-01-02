@@ -285,8 +285,8 @@ def test_without_a_buffer_the_distribution_system_takes_the_generator_s_loop_and
 def test_a_buffered_heating_only_house_closes_when_warm_pipe_water_starts_on_a_colder_buffer(tmp_path: Path) -> None:
     """Catches AR-11 failing or room cooling appearing when standing pipe water gives heat back to a cooled buffer.
 
-    In early June at 900 s, after days without heating, the gas house's buffer cools slightly below its standing pipe
-    water; when the pump restarts, the pipe water returns a small amount of heat to the buffer with zero room cooling,
+    In early June at 900 s, after days without heating, the gas house's badly insulated buffer cools slightly below its
+    standing pipe water; when the pump restarts, the pipe water returns a small amount of heat to the buffer with zero room cooling,
     zero loop faults and a closing balance.
     """
     results = run_household(
@@ -295,6 +295,7 @@ def test_a_buffered_heating_only_house_closes_when_warm_pipe_water_starts_on_a_c
         start="2021-06-04",
         end="2021-06-13",
         seconds_per_timestep=900,
+        config_overrides={"heating-Buffer": {"heat_transfer_coefficient_in_watt_per_m2_per_kelvin": 2.0}},
     )
     report = report_of(results)
     assert report["verdict"] == "closes" and not report["loop_faults"]

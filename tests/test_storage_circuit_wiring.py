@@ -75,7 +75,7 @@ class StorageWiring:
         """
         config = dataclasses.replace(
             SimpleHotWaterStorageConfig.preset_buffer("Buffer"), volume_heating_water_storage_in_liter=200.0, installation_location=lt.InstallationLocation.UNHEATED_SPACE
-        )
+        ).resolve(SizingContext())
         # The constructor is wrapped by a timing decorator that mypy reads as returning Any.
         buffer: SimpleHotWaterStorage = SimpleHotWaterStorage(cls.parameters(), config)
         return buffer
@@ -91,7 +91,7 @@ class StorageWiring:
             StratifiedHotWaterStorageConfig.preset_buffer("Buffer"),
             volume_heating_water_storage_in_liter=200.0,
             installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-        )
+        ).resolve(SizingContext())
         buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(cls.parameters(), config)
         return buffer
 
@@ -293,14 +293,14 @@ def test_a_heat_generator_heats_the_buffer_alike_on_either_connection(storage_ki
                 SimpleHotWaterStorageConfig.preset_buffer("Buffer"),
                 volume_heating_water_storage_in_liter=200.0,
                 installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-            )
+            ).resolve(SizingContext())
             buffer = SimpleHotWaterStorage(parameters, config)
         else:
             stratified_config = dataclasses.replace(
                 StratifiedHotWaterStorageConfig.preset_buffer("Buffer"),
                 volume_heating_water_storage_in_liter=200.0,
                 installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-            )
+            ).resolve(SizingContext())
             buffer = StratifiedHotWaterStorage(parameters, stratified_config)
         outputs = AllInputsRig.step_once(
             buffer,
@@ -432,7 +432,7 @@ def test_secondary_connected_generator_controller_must_read_secondary_without_ou
             SimpleHotWaterStorageConfig.preset_buffer("Buffer"),
             volume_heating_water_storage_in_liter=200.0,
             installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-        ),
+        ).resolve(SizingContext()),
     )
     generator: cp.Component
     controller: cp.Component
@@ -525,7 +525,7 @@ def test_removed_position_enum_name_occurs_nowhere_in_production_or_systems() ->
                 SimpleHotWaterStorageConfig.preset_buffer("Buffer"),
                 volume_heating_water_storage_in_liter=200.0,
                 installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-            ).to_dict(),
+            ).resolve(SizingContext()).to_dict(),
         ),
         (
             StratifiedHotWaterStorageConfig,
@@ -533,7 +533,7 @@ def test_removed_position_enum_name_occurs_nowhere_in_production_or_systems() ->
                 StratifiedHotWaterStorageConfig.preset_buffer("Buffer"),
                 volume_heating_water_storage_in_liter=200.0,
                 installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-            ).to_dict(),
+            ).resolve(SizingContext()).to_dict(),
         ),
         (
             MoreAdvancedHeatPumpHPLibConfig,

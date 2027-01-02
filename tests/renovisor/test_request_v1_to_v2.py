@@ -82,7 +82,10 @@ class TestTheMockupUnderBothSchemaVersions:
                     "minimum_thermal_output_power_in_watt": (pytest.approx(3139.0, abs=0.1), pytest.approx(3156.7, abs=0.1)),
                     "massflow_nominal_secondary_side_in_kg_per_s": (pytest.approx(0.6008, abs=1e-4), pytest.approx(0.6042, abs=1e-4)),
                 },
-                "SimpleHotWaterStorage": {"volume_heating_water_storage_in_liter": (627.81, 631.35)},
+                "SimpleHotWaterStorage": {
+                    "volume_heating_water_storage_in_liter": (627.81, 631.35),
+                    "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": (0.6584, 0.6572),
+                },
                 "PVSystem": {"power_in_watt": (12029.54, 12030.0), "share_of_maximum_pv_potential": (0.6, 1.0)},
             },
             "baseline.energy_system.yaml": {},

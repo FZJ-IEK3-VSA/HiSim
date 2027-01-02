@@ -115,6 +115,9 @@ class AdapterContractScan:
         # 20 l/kW. The extractor reads it as the litres it prices.
         "SimpleHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
         "StratifiedHotWaterStorageConfig.volume_heating_water_storage_in_liter": 171.18,
+        # The heat loss of a new tank of that volume. The extractor does not read it.
+        "SimpleHotWaterStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin": 1.0148,
+        "StratifiedHotWaterStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin": 1.0148,
         # The smallest shares and the efficiency ratios usual for a split unit of 3.5 kW. The extractor does not read them, but
         # the sweep resolves the whole configuration.
         "AirConditionerConfig.minimum_cooling_power_share": TypicalSplitUnits.at(TypicalSplitUnits.MINIMUM_COOLING_POWER_SHARE, 3500.0),

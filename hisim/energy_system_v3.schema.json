@@ -6066,7 +6066,14 @@
                 "additionalProperties": false,
                 "properties": {
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
-                    "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "sizing_option": {
                     "enum": [
@@ -6351,7 +6358,14 @@
                 "additionalProperties": false,
                 "properties": {
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
-                    "type": "number"
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "const": "AUTO"
+                      }
+                    ]
                   },
                   "sizing_option": {
                     "enum": [

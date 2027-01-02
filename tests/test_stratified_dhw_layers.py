@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Tuple, Type
 import pytest
 
 from hisim import hydronics
-from hisim.components.simple_water_storage import SimpleWaterStorage
+from hisim.components.shared.water_vessel import WaterVessel
 from hisim.components.stratified_dhw_storage.layers import (
     CoilPorts,
     ConductionStabilityError,
@@ -506,11 +506,10 @@ def test_t5_buoyancy_merge_properties_and_solar_plume() -> None:
 
 
 def test_t6_uniform_tank_standby_loss_and_total_ua_match_mixed_node() -> None:
-    """T6: Σ UA_k equals SimpleWaterStorage's UA and standby loss matches MixedNode within O(a)."""
-    storage_helper = object.__new__(SimpleWaterStorage)
+    """T6: Σ UA_k equals the UA of the mixed tank and standby loss matches MixedNode within O(a)."""
     for n_layers in (2, 5, 10, 20):
         tank = make_tank(number_of_layers=n_layers, dt_s=900.0)
-        expected_surface_m2 = storage_helper.calculate_surface_area_of_storage(VOLUME_L)
+        expected_surface_m2 = WaterVessel.surface_in_m2(VOLUME_L)
         expected_ua_w_per_k = U_W_PER_M2_K * expected_surface_m2
         assert math.fsum(tank.layer_loss_coefficients_w_per_k) == pytest.approx(expected_ua_w_per_k, rel=1e-14)
 

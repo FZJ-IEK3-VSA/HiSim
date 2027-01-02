@@ -23,6 +23,7 @@ import pytest
 
 from hisim import hydronics, loadtypes as lt
 from hisim.components.simple_water_storage import SimpleHotWaterStorage, SimpleHotWaterStorageConfig
+from hisim.config.context import SizingContext
 from tests.part_load_rigs import AllInputsRig, Parameters
 
 
@@ -60,7 +61,7 @@ class ExampleSystem:
                 SimpleHotWaterStorageConfig.preset_buffer("Buffer"),
                 volume_heating_water_storage_in_liter=volume_in_liter,
                 installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-            ),
+            ).resolve(SizingContext()),
         )
         config = dataclasses.replace(
             SimpleHotWaterStorageConfig.preset_buffer("Buffer"),

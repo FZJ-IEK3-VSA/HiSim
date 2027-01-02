@@ -281,7 +281,7 @@ class StratifiedLayers(Subcomponent):
     ) -> "StratifiedLayers":
         """Build :class:`StratifiedLayers` from cylindrical tank geometry (``H = 4 R``) and fractional port heights.
 
-        Uses the cylinder geometry of ``SimpleWaterStorage.calculate_surface_area_of_storage`` (§4.2):
+        Uses the cylinder geometry of ``WaterVessel.surface_in_m2`` (§4.2):
         ``R = (V / (4 pi))^(1/3)``, ``H = 4 R``, cross-section ``A = pi R^2``, side area ``2 pi R H`` split equally
         across all ``N`` layers, with one end cap ``A`` added to the bottom layer (layer 1) and one to the top layer
         (layer ``N``).

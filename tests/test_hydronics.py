@@ -19,6 +19,7 @@ import pytest
 
 from hisim import hydronics, loadtypes as lt
 from hisim.components import simple_water_storage
+from hisim.config.context import SizingContext
 from hisim.hydronics import Inflow, MixedNode, NodeStep, Water
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
@@ -142,7 +143,7 @@ def test_water_density_is_the_storages_value_at_40_degrees() -> None:
             simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer("Buffer"),
             volume_heating_water_storage_in_liter=500.0,
             installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-        ),
+        ).resolve(SizingContext()),
     )
     assert buffer.heat_capacity_in_joule_per_kelvin == pytest.approx(500.0 * 0.992 * Water.SPECIFIC_HEAT_J_PER_KG_K)
     water = PhysicsConfig.get_properties_for_energy_carrier(lt.LoadTypes.WATER)

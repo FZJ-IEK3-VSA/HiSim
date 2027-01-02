@@ -203,7 +203,7 @@ def test_an_overview_gets_the_columns_of_the_whole_system(tmp_path: Path) -> Non
     sidecar = GroundTruth(RunData.load(house.write(tmp_path / "house"))).sidecar("overview_05_calendar_heatmaps.png")
     assert {name.split(" [")[0] for name in sidecar["result_columns"]} == {
         "Building - TemperatureIndoorAir", "Building - SetHeatingTemperatureOfStepInCelsius", "RoomThermostat - SetHeatingTemperatureInCelsius",
-        "heating-HeatPump - ThermalOutputPowerSH", "heating-HeatPump - ThermalOutputPowerDHW",
+        "heating-HeatPump - ThermalOutputPowerSH", "heating-HeatPump - ThermalOutputPowerDHW", "heating-HeatPump - ThermalPowerDrawnForCooling",
         "heating-HeatPump - DefrostHeatFromCircuitInWatt", "heating-HeatPump - DefrostTimeInSeconds", "Household - WaterConsumption",
         f"{House.METER} - ElectricityFromGridInWatt", f"{House.METER} - ElectricityToGridInWatt",
     }

@@ -391,8 +391,8 @@ efficiency curve is evaluated at, and the flow is sized for `2 ΔT_n`: the colle
 `Q_coll(T̄)`. While the pump stands or the collector has no heat, the circuit moves no water and its supply is its
 return. The pump decides on `T0` (owner, 2026-10-11; hisim-hydronics-fxix.21): the collector publishes, whether or not the pump
 runs, the flow its heat at the tank's start-of-step temperature needs, `Q_coll(T0)/(c · 2 ΔT_n)`
-(`RequiredWaterMassFlowAtStartOfStepInKgPerSecond`, from the tank's `WaterTemperatureAtStartOfStepInCelsius` wired to
-its `TemperatureCollectorInletAtStartOfStepInCelsius`), and the controller switches the pump on and off on that flow.
+(`RequiredWaterMassFlowAtStartOfStepInKgPerSecond`; this output and the collector's input of that temperature were
+removed later, see below), and the controller switches the pump on and off on that flow.
 No pass of a step moves it, so the pump's own heat cannot switch it off in the step it switches on (from the second
 pass on: the first pass reads the previous step's values, from which the simulator starts the step). The collector
 still runs at `T̄`, and its circuit carries `Q_coll(T̄)/(c · 2 ΔT_n)` while the pump runs (`WaterMassFlowOutput`).

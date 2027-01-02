@@ -20,6 +20,7 @@ from hisim.components.generic_electrolyzer_and_h2_storage import AdvancedElectro
 from hisim.components.generic_electrolyzer_h2 import Electrolyzer
 from hisim.components.generic_fuel_cell import FuelCell, FuelCellConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
+from hisim.components.more_advanced_heat_pump.performance_factors import PerformanceFactors
 from hisim.contracts.energy_ratio import EnergyRatio, EnergyRatioName
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
@@ -102,23 +103,23 @@ class Cases:
 
     @staticmethod
     def heat_pump() -> Case:
-        """Return a heat pump that heats, defrosts, charges hot water with its rod, cools, and cools in a hot-water step."""
+        """Return a heat pump that heats, defrosts, charges hot water with its rod, cools, and cools and defrosts in a hot-water step."""
         hp = MoreAdvancedHeatPumpHPLib
         return Case(
             SingleStep.heat_pump(), [hp.COP, hp.EER],
             {
                 hp.HeatPumpOnOffState: [1.0, 1.0, 2.0, -1.0, 2.0],
-                hp.ThermalOutputPowerSH: [6000.0, -1000.0, 0.0, -3000.0, -1000.0],
+                hp.ThermalOutputPowerSH: [6000.0, -1000.0, 0.0, -3000.0, -1800.0],
                 hp.ThermalPowerDrawnForCooling: [0.0, 0.0, 0.0, 3000.0, 1000.0],
                 hp.ThermalOutputPowerDHW: [0.0, 0.0, 5000.0, 0.0, 3000.0],
-                hp.ElectricalInputPowerSH: [1000.0, 500.0, 0.0, 0.0, 0.0],
+                hp.ElectricalInputPowerSH: [1000.0, 500.0, 0.0, 0.0, 200.0],
                 hp.ElectricalInputPowerDHW: [0.0, 0.0, 1000.0, 0.0, 1000.0],
                 hp.ElectricalInputPowerForCooling: [0.0, 0.0, 0.0, 600.0, 400.0],
                 hp.ElectricalInputPowerHeatingRod: [500.0, 0.0, 2000.0, 0.0, 0.0],
                 # counts for none of the three
                 hp.ElectricalInputPowerBrinePump: [300.0, 300.0, 300.0, 300.0, 300.0],
             },
-            {EnergyRatioName.SPACE_HEATING: 2.5, EnergyRatioName.HOT_WATER: 2.0, EnergyRatioName.COOLING: 4.0},
+            {EnergyRatioName.SPACE_HEATING: 4200.0 / 2200.0, EnergyRatioName.HOT_WATER: 2.0, EnergyRatioName.COOLING: 4.0},
         )
 
 
@@ -170,6 +171,12 @@ def test_the_factors_of_a_heat_pump_are_its_seasonal_kpis() -> None:
     assert kpis["Seasonal energy efficiency ratio of SH heat pump"] == pytest.approx(case.expected[EnergyRatioName.COOLING])
     hot_water = kpis["Heating output energy of DHW heat pump"] / kpis["DHW heat pump total electricity consumption"]
     assert hot_water == pytest.approx(case.expected[EnergyRatioName.HOT_WATER])
+
+
+def test_the_heat_for_the_rooms_is_the_circuits_heat_without_the_cooling() -> None:
+    """Heating stays, cooling is left out, and a defrost counts against the heating also in a step that cools."""
+    heat = PerformanceFactors.heat_for_rooms_in_watt(np.array([4000.0, -3000.0, -3800.0]), np.array([0.0, 3000.0, 3000.0]))
+    assert list(heat) == [4000.0, 0.0, -800.0]
 
 
 def test_every_component_with_a_ratio_output_names_its_powers() -> None:

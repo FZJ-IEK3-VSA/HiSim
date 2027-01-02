@@ -461,12 +461,15 @@ def test_house(
     domestic_hot_water_heatpump_grid_consumption_kpi_in_kilowatt_hour = finder.value(
         building=building_label, tag="Energy Management System", name="Domestic hot water heat pump electricity from grid"
     )
+    battery_grid_consumption_kpi_in_kilowatt_hour = finder.value(
+        building=building_label, tag="Energy Management System", name="Battery electricity from grid"
+    )
 
     sum_component_grid_consumptions_in_kilowatt_hour = (
         residents_grid_consumption_kpi_in_kilowatt_hour
         + space_heating_heatpump_grid_consumption_kpi_in_kilowatt_hour
         + domestic_hot_water_heatpump_grid_consumption_kpi_in_kilowatt_hour
-        - battery_discharging_energy_in_kilowatt_hour
+        + battery_grid_consumption_kpi_in_kilowatt_hour
     )
 
     print("occupancy grid consumption ", residents_grid_consumption_kpi_in_kilowatt_hour)
@@ -534,9 +537,9 @@ def test_house(
         rtol=0.05,
     )
     np.testing.assert_allclose(
-        electricity_from_grid_kpi_in_kilowatt_hour,
+        ems_grid_consumption_in_kilowatt_hour,
         sum_component_grid_consumptions_in_kilowatt_hour,
-        rtol=0.05,
+        rtol=1e-6,
     )
 
     # Test grid injection
@@ -670,9 +673,12 @@ def test_the_kpi_block_finds_a_dispatch_port_that_is_not_named_after_a_class() -
     )
     assert "LpgHousehold" not in dispatch_output.field_name
     residents_output = _wire_measured_participant(manager, "Household", lt.ComponentType.RESIDENTS, 1)
-    results = pd.DataFrame({dispatch_output.field_name: [-1000.0, -1000.0]})
+    manager.total_electricity_to_or_from_grid.global_index = 1
+    results = pd.DataFrame({dispatch_output.field_name: [-1000.0, -1000.0], "balance": [-1000.0, -1000.0]})
 
-    kpi_entries = manager.component_kpi_entries(all_outputs=[dispatch_output], postprocessing_results=results)
+    kpi_entries = manager.component_kpi_entries(
+        all_outputs=[dispatch_output, manager.total_electricity_to_or_from_grid], postprocessing_results=results
+    )
 
     assert [entry.name for entry in kpi_entries] == ["Residents' electricity consumption from grid"]
     expected_source = KpiSource.for_component(residents_output.component_id, DisplayConfig(pretty_name="Residents"))
@@ -1722,9 +1728,13 @@ class TestHoldUnderForcedConvergence:
             battery_power_in_watt=-200.0,
             forced=False,
         )
-        results = pd.DataFrame({house.space_heating_signal.field_name: [-500.0, -1000.0]})
+        balance = house.manager.total_electricity_to_or_from_grid
+        balance.global_index = 1
+        results = pd.DataFrame({house.space_heating_signal.field_name: [-500.0, -1000.0], "balance": [-500.0, -1000.0]})
 
-        entries = house.manager.component_kpi_entries(all_outputs=[house.space_heating_signal], postprocessing_results=results)
+        entries = house.manager.component_kpi_entries(
+            all_outputs=[house.space_heating_signal, balance], postprocessing_results=results
+        )
 
         grid_share = [entry for entry in entries if entry.name == "Space heating heat pump electricity from grid"]
         assert len(grid_share) == 1
@@ -2009,83 +2019,6 @@ def test_the_car_is_offered_the_surplus_before_its_own_charging() -> None:
     assert left_after_car_in_watt == 0.0
     assert stsv.values[heat_pump_signal.global_index] == -2000.0
     assert left_after_heat_pump_in_watt == -2000.0
-
-
-@pytest.mark.base
-def test_the_car_takes_from_the_grid_what_its_draw_exceeds_the_offer_by() -> None:
-    """Catches the car's grid KPI booked from the offer's sign, as for the consumers that get a remainder.
-
-    Offered 3,000 W and drawing 11,000 W the car takes 8,000 W from the grid; offered 5,000 W and drawing 4,000 W
-    it takes nothing; offered a deficit of -2,000 W and drawing 11,000 W it takes all 11,000 W.
-    """
-    grid_draw_in_watt = (
-        controller_l2_energy_management_system.L2GenericEnergyManagementSystem.offered_participant_grid_draw_in_watt(
-            surplus_offered_in_watt=pd.Series([3000.0, 5000.0, -2000.0, 0.0]),
-            realized_draw_in_watt=pd.Series([11000.0, 4000.0, 11000.0, 0.0]),
-        )
-    )
-
-    assert grid_draw_in_watt.tolist() == [8000.0, 0.0, 11000.0, 0.0]
-    with pytest.raises(ValueError, match="same steps"):
-        controller_l2_energy_management_system.L2GenericEnergyManagementSystem.offered_participant_grid_draw_in_watt(
-            surplus_offered_in_watt=pd.Series([1.0]), realized_draw_in_watt=pd.Series([1.0, 2.0])
-        )
-
-
-@pytest.mark.base
-def test_the_car_grid_kpi_reads_the_draw_beside_the_offer() -> None:
-    """Catches the car's grid KPI computed from the offer alone.
-
-    Over two 15-minute steps the car is offered 3,000 W and -1,000 W and draws 11,000 W in both: 8,000 W and
-    11,000 W from the grid, 4.75 kWh. The negative part of the offer alone would book 0.25 kWh.
-    """
-    manager = _energy_manager()
-    dispatch_output = manager.add_component_output(
-        source_output_name="DispatchToL1EVChargeControl_1_",
-        source_tags=[lt.ComponentType.CAR_BATTERY, lt.InandOutputType.ELECTRICITY_TARGET],
-        source_weight=5,
-        source_load_type=lt.LoadTypes.ELECTRICITY,
-        source_unit=lt.Units.WATT,
-        output_description="Surplus offered to the car. ",
-    )
-    car_output = _wire_measured_participant(manager, "L1EVChargeControl_1", lt.ComponentType.CAR_BATTERY, 5)
-    # The draw's column comes before the offer's, so the KPI finds it by the draw's own global index, not by its
-    # place beside the offer.
-    car_output.global_index = 0
-    dispatch_output.global_index = 1
-    results = pd.DataFrame({car_output.field_name: [11000.0, 11000.0], dispatch_output.field_name: [3000.0, -1000.0]})
-
-    kpi_entries = manager.component_kpi_entries(
-        all_outputs=[car_output, dispatch_output], postprocessing_results=results
-    )
-
-    car_entries = [entry for entry in kpi_entries if entry.name == "Electric car electricity consumption from grid"]
-    assert len(car_entries) == 1
-    assert car_entries[0].value == pytest.approx(4.75)
-
-
-@pytest.mark.base
-def test_the_car_grid_kpi_refuses_a_draw_without_its_column() -> None:
-    """Catches the car's grid KPI reading another column for a draw output that was never registered.
-
-    An unregistered output keeps the global index -1, which would read the last result column without a word.
-    """
-    manager = _energy_manager()
-    dispatch_output = manager.add_component_output(
-        source_output_name="DispatchToL1EVChargeControl_1_",
-        source_tags=[lt.ComponentType.CAR_BATTERY, lt.InandOutputType.ELECTRICITY_TARGET],
-        source_weight=5,
-        source_load_type=lt.LoadTypes.ELECTRICITY,
-        source_unit=lt.Units.WATT,
-        output_description="Surplus offered to the car. ",
-    )
-    car_output = _wire_measured_participant(manager, "L1EVChargeControl_1", lt.ComponentType.CAR_BATTERY, 5)
-    car_output.global_index = -1
-    dispatch_output.global_index = 0
-    results = pd.DataFrame({dispatch_output.field_name: [3000.0, -1000.0]})
-
-    with pytest.raises(ValueError, match="global index"):
-        manager.component_kpi_entries(all_outputs=[dispatch_output], postprocessing_results=results)
 
 
 @pytest.mark.base

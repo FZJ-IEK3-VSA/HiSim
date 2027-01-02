@@ -17,6 +17,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import component as cp, dynamic_component, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput
+from hisim.components.controller_l2_energy_management_grid_shares import GridShares
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.config.channels import DispatchRule, DynamicConnectionChannel
 from hisim.contracts.cost_facts import CostRelevance
@@ -57,7 +58,7 @@ class EMSConfig(ConfigBase):
     #: Whether the manager sends set-temperature raises and heat-pump PV-mode power targets on PV surplus
     #: (owner decisions 2026-11-08 and 2026-12-10). When False, the manager still sums ports for its own balance,
     #: offers the surplus to the battery's L1 controller and the car, and publishes the grid balance and the
-    #: consumers' grid shares, but sends no incentive signals. All presets leave it on.
+    #: consumers' uncovered draws, but sends no incentive signals. All presets leave it on.
     incentive_signals_are_on: bool = True
 
     def __post_init__(self) -> None:
@@ -1007,16 +1008,16 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         Subtracts the electricity consumption signal of the component from the previous iteration,
         and sends updated signal back.
         This function controls how surplus electricity is distributed and how much of each components'
-        electricity need is covered onsite or from grid.
+        electricity need is covered by generation.
 
         The signal a participant gets depends on what it does with it. The house battery decides its power from
         the signal, and so does an electric car at or above its set point; below it the car charges at full
         station power whatever it is offered. Both get the surplus offered to them, before their own share is
-        subtracted. Every other consumer gets what is left after its own consumption, negative for the part it
-        takes from the grid; that signal only books the consumer's grid share. For example, with 3,000 W of
-        surplus left, a car above its set point is offered 3,000 W, charges at 3,000 W and leaves 0 W; a heat
-        pump after it that draws 2,000 W is then sent 0 - 2,000 = -2,000 W, the 2,000 W it takes from the grid,
-        and leaves -2,000 W.
+        subtracted. Every other consumer gets what is left after its own consumption, negative for the part that
+        generation does not cover and the battery or the grid delivers; that signal only books this part. For
+        example, with 3,000 W of surplus left, a car above its set point is offered 3,000 W, charges at 3,000 W and
+        leaves 0 W; a heat pump after it that draws 2,000 W is then sent 0 - 2,000 = -2,000 W, the 2,000 W that
+        generation does not cover, and leaves -2,000 W.
 
         Why the car gets the offer: at or above its set point its charge controller charges with the signal. Sent
         the surplus left after its own charging, it would answer every pass with that remainder, the next pass
@@ -1069,9 +1070,9 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                 # if this value is 0, all electricity demand from this consumer could be covered exactly from surplus energy
                 # if this value is positive, all electricity demand from this consumer could be covered from surplus energy and there is even surplus energy left
                 # if this value is negative in (0, -electricity_demand): then only parts of the electricity demand from the consumer could be covered from surplus energy
-                # if this value is equal to -electrcity demand: no surplus energy was available and electricty demand from the consumer was totally taken from grid
+                # if this value is equal to -electrcity demand: no surplus energy was available and the demand of the consumer is left to the battery and the grid
                 stsv.set_output_value(output=current_output, value=available_surplus_electricity_in_watt)
-            # otherwise all of the component's consumption is taken from grid
+            # otherwise all of the component's consumption is left to the battery and the grid
             else:
                 stsv.set_output_value(
                     output=current_output, value=-electricity_demand_from_current_input_component_in_watt
@@ -1610,7 +1611,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         """Distribute the surplus, publish the grid balance, and decide the set-temperature raise.
 
         Every pass distributes the surplus from the realized values: the offers to the battery and the car, the grid
-        balance, the total consumption, the district pass-through and the consumers' grid shares. The set-temperature
+        balance, the total consumption, the district pass-through and the consumers' uncovered draws. The set-temperature
         raise, the manager's one on/off decision, is taken only in an unforced pass (:meth:`decide_raise`): under
         ``force_convergence`` its three modifiers and the heat pump's power target keep the values of the last unforced
         pass, and the end-of-step state keeps that pass's decision (:class:`EMSState`). For example, if the last unforced pass raises with 300 W of surplus and the first
@@ -1620,7 +1621,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         With ``incentive_signals_are_on`` false the manager decides no raise at all: every pass, forced or not,
         publishes zero modifiers and a zero power target, keeps its state unraised, and publishes 1 on
         ``SurplusControlIsOff``. The offers, the grid balance, the total consumption, the district pass-through and
-        the consumers' grid shares are computed by the same dispatch rule unchanged.
+        the consumers' uncovered draws are computed by the same dispatch rule unchanged.
 
         The offers are not held: the battery's power follows the surplus continuously within its limits, so it has no
         edge to flip across, and holding its offer would let it charge from the grid on a surplus that is gone. Its
@@ -1680,33 +1681,11 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             self.total_electricity_consumption_channel,
             consumption_uncontrolled_in_watt + consumption_ems_controlled_in_watt,
         )
-        """
-        elif self.strategy == "seasonal_storage":
-            self.seasonal_storage(delta_demand=delta_demand, stsv=stsv)
-        elif self.strategy == "peak_shaving_into_grid":
-            self.peak_shaving_into_grid(delta_demand=delta_demand, limit_to_shave=limit_to_shave,stsv=stsv)
-        elif self.strategy == "peak_shaving_from_grid":
-            self.peak_shaving_from_grid(delta_demand=delta_demand, limit_to_shave=limit_to_shave,stsv=stsv)
-        """
-
-        # HEAT #
-        # If comftortable temperature of building is to low heat with WarmWaterStorage the building
-        # Solution with Control Signal Residence
-        # not perfect solution!
-        """
-        if self.temperature_residence<self.min_comfortable_temperature_residence:
-            #heat
-            #here has to be added how "strong" HeatingWater Storage can be discharged
-            #Working with upper boarder?
-        elif self.temperature_residence > self.max_comfortable_temperature_residence:
-            #cool
-        elif self.temperature_residence>self.min_comfortable_temperature_residence and self.temperature_residence<self.max_comfortable_temperature_residence:
-        """
 
     def dispatch_target_component_type(self, field_name: str) -> Optional[lt.ComponentType]:
         """Reports which kind of participant one of this controller's outputs dispatches to.
 
-        The KPIs below are each the grid share of one participant's dispatch, so they have to be
+        The KPIs below are each the grid share of one participant, so they have to be
         able to tell the dispatch targets apart. A target's *name* cannot do that: it is chosen by
         whoever wired the participant in, and the two wiring paths choose differently — a Python
         setup passes a prefix it builds from the source class name, while an energy-system file
@@ -1816,38 +1795,34 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             participant_output.component_id, cast(DisplayConfig, participant_output.display_config)
         )
 
-    @staticmethod
-    def offered_participant_grid_draw_in_watt(
-        surplus_offered_in_watt: pd.Series, realized_draw_in_watt: pd.Series
+    def unsteered_uncovered_draw_in_watt(
+        self, all_outputs: List[ComponentOutput], postprocessing_results: pd.DataFrame
     ) -> pd.Series:
-        """Return what a participant that is offered the surplus takes from the grid, per step, in W.
+        """Return what generation left uncovered of the loads the manager only measures, per step, in W.
 
-        A participant offered the surplus (the electric car) covers its draw from the offer as far as the offer
-        reaches, and takes the rest from the grid. A negative offer is a deficit and covers nothing. For example,
-        an offer of 3,000 W and a draw of 11,000 W give 8,000 W from the grid; an offer of 5,000 W and a draw of
-        4,000 W give 0 W; an offer of -2,000 W and a draw of 11,000 W give 11,000 W.
-
-        Why: the car's dispatch signal is the surplus offered to it, not what is left after it, so its negative part
-        is no longer its grid share, as it is for the other consumers.
+        They come first: generation covers them before any ranked participant. For example, an air conditioner drawing
+        800 W beside 500 W of solar power leaves 300 W uncovered.
 
         Args:
-            surplus_offered_in_watt: The surplus offered to the participant in every step, in W.
-            realized_draw_in_watt: The participant's realized draw in every step, in W, zero or positive.
+            all_outputs: Every output of the simulation.
+            postprocessing_results: The result time series, column-aligned with ``all_outputs``.
 
         Returns:
-            The participant's draw from the grid in every step, in W, zero or positive.
+            The uncovered draw of these loads together in every step, in W, zero or positive.
 
         Raises:
-            ValueError: If the two series differ in length.
+            ValueError: If one of the inputs is fed by an output without a result column.
         """
-        if len(surplus_offered_in_watt) != len(realized_draw_in_watt):
-            raise ValueError(
-                f"The offer ({len(surplus_offered_in_watt)} steps) and the realized draw "
-                f"({len(realized_draw_in_watt)} steps) must cover the same steps."
-            )
-        offer_in_watt = surplus_offered_in_watt.to_numpy(dtype=float).clip(min=0.0)
-        draw_in_watt = realized_draw_in_watt.to_numpy(dtype=float)
-        return pd.Series((draw_in_watt - offer_in_watt).clip(min=0.0), index=surplus_offered_in_watt.index)
+        surplus_in_watt = GridShares.result_column_in_watt(
+            self.electricity_to_building_from_district_output, all_outputs, postprocessing_results
+        )
+        for inputs, sign in ((self.production_inputs, 1.0), (self.consumption_uncontrolled_inputs, -1.0)):
+            for measuring_input in inputs:
+                source_output = cast(ComponentOutput, measuring_input.source_output)
+                surplus_in_watt = surplus_in_watt + sign * GridShares.result_column_in_watt(
+                    source_output, all_outputs, postprocessing_results
+                )
+        return (-surplus_in_watt).clip(lower=0.0)
 
     def get_component_kpi_entries(
         self,
@@ -1856,15 +1831,17 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     ) -> List[KpiEntry]:
         """Calculates KPIs for the respective component and return all KPI entries as list.
 
-        The grid share of each participant's dispatch is reported on behalf of that participant
-        and carries its source (:meth:`dispatch_target_kpi_source`); the priorities are the
-        manager's own.
+        Each load's electricity from the grid is its share of the manager's grid import (:class:`GridShares`), so the
+        KPIs of all loads add up to that import. The battery is such a load while it draws standby power or charges
+        from the grid. The loads the manager only measures share one KPI.
+
+        A participant's KPI is reported on its behalf and carries its source (:meth:`dispatch_target_kpi_source`);
+        the KPI of the measured loads and the priorities are the manager's own.
         """
-        # What each participant draws from the grid, keyed by the component type its electricity
-        # target carries — the same key the dispatch itself steers by — and not by the class name
-        # one of the two wiring paths happens to spell into the port's name. The value is the KPI's
-        # name; the entry is reported on behalf of the participant, whose source is read off the
-        # input the dispatch is paired with (dispatch_target_kpi_source).
+        # The KPI's name by the component type the participant's electricity target carries — the same key the
+        # dispatch itself steers by — and not by the class name one of the two wiring paths happens to spell into
+        # the port's name.
+        other_loads_kpi_name = "Other loads' electricity from grid"
         kpi_by_dispatch_target = {
             lt.ComponentType.HEAT_PUMP_BUILDING: "Space heating heat pump electricity from grid",
             lt.ComponentType.HEAT_PUMP_DHW: "Domestic hot water heat pump electricity from grid",
@@ -1873,55 +1850,57 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             lt.ComponentType.ELECTRIC_HEATING_DHW: "Domestic hot water electric heater electricity from grid",
             lt.ComponentType.SOLAR_THERMAL_SYSTEM: "Domestic hot water solar thermal system electricity from grid",
             lt.ComponentType.CAR_BATTERY: "Electric car electricity consumption from grid",
+            lt.ComponentType.BATTERY: "Battery electricity from grid",
         }
 
-        list_of_kpi_entries: List[KpiEntry] = []
+        names_and_sources: List[Tuple[str, Optional[KpiSource]]] = []
+        uncovered_draws_in_watt: List[pd.Series] = []
         for index, output in enumerate(all_outputs):
             if output.component_name != self.component_name or output.unit != lt.Units.WATT:
                 continue
             dispatch_target = self.dispatch_target_component_type(output.field_name)
-            if dispatch_target is None or dispatch_target not in kpi_by_dispatch_target:
+            if dispatch_target in (None, lt.ComponentType.CHP, lt.ComponentType.FUEL_CELL):
                 continue
-            kpi_name = kpi_by_dispatch_target[dispatch_target]
-
-            if dispatch_target == lt.ComponentType.CAR_BATTERY:
-                # The car is offered the surplus; it takes from the grid what its draw exceeds the offer by.
-                # The draw's column is its global index, its position in all_outputs; an output that was never
-                # registered there (global index -1) would read another column without a word.
+            signal_in_watt = postprocessing_results.iloc[:, index]
+            if dispatch_target in (lt.ComponentType.CAR_BATTERY, lt.ComponentType.BATTERY):
+                # Both are offered the surplus; what their draw exceeds the offer by is not covered by generation.
                 draw_output = cast(ComponentOutput, self.dispatch_measuring_input(output.field_name).source_output)
-                if not (
-                    0 <= draw_output.global_index < len(all_outputs)
-                    and all_outputs[draw_output.global_index] is draw_output
-                ):
-                    raise ValueError(
-                        f"The car's draw {draw_output.full_name} is not at its global index "
-                        f"{draw_output.global_index} in the outputs, so its result column is unknown."
-                    )
-                electricity_from_grid_in_watt_series = self.offered_participant_grid_draw_in_watt(
-                    surplus_offered_in_watt=postprocessing_results.iloc[:, index],
-                    realized_draw_in_watt=postprocessing_results.iloc[:, draw_output.global_index],
+                uncovered_draw_in_watt = GridShares.offered_participant_uncovered_draw_in_watt(
+                    surplus_offered_in_watt=signal_in_watt,
+                    realized_draw_in_watt=GridShares.result_column_in_watt(draw_output, all_outputs, postprocessing_results),
                 )
             else:
-                # A negative dispatch is what the participant had to take from the grid.
-                electricity_from_grid_in_watt_series = postprocessing_results.iloc[:, index].loc[
-                    postprocessing_results.iloc[:, index] < 0.0
-                ]
-            electricity_from_grid_in_kilowatt_hour = abs(
-                KpiHelperClass.compute_total_energy_from_power_timeseries(
-                    power_timeseries_in_watt=electricity_from_grid_in_watt_series,
+                # A negative dispatch is what generation did not cover of the participant's draw.
+                uncovered_draw_in_watt = (-signal_in_watt).clip(lower=0.0)
+            uncovered_draws_in_watt.append(uncovered_draw_in_watt)
+            names_and_sources.append(
+                (
+                    kpi_by_dispatch_target.get(cast(lt.ComponentType, dispatch_target), other_loads_kpi_name),
+                    self.dispatch_target_kpi_source(output.field_name),
+                )
+            )
+        if self.consumption_uncontrolled_inputs:
+            uncovered_draws_in_watt.append(self.unsteered_uncovered_draw_in_watt(all_outputs, postprocessing_results))
+            names_and_sources.append((other_loads_kpi_name, None))
+
+        shares_in_watt = GridShares.shares_of_grid_import_in_watt(
+            GridShares.result_column_in_watt(self.total_electricity_to_or_from_grid, all_outputs, postprocessing_results),
+            uncovered_draws_in_watt,
+        )
+        list_of_kpi_entries: List[KpiEntry] = [
+            KpiEntry(
+                name=kpi_name,
+                unit="kWh",
+                value=KpiHelperClass.compute_total_energy_from_power_timeseries(
+                    power_timeseries_in_watt=share_in_watt,
                     time_resolution_in_seconds=self.my_simulation_parameters.seconds_per_timestep,
-                )
+                ),
+                tag=KpiTagEnumClass.ENERGY_MANAGEMENT_SYSTEM,
+                description=self.component_name,
+                source=source,
             )
-            list_of_kpi_entries.append(
-                KpiEntry(
-                    name=kpi_name,
-                    unit="kWh",
-                    value=electricity_from_grid_in_kilowatt_hour,
-                    tag=KpiTagEnumClass.ENERGY_MANAGEMENT_SYSTEM,
-                    description=self.component_name,
-                    source=self.dispatch_target_kpi_source(output.field_name),
-                )
-            )
+            for (kpi_name, source), share_in_watt in zip(names_and_sources, shares_in_watt, strict=True)
+        ]
 
         # add all source weights to KPIs; these are the manager's own, an input of its own each,
         # so component_kpi_entries stamps the manager's source on them.

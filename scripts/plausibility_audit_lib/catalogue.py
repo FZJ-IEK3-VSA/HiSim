@@ -63,9 +63,7 @@ class Checks:
         "spurious_cooling_sankey", Family.BALANCE, Severity.P0, "hisim-audit-sankey-defrost-net-c3d4"
     )
 
-    EMS_GRID_IMPORT: ClassVar[Check] = Check(
-        "ems_grid_import_mismatch", Family.CONSISTENCY, Severity.P0, "hisim-audit-ems-grid-kpis-e5f6"
-    )
+    EMS_GRID_IMPORT: ClassVar[Check] = Check("ems_grid_import_mismatch", Family.CONSISTENCY, Severity.P0)
     BUFFER_LOSS: ClassVar[Check] = Check(
         "buffer_standby_loss_mismatch", Family.CONSISTENCY, Severity.P0, "hisim-audit-buffer-loss-sign-s9t0"
     )

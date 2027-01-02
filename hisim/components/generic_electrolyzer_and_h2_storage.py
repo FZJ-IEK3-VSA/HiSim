@@ -1,8 +1,9 @@
 """Generic electrolyzer and h2 storage module."""
 
 from dataclasses import dataclass
-from typing import Any, ClassVar, List
+from typing import Any, Callable, ClassVar, Dict, List
 
+import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim import loadtypes as lt, log
@@ -10,6 +11,7 @@ from hisim.component import ComponentInput, ComponentOutput, PhysicsComponent, S
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort
+from hisim.contracts.energy_ratio import EnergyRatio, EnergyRatioName
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 
@@ -381,6 +383,7 @@ class AdvancedElectrolyzer(PhysicsComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Electrolyzer Efficiency",
+            aggregation=lt.OutputAggregation.RATIO,
         )
         self.power_level_channel: ComponentOutput = self.add_output(
             self.component_name,
@@ -489,6 +492,12 @@ class AdvancedElectrolyzer(PhysicsComponent):
         stsv.set_output_value(self.unused_power_channel, unused_power)
         stsv.set_output_value(self.electrolyzer_efficiency_channel, electrolyzer_efficiency)
         stsv.set_output_value(self.power_level_channel, power_level)
+
+    def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:
+        """Return the hydrogen produced, by its lower heating value, and the electricity used for it."""
+        hydrogen = PhysicsConfig.get_properties_for_energy_carrier(energy_carrier=lt.LoadTypes.GREEN_HYDROGEN)
+        hydrogen_in_watt = column(self.HydrogenOutput) * hydrogen.lower_heating_value_in_joule_per_kg
+        return {EnergyRatioName.CONVERSION: EnergyRatio(hydrogen_in_watt, column(self.ElectricityRealNeeded))}
 
     def i_doublecheck(self, timestep: int, stsv: SingleTimeStepValues) -> None:
         """Doublechecks."""

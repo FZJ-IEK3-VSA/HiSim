@@ -17,6 +17,7 @@ from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValue
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, constructor, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort
+from hisim.contracts.energy_ratio import EnergyRatio, EnergyRatioName
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
@@ -534,6 +535,7 @@ class Electrolyzer(cp.PhysicsComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Current efficiency based on the efficiency curve",
+            aggregation=lt.OutputAggregation.RATIO,
         )
 
         # Total operating time
@@ -921,6 +923,11 @@ class Electrolyzer(cp.PhysicsComponent):
         stsv.set_output_value(self.total_water, self.total_water_demand)
         stsv.set_output_value(self.operating_time, self.total_operating_time)
         stsv.set_output_value(self.current_efficiency_state, current_eff)
+
+    def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:
+        """Return the hydrogen produced, by its lower heating value, and all electricity drawn, that of standby included."""
+        hydrogen_in_watt = column(self.CurrentHydrogenFlowRate) * self.HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG
+        return {EnergyRatioName.CONVERSION: EnergyRatio(hydrogen_in_watt, column(self.CurrentLoad))}
 
     def read_cumulative_totals(
         self,

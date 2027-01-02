@@ -63,9 +63,7 @@ class Checks:
         "spurious_cooling_sankey", Family.BALANCE, Severity.P0, "hisim-audit-sankey-defrost-net-c3d4"
     )
 
-    EMS_GRID_IMPORT: ClassVar[Check] = Check(
-        "ems_grid_import_mismatch", Family.CONSISTENCY, Severity.P0, "hisim-audit-ems-grid-kpis-e5f6"
-    )
+    EMS_GRID_IMPORT: ClassVar[Check] = Check("ems_grid_import_mismatch", Family.CONSISTENCY, Severity.P0)
     BUFFER_LOSS: ClassVar[Check] = Check(
         "buffer_standby_loss_mismatch", Family.CONSISTENCY, Severity.P0, "hisim-audit-buffer-loss-sign-s9t0"
     )
@@ -73,9 +71,7 @@ class Checks:
     SANKEY_PEAKS: ClassVar[Check] = Check("sankey_peak_mismatch", Family.CONSISTENCY, Severity.P0)
     KPI_PEAKS: ClassVar[Check] = Check("kpi_peak_mismatch", Family.CONSISTENCY, Severity.P0)
     COP_FROM_RESULTS: ClassVar[Check] = Check("monthly_heat_below_electricity", Family.CONSISTENCY, Severity.P0)
-    COP_OF_MONTHLY_FILE: ClassVar[Check] = Check(
-        "monthly_cop_below_one", Family.CONSISTENCY, Severity.P0, "hisim-audit-monthly-cop-spf-g7h8"
-    )
+    COP_OF_MONTHLY_FILE: ClassVar[Check] = Check("monthly_cop_below_one", Family.CONSISTENCY, Severity.P0)
     KPI_SPELLING: ClassVar[Check] = Check(
         "kpi_spelling_typo", Family.CONSISTENCY, Severity.P0, "hisim-audit-kpi-suffiency-typo-u1v2"
     )

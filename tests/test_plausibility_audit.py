@@ -160,8 +160,11 @@ class CleanHouse:
 
     @staticmethod
     def monthly() -> pd.DataFrame:
-        """Return ``all_results_monthly.csv`` of the house."""
-        return pd.DataFrame({f"{House.HEAT_PUMP} - COP [Any - -]": 4.0}, index=pd.date_range("2021-01-01", periods=12, freq="ME"))
+        """Return ``all_results_monthly.csv`` of the house; in January it heats no room and so has no factor for it."""
+        rooms = [np.nan] + [4.0] * 11
+        factors = {"PerformanceFactorSpaceHeating": rooms, "PerformanceFactorHotWater": 3.0, "PerformanceFactorCooling": np.nan}
+        columns = {f"{House.HEAT_PUMP} - {name} [Any - -]": value for name, value in factors.items()}
+        return pd.DataFrame(columns, index=pd.date_range("2021-01-01", periods=12, freq="ME"))
 
     @staticmethod
     def kpis() -> Dict[Tuple[str, str], Dict[str, Any]]:
@@ -495,6 +498,18 @@ def test_standing_pipe_water_heat_with_zero_flow_does_not_trip_emitter_differenc
     assert not no_flow_log.findings
     emitter_skips = [skip for skip in no_flow_log.skipped if skip.check_id == Checks.EMITTER_DIFFERENCE.check_id]
     assert len(emitter_skips) == 1 and "no flowing heating steps" in emitter_skips[0].reason
+
+
+@pytest.mark.base
+def test_a_month_without_a_factor_does_not_hide_a_low_one(tmp_path: Path) -> None:
+    """A month with electricity and no stated factor and one with a factor of 0.5 are both named."""
+    house = CleanHouse.build()
+    house.monthly.iloc[0] = np.nan
+    house.monthly.iloc[1] = 0.5
+    (finding,) = audit(house, tmp_path / "house").findings
+    assert finding.check_id == Checks.COP_OF_MONTHLY_FILE.check_id
+    assert "in 1 months and nothing in 1" in finding.summary
+    assert "{'2021-02': 0.5}; without a value: ['2021-01']" in finding.detail
 
 
 @pytest.mark.base

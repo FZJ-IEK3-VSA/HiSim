@@ -21,7 +21,7 @@ from tests.part_load_rigs import AllInputsRig
 
 @pytest.mark.base
 def test_hds() -> None:
-    """Catches a circuit that delivers heat outside EN 442-2 at the valve's throttled flow, or a return outside supply and room."""
+    """Catches a circuit that delivers heat outside EN 442-2 at the valve's throttled flow, or a pipe-water balance that does not close."""
     valve_commands = [(0, 0.0), (1, 0.5), (1, 1.0), (-1, 0.5), (-1, 1.0)]
     water_input_temperatures_in_celsius = [10, 15, 20, 25, 30, 40, 50]
     residence_temperature_in_celsius = 19.0
@@ -35,8 +35,19 @@ def test_hds() -> None:
                 residence_temperature_in_celsius=residence_temperature_in_celsius,
             )
             if valve_state == 0 or opening <= 0.0:
-                assert delivered_in_watt == 0.0
-                assert water_output_temperature == water_input_temperature
+                # Independent closed-form standing pipe-water free convection from 21 °C towards 19 °C over 60 s.
+                area_m2 = hds.absolute_conditioned_floor_area_in_m2
+                pipe_len = 8.8 * area_m2
+                cap = (math.pi / 4.0) * (0.016**2) * pipe_len * Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K
+                ua = 1.0 / (0.04 / (1.4 * math.pi * 0.018 * pipe_len) + 1.0 / (5.8 * area_m2))
+                a_stand = ua * 60.0 / cap
+                phi_stand = -math.expm1(-a_stand) / a_stand
+                exp_mean = residence_temperature_in_celsius + (21.0 - residence_temperature_in_celsius) * phi_stand
+                exp_end = 21.0 + (residence_temperature_in_celsius - 21.0) * a_stand * phi_stand
+                assert water_output_temperature == pytest.approx(exp_mean, rel=1e-9, abs=1e-9)
+                assert hds.state.pipe_water_temperature_in_celsius == pytest.approx(exp_end, rel=1e-9, abs=1e-9)
+                assert delivered_in_watt == pytest.approx(ua * (exp_mean - residence_temperature_in_celsius), rel=1e-9, abs=1e-9)
+                assert (exp_end - 21.0) * cap / 60.0 == pytest.approx(-delivered_in_watt, rel=1e-9, abs=1e-6)
                 continue
             is_heating = valve_state == 1
             heat_capacity_flow = (
@@ -57,13 +68,24 @@ def test_hds() -> None:
             )
             expected = capacity if is_heating else -capacity
             assert delivered_in_watt == pytest.approx(expected, rel=1e-12, abs=1e-9)
-            assert water_output_temperature == pytest.approx(water_input_temperature - delivered_in_watt / heat_capacity_flow, rel=1e-12)
+            # independent closed-form pipe-water integration from 21 °C over 60 s using test-side pipe geometry
+            pipe_length_in_meter = 8.8 * hds.absolute_conditioned_floor_area_in_m2
+            pipe_capacity_in_j_per_k = (
+                (math.pi / 4.0) * (0.016**2) * pipe_length_in_meter * Water.DENSITY_KG_PER_M3 * Water.SPECIFIC_HEAT_J_PER_KG_K
+            )
+            dt_s = 60.0
+            a = heat_capacity_flow * dt_s / pipe_capacity_in_j_per_k
+            phi = -math.expm1(-a) / a
+            t_inf_c = water_input_temperature - expected / heat_capacity_flow
+            expected_t_mean_c = t_inf_c + (21.0 - t_inf_c) * phi
+            expected_t_end_c = 21.0 + (t_inf_c - 21.0) * a * phi
+            assert water_output_temperature == pytest.approx(expected_t_mean_c, rel=1e-9, abs=1e-9)
+            assert hds.state.pipe_water_temperature_in_celsius == pytest.approx(expected_t_end_c, rel=1e-9, abs=1e-9)
+            stored_in_watt = (expected_t_end_c - 21.0) * pipe_capacity_in_j_per_k / dt_s
+            brought_in_watt = heat_capacity_flow * (water_input_temperature - water_output_temperature)
+            assert brought_in_watt == pytest.approx(delivered_in_watt + stored_in_watt, rel=1e-9, abs=1e-6)
             if excess <= 0:
                 assert delivered_in_watt == 0.0
-                assert water_output_temperature == water_input_temperature
-            else:
-                low, high = sorted((water_input_temperature, residence_temperature_in_celsius))
-                assert low <= water_output_temperature <= high
 
 
 def simulate_hds_for_valve_command(

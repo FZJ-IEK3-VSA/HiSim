@@ -22,8 +22,9 @@ store its device charges or draws from:
   modulating boiler's controller calls the rule itself and sets the control signal that lands the buffer for the whole
   step, and a fraction only below its burner's minimal power (decision 21 as amended on 2026-12-01 and 2026-12-05).
   Both kinds of store publish their end temperature without each circuit. A start-of-step store's end temperature is
-  linear in each circuit's ratio, which makes its rules exact; a step-mean store's is slightly curved, so its rule is
-  iterated.
+  linear in each circuit's heat draw (and therefore in its ratio for circuits without a pipe-water store, while a
+  distribution circuit with pipe water maps the allowed draw to its running fraction), which makes its rules exact; a
+  step-mean store's is slightly curved, so its rule is iterated.
 
 The pieces:
 
@@ -61,8 +62,8 @@ Terms:
   publishes it as an output (for example ``RequestedPartLoadRatioDhw``) and the device reads it as an input.
 * **Actual ratio**: the part-load ratio the device actually ran with in a pass. The device publishes it as an output
   (for example ``ActualPartLoadRatioDhw``) and its controller reads it as an input. It is the requested ratio while
-  the device follows its controller, the ratio that draws the power the controller allows in a pass in which the power of
-  a circuit whose store is held at its floor changed (:meth:`PartLoadCommand.requested_ratio_for_draw`), 1 when the device
+  the device follows its controller, the ratio that draws the heat the controller allows in a pass in which the draw of
+  a circuit whose store is held at its floor changed (:meth:`PartLoadCommand.draw_budget_in_watt`), 1 when the device
   itself enforces a whole-step run against its controller (a minimum running time kept inside the device, as the
   boiler's is), and 0 while it does not run.
 * **Target band**: the end-of-step temperatures the rule accepts, from the target to the target plus
@@ -421,7 +422,7 @@ class PartLoadCommand:
     A device whose controller runs it reads the requested ratio and, below 1, runs only that fraction of the step at
     full load: it publishes the averaged flow and books the ratio times its full-load heat. It reports the actual ratio
     it ran with as an output, a port quantity its controller reads: the requested ratio while it follows its
-    controller, the ratio of :meth:`requested_ratio_for_draw` in a pass in which the power of a circuit whose store is
+    controller, the ratio that draws :meth:`draw_budget_in_watt` in a pass in which the draw of a circuit whose store is
     held at its floor changed, 1 for a run it enforces itself against its controller (a minimum running time kept inside the device,
     which runs the whole step), and 0 while it does not run.
 
@@ -496,80 +497,89 @@ class PartLoadCommand:
             PartLoadRule.validated_ratio(actual_ratio, f"{self.actual_ratio_channel.full_name} (actual ratio)"),
         )
 
-    def requested_ratio_for_draw(
-        self,
-        stsv: SingleTimeStepValues,
+    @staticmethod
+    def draw_budget_in_watt(
         *,
-        whole_step_power_in_watt: float,
-        previous_power_in_watt: float,
+        requested_ratio: float,
+        previous_draw_in_watt: float,
         previous_actual_ratio: float,
         inlet_temperature_in_celsius: float,
         previous_inlet_temperature_in_celsius: float,
         force_convergence: bool,
-    ) -> float:
-        """Return the ratio a circuit runs that draws from a store held at its floor and whose power may have changed.
+    ) -> Optional[float]:
+        """Return the heat a circuit whose store is held at its floor may draw in this pass, in W as a mean over the step.
 
-        The controller finds a requested ratio between 0 and 1 from the store's fall in the previous pass, so the power
-        it allows is ``requested_ratio * previous_power / previous_actual_ratio``. A circuit that would now deliver
-        another power, usually because its valve moved, meets the allowed power with another ratio than the requested
-        one, and running that ratio at once saves the pass in which the controller would correct it. For example, a
-        circuit that delivered 3200 W with a ratio of 0.8 and is now asked for 0.75 may deliver 3000 W; if its valve
-        opened to 5000 W for the whole step, it runs 0.6 of the step. In a settled step nothing moved, and the ratio is
-        the requested one.
+        The controller finds a requested ratio between 0 and 1 from the store's fall in the previous pass, so the draw
+        it allows is ``requested_ratio * previous_draw / previous_actual_ratio``. A circuit that would now draw another
+        heat, usually because its valve moved, meets the allowed draw with another ratio than the requested one, and
+        running that ratio at once saves the pass in which the controller would correct it. For example, a circuit that
+        drew 3200 W with a ratio of 0.8 and is now asked for 0.75 may draw 3000 W; if its valve opened to 5000 W for the
+        whole step, it runs the fraction that draws 3000 W (0.6 when pipe-water storage is unchanged, less while warming
+        cold pipe water, more while cooling warm pipe water). In a settled step nothing moved, and the draw is the one
+        of the requested ratio.
 
         In the first pass of a step the previous pass is the last one of the step before, for the controller's request as
         for the three previous values: all four describe the same draw, and the passes that follow replace them.
 
-        The requested ratio holds as it is
-
-        * at 0 and at 1: a ratio of 1 only says that the store allowed the whole previous draw, not how much more, so
-          the controller limits a larger draw in the next pass. Holding the previous draw instead would keep a circuit
-          that ran a fraction at it, also where the store now allows the whole step;
-        * in a forced pass, in which the valve is held and the controller still limits the ratio to the store's floor;
-        * when the inlet temperature moved since the previous pass by more than the simulator takes for unchanged
-          (:attr:`~hisim.component.SingleTimeStepValues.CONVERGENCE_THRESHOLD`), since the previous power then belongs to
-          another supply. A store whose supply temperature moves with the draw, as a layered tank's does, seldom gets
-          further;
-        * when the circuit delivers no heat to the building in this pass or delivered none in the previous one.
-
         Args:
-            stsv: The step's values, to read the requested ratio from.
-            whole_step_power_in_watt: What the circuit would deliver in this pass if it ran the whole step, in W.
-            previous_power_in_watt: What the circuit delivered in the previous pass with its actual ratio, in W as a
-                mean over the step.
+            requested_ratio: The requested part-load ratio from the controller in this pass, from 0 to 1.
+            previous_draw_in_watt: What the circuit drew from the store in the previous pass with its actual ratio, in W as
+                a mean over the step: the heat it delivered and the heat its own water stored, finite.
             previous_actual_ratio: The ratio the circuit ran in the previous pass, from 0 to 1.
-            inlet_temperature_in_celsius: The circuit's inlet temperature in this pass, in °C.
-            previous_inlet_temperature_in_celsius: The circuit's inlet temperature in the previous pass, in °C.
+            inlet_temperature_in_celsius: The circuit's inlet temperature in this pass, in °C, finite.
+            previous_inlet_temperature_in_celsius: The circuit's inlet temperature in the previous pass, in °C, finite.
             force_convergence: Whether the simulator forces the step to converge.
 
         Returns:
-            The ratio to run, from 0 to 1; NaN if a power is, which :meth:`publish_actual_ratio` refuses.
+            The finite positive draw the controller allows in W; or None where the requested ratio holds as it is
+
+            * at 0 and at 1: a ratio of 1 only says that the store allowed the whole previous draw, not how much more, so
+              the controller limits a larger draw in the next pass. Holding the previous draw instead would keep a circuit
+              that ran a fraction at it, also where the store now allows the whole step;
+            * in a forced pass, in which the valve is held and the controller still limits the ratio to the store's floor;
+            * when the inlet temperature moved since the previous pass by more than the simulator takes for unchanged
+              (:attr:`~hisim.component.SingleTimeStepValues.CONVERGENCE_THRESHOLD`), since the previous draw then belongs to
+              another supply. A store whose supply temperature moves with the draw, as a layered tank's does, seldom gets
+              further;
+            * after a pass in which the circuit drew nothing or gave heat back.
 
         Raises:
-            ValueError: If the controller sent a ratio outside [0, 1].
+            ValueError: If ``requested_ratio`` or ``previous_actual_ratio`` lies outside [0, 1], or if
+                ``previous_draw_in_watt``, ``inlet_temperature_in_celsius`` or
+                ``previous_inlet_temperature_in_celsius`` is not finite.
         """
-        requested_ratio = self.requested_ratio(stsv)
-        if force_convergence or not 0.0 < requested_ratio < 1.0:
-            return requested_ratio
+        validated_requested_ratio = PartLoadRule.validated_ratio(requested_ratio, "The requested part-load ratio")
+        validated_previous_ratio = PartLoadRule.validated_ratio(previous_actual_ratio, "The previous actual part-load ratio")
+        if not -math.inf < previous_draw_in_watt < math.inf:
+            raise ValueError(f"previous_draw_in_watt must be finite, got {previous_draw_in_watt!r}.")
+        if not (-math.inf < inlet_temperature_in_celsius < math.inf and -math.inf < previous_inlet_temperature_in_celsius < math.inf):
+            raise ValueError(
+                "inlet temperatures must be finite, got "
+                f"inlet={inlet_temperature_in_celsius!r}, previous_inlet={previous_inlet_temperature_in_celsius!r}."
+            )
+        if force_convergence or not 0.0 < validated_requested_ratio < 1.0:
+            return None
         inlet_change_in_kelvin = abs(inlet_temperature_in_celsius - previous_inlet_temperature_in_celsius)
-        if inlet_change_in_kelvin > SingleTimeStepValues.CONVERGENCE_THRESHOLD:
-            return requested_ratio
-        if whole_step_power_in_watt <= 0.0 or previous_power_in_watt <= 0.0 or previous_actual_ratio <= 0.0:
-            return requested_ratio
-        # the ratio comes first in min(), which returns its first argument when that is NaN
-        return min(requested_ratio * (previous_power_in_watt / previous_actual_ratio) / whole_step_power_in_watt, 1.0)
+        if not inlet_change_in_kelvin <= SingleTimeStepValues.CONVERGENCE_THRESHOLD:
+            return None
+        if not previous_draw_in_watt > 0.0 or not validated_previous_ratio > 0.0:
+            return None
+        return validated_requested_ratio * previous_draw_in_watt / validated_previous_ratio
 
 
 class StartOfStepPartLoadRule:
     """The exact part-load rules for a circuit end of a start-of-step store: one that raises it, one that lowers it.
 
     A start-of-step store (:meth:`hisim.components.simple_water_storage.SimpleHotWaterStorage.start_of_step_node_step`)
-    books every circuit on its start temperature, so a circuit that runs a fraction ``r`` of the step changes the
-    store's end temperature by exactly ``r`` times what the whole step would. The store publishes its end temperature
-    ``T_end`` and, per circuit, its end temperature without that circuit ``T_wo``; with the actual ratio the circuit
-    ran, ``r_actual``, the end temperature at any ratio follows, ``T_wo + r (T_end − T_wo) / r_actual``. The rules solve
-    this line for the requested ratio, so it lands in one pass; :class:`PartLoadRule` draws the same line through the end
-    temperatures of a step-mean store, whose rise flattens with the ratio, and needs a few passes.
+    books every circuit on its start temperature, so the store's end temperature is linear in each circuit's heat draw.
+    For circuits without a pipe-water store, heat draw is linear in the running fraction ``r``, so with the store's end
+    temperature ``T_end``, its end temperature without that circuit ``T_wo`` and the actual ratio ``r_actual``, the end
+    temperature at any ratio follows ``T_wo + r (T_end − T_wo) / r_actual`` and solving this line lands in one pass.
+    For a distribution circuit with pipe water, the same ratio line defines the allowed heat draw, which the circuit
+    maps to its running fraction through :meth:`PartLoadCommand.draw_budget_in_watt` and
+    :meth:`hisim.components.pipe_water_node.PipeWaterNode.running_fraction_for_draw` so it still lands on the store aim.
+    :class:`PartLoadRule` draws the same line through the end temperatures of a step-mean store, whose rise flattens
+    with the ratio, and needs a few passes.
 
     * :meth:`raising_signal_and_ratio`, for a generator: the control signal and the requested ratio that end the store
       at the aim, the middle of the target band. The store's rise follows the generator's signal-step, its signal

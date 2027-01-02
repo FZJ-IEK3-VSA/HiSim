@@ -1,11 +1,11 @@
-"""Standing pipe-water free convection in bufferless heat distribution chains."""
+"""The pipe water of the heat distribution system: standing, starting, and giving heat back to a colder buffer."""
 
 from __future__ import annotations
 
 import json
 import math
 from pathlib import Path
-from typing import Any, ClassVar, Dict, Tuple
+from typing import Any, ClassVar, Dict, Mapping, Tuple
 
 import numpy as np
 import pytest
@@ -15,7 +15,7 @@ from hisim.calculation_scope import CalculationScope
 from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.pipe_water_node import PipeWaterNode, PipeWaterStep
 from hisim.energy_system.executor import SimulationParametersReader, build_energy_system
-from hisim.hydronics import UnitConversion
+from hisim.hydronics import UnitConversion, Water
 from tests.test_heat_distribution_mixing import NonPumpingRig
 from tests.test_heat_distribution_pump import HdsRig
 
@@ -117,9 +117,9 @@ def test_standing_water_without_an_exchange_keeps_its_temperature(conductance_w_
 
 
 @pytest.mark.base
-def test_bufferless_hds_emits_stored_pipe_heat_monotonically_while_pump_stands_and_closes_balance() -> None:
+def test_the_circuit_emits_stored_pipe_heat_monotonically_while_pump_stands_and_closes_balance() -> None:
     """After heating warms the pipe water, shutting the valve emits decaying heat through ThermalPowerDelivered."""
-    rig = HdsRig(False, seconds_per_timestep=900)
+    rig = HdsRig(seconds_per_timestep=900)
     # Warm the pipe water above room temperature with a heating step.
     warm = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert warm[HeatDistribution.WaterMassFlowHDS] > 0.0
@@ -146,8 +146,8 @@ def test_bufferless_hds_emits_stored_pipe_heat_monotonically_while_pump_stands_a
 
 
 @pytest.mark.base
-def test_non_pumping_bufferless_hds_decays_when_generator_flow_stops() -> None:
-    """A bufferless circuit whose generator stops pumping also emits standing pipe heat and closes per step."""
+def test_a_circuit_without_its_own_pump_decays_when_generator_flow_stops() -> None:
+    """A circuit whose generator stops pumping also emits standing pipe heat and closes per step."""
     rig = NonPumpingRig()
     rig.step(supply_in_celsius=35.0, flow_in_kg_per_second=0.27, timestep=0)
     t_after_heat = rig.hds.state.pipe_water_temperature_in_celsius
@@ -165,7 +165,7 @@ def test_non_pumping_bufferless_hds_decays_when_generator_flow_stops() -> None:
 @pytest.mark.parametrize("cooling_enabled", [True, False])
 def test_cold_standing_pipe_water_takes_heat_from_the_room_only_where_cooling_is_enabled(cooling_enabled: bool) -> None:
     """Catches a circuit that ignores its cooling setting while its pump stands: the pipe water of 21 °C stands in a room of 24 °C."""
-    rig = HdsRig(is_behind_buffer=False, cooling_enabled=cooling_enabled)
+    rig = HdsRig(cooling_enabled=cooling_enabled)
     stand = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=24.0).outputs
     drawn_w = stand[HeatDistribution.HeatDrawnForCoolingInWatt]
     assert stand[HeatDistribution.WaterMassFlowHDS] == stand[HeatDistribution.HeatDeliveredInWatt] == 0.0
@@ -175,15 +175,52 @@ def test_cold_standing_pipe_water_takes_heat_from_the_room_only_where_cooling_is
 
 
 @pytest.mark.base
-def test_buffered_hds_is_unaffected_while_pump_stands() -> None:
-    """A circuit behind a buffer has no pipe-water node and emits 0 W when the valve is shut."""
-    rig = HdsRig(True, seconds_per_timestep=900)
-    rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
-    stand = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
-    assert stand[HeatDistribution.WaterMassFlowHDS] == 0.0
-    assert stand[HeatDistribution.ThermalPowerDelivered] == 0.0
-    assert stand[HeatDistribution.HeatDeliveredInWatt] == 0.0
-    assert stand[HeatDistribution.HeatDrawnForCoolingInWatt] == 0.0
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_the_first_step_after_a_long_standstill_warms_the_pipe_water(seconds_per_timestep: int) -> None:
+    """Catches a pump start whose heat for the cold pipe water is missing in what the buffer or generator books.
+
+    After a day of standstill at 60 s or 900 s steps the pipe water has the room's 20 °C. The first step brings heat
+    for the rooms and for the pipe water; the pipe water's share falls from step to step.
+    """
+    rig = HdsRig(seconds_per_timestep=seconds_per_timestep)
+    for _ in range(86400 // seconds_per_timestep):
+        rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0)
+    assert rig.hds.state.pipe_water_temperature_in_celsius == pytest.approx(20.0, abs=1e-9)
+    stored_in_watt = []
+    for _ in range(3):
+        outputs = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
+        stored_in_watt.append(outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater] * 3600.0 / seconds_per_timestep)
+        assert heat_brought_in_watt(outputs) == pytest.approx(outputs[HeatDistribution.ThermalPowerDelivered] + stored_in_watt[-1])
+    assert stored_in_watt[0] > stored_in_watt[1] > stored_in_watt[2] > 0.0
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("seconds_per_timestep", [60, 900])
+def test_a_pump_start_on_a_colder_buffer_gives_back_only_the_pipe_water_s_heat(seconds_per_timestep: int) -> None:
+    """Catches a pump start that loses the heat the pipe water gives back, or takes heat from the rooms for it.
+
+    After a warm evening in June the pipe water stands at 18.96 °C and the buffer, which lost heat to its surroundings, at
+    18.45 °C; the room is at 19.11 °C. The pump starts before the buffer is charged: heat flows from the pipe water into
+    the buffer, none from the room. With the buffer charged to 28.84 °C the next step heats again.
+    """
+    rig = HdsRig(seconds_per_timestep=seconds_per_timestep)
+    rig.hds.state.pipe_water_temperature_in_celsius = 18.958
+    rig.hds.i_save_state()
+    start = rig.step(valve_state=1, supply_in_celsius=18.449, room_in_celsius=19.106).outputs
+    brought_in_watt = heat_brought_in_watt(start)
+    assert brought_in_watt < 0.0
+    assert start[HeatDistribution.ThermalPowerDelivered] == start[HeatDistribution.HeatDrawnForCoolingInWatt] == 0.0
+    stored_in_watt = start[HeatDistribution.ThermalEnergyIncreaseInPipeWater] * 3600.0 / seconds_per_timestep
+    assert brought_in_watt == pytest.approx(stored_in_watt)
+    assert 18.449 < rig.hds.state.pipe_water_temperature_in_celsius < 18.958
+    charged = rig.step(valve_state=1, supply_in_celsius=28.838, room_in_celsius=19.106).outputs
+    assert heat_brought_in_watt(charged) > charged[HeatDistribution.ThermalPowerDelivered] > 0.0
+
+
+def heat_brought_in_watt(outputs: Mapping[str, float]) -> float:
+    """Return the heat the buffer or generator books on the circuit in a step, ``m c (T_in - T_ret)``, in W."""
+    drop_in_kelvin = outputs[HeatDistribution.WaterTemperatureInlet] - outputs[HeatDistribution.WaterTemperatureOutput]
+    return outputs[HeatDistribution.WaterMassFlowHDS] * Water.SPECIFIC_HEAT_J_PER_KG_K * drop_in_kelvin
 
 
 def run_twin_over_window(

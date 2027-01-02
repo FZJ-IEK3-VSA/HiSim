@@ -931,7 +931,7 @@ verbs), nothing else;
 *Amended (owner, 2026-12-11; D17's amendment and D33–D41).* There is no single site file. The eight composed files
 `energy_systems/household_{gas,oil,pellets,wood_chips,hydrogen_boiler,heatpump,district_heating,electric_heating}_building_sizer.composed.energy_system.yaml`
 each carry their site inline, in three shapes: the boiler and heat-pump sites with a buffer port, the district-heating
-site without one and with `is_behind_buffer: false` on its distribution system, and the electric site without a
+site without a buffer port (no buffer-position setting is needed on its distribution system), and the electric site without a
 water circuit. Each is proven against its twin by a gate, so **the composed files are the translator's base files**,
 one per generator family, chosen as `BaseFiles.select` chooses a twin today (`translate.py:570-591`, 197871651). The
 heating assemblies are the library's: `heating/gas_condensing_boiler`, `heating/gas_conventional_boiler`,
@@ -1152,8 +1152,7 @@ Not in v1 as staged (D26): v1 is built as one branch from `main` (§13.1), and t
    reads the Heater through a need of its own, electricity has no
    link); the composed files `household_{district_heating,electric_heating}_building_sizer.composed.energy_system.yaml`,
    two more rows of `COMPOSED_TWINS`. Their gates have one intended difference, G7: without a buffer there is no swap
-   (the gate reads it from the rename map, where no member is the twin's `SimpleHotWaterStorage`). The district
-   heating site states its `HeatDistributionSystem`'s `is_behind_buffer: false` as a site config line (D25, G8).
+   (the gate reads it from the rename map, where no member is the twin's `SimpleHotWaterStorage`).
    `DistrictHeating`
    declares its district-heat `EnergyPort` on the two outputs its meter reads, as `GenericBoiler` declares its fuel
    ports on `EnergyDemandSh` and `EnergyDemandDhw`, instead of on `DistrictHeatDrawn`, which no meter reads: a carrier
@@ -1378,8 +1377,8 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   the heating assemblies are written with the buffer. An import never patches a site field. Amended (owner,
   2026-10-08): a heating assembly without a buffer is written where its twin has none (district heating, electric
   heating), and the site states the HDS position (`NO_STORAGE_MASS_FLOW_FIX`) until hydronic stage D derives it (D25).
-  *Amended (2026-12-27):* `position_hot_water_storage_in_system` is removed from `HeatDistribution`; the site states
-  `is_behind_buffer: false` instead of `NO_STORAGE_MASS_FLOW_FIX`.
+  *Amended (2026-12-27 / 2026-12-28):* `position_hot_water_storage_in_system` is removed from `HeatDistribution`, and
+  pipe water is modeled in every house so no site buffer-position flag is needed at all.
 - Also: units, descriptions, constraints and the variant partition check (§2.6); presets (§2.7); source maps (§9.2);
   `describe`, index, examples, isolation tests and the resolver's search path (§9.3).
 
@@ -1413,9 +1412,9 @@ By the owner, each on the date it names (D1-D24 on 2026-10-03).
   *Amended for boilers (owner, 2026-10-22, hisim-boiler-circuit-flow-gap-g2mx):* a boiler without a buffer does not
   pump its circuit; it heats the distribution system's flow, like a substation without a pump, so the HDS pumps its
   design flow beside a boiler too, and the boiler reads that flow (`roadmap/hydronic_coupling_spec.md` §4.6, §5.1).
-  *Amended (2026-12-27):* `position_hot_water_storage_in_system` is removed from `HeatDistribution`;
-  `pumps_the_distribution_loop` states who pumps the distribution loop, and `is_behind_buffer` temporarily marks
-  whether a buffer sits upstream.
+  *Amended (2026-12-27 / 2026-12-28):* `position_hot_water_storage_in_system` is removed from `HeatDistribution`;
+  `pumps_the_distribution_loop` alone states who pumps the distribution loop, and no buffer-position site setting is
+  needed because pipe water is modeled in every house.
 
 - **D26 — Lean v1 (owner, 2026-10-06):** see §13.1; the cut list there supersedes D7 and D23 for v1. Revised 2026-10-07
   after the review of this PR: a flat integer `order:` on site entries and imports returns (the twin's sequence

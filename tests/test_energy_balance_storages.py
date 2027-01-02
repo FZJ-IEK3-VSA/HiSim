@@ -15,8 +15,7 @@ building's input, which the building books as received (PR 4 of the spec).
 The second January week at 900 s of the gas, heat-pump, gas-and-solar and heat-pump-and-solar households, each run
 once per module: the run finishing proves every declared balance closes in every step (the check fails the run
 otherwise); the tests read its report and its Sankey graph. The chains without a buffer are run too: district
-heating and ``gas_boiler_household``, whose distribution system books its pipe water as a store of its own and closes
-as well.
+heating and ``gas_boiler_household``, to check that generator-fed distribution circuits close as well.
 """
 
 import json
@@ -63,7 +62,7 @@ class Expected:
     #: The distribution loop, named by its mass flow, which the distribution system pumps.
     DISTRIBUTION_LOOP: ClassVar[str] = "loop HeatDistributionSystem.WaterMassFlowHDS"
 
-    #: The households without a buffer, whose distribution system stores heat in its pipe water.
+    #: The households without a buffer, run too to check generator-fed distribution circuits close.
     WITHOUT_BUFFER: ClassVar[Tuple[str, ...]] = ("household_district_heating_building_sizer", "gas_boiler_household")
 
 
@@ -147,7 +146,7 @@ def test_the_hot_water_tank_declares_its_loops_taps_loss_and_stored_heat_and_clo
 
 @pytest.mark.extendedbase2
 def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(twin: Tuple[str, Path]) -> None:
-    """Behind a buffer the distribution system books this step's loop and gives all of it to the building.
+    """Behind a buffer the distribution system books this step's loop and gives it to the building and its pipe water.
 
     Its signed heat is booked in its two directions: heating out to the building, and the heat its cooling mode takes
     from the building in.
@@ -159,6 +158,7 @@ def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(
         Expected.DISTRIBUTION_LOOP: ("consumption", "space_heating_heat"),
         "HeatDeliveredInWatt": ("production", "space_heating_heat"),
         "HeatDrawnForCoolingInWatt": ("consumption", "cooling"),
+        "ThermalEnergyIncreaseInPipeWater": ("stored_change", "space_heating_heat"),
     }
     peers = {port["output"]: (port["peer_kind"], port["peer"]) for port in entry["ports"]}
     # the building reads both directions through its input ports HeatReceivedInWatt and HeatRemovedByCoolingInWatt
@@ -166,6 +166,7 @@ def test_the_distribution_system_takes_the_buffer_s_loop_and_heats_the_building(
         Expected.DISTRIBUTION_LOOP: ("component", "heating-Buffer"),
         "HeatDeliveredInWatt": ("component", "Building"),
         "HeatDrawnForCoolingInWatt": ("component", "Building"),
+        "ThermalEnergyIncreaseInPipeWater": ("store", "HeatDistributionSystem · stored"),
     }
     assert entry["production_kwh"] > 10.0
 
@@ -242,12 +243,12 @@ def test_the_connected_diagram_runs_from_the_generators_through_the_storages(twi
 
 @pytest.mark.extendedbase2
 @pytest.mark.parametrize("setup", Expected.WITHOUT_BUFFER)
-def test_without_a_buffer_the_distribution_system_declares_its_pipe_water_node_and_closes(
+def test_without_a_buffer_the_distribution_system_takes_the_generator_s_loop_and_closes(
     setup: str, tmp_path: Path
 ) -> None:
     """The district-heating and the boiler house close every component and link without any undeclared node.
 
-    Without a buffer ``HeatDistribution`` models its pipe water with :class:`hisim.components.pipe_water_node.PipeWaterNode`
+    ``HeatDistribution`` models its pipe water with :class:`hisim.components.pipe_water_node.PipeWaterNode`
     and declares its fluid loop, emitter delivery and pipe-water ``stored_change`` port (hisim-pnw7,
     hisim-boiler-circuit-flow-gap-g2mx). Every component and link closes per step, no component is undeclared, and the
     distribution loop still declares the floor heating's design supply.
@@ -278,3 +279,37 @@ def test_without_a_buffer_the_distribution_system_declares_its_pipe_water_node_a
     if setup == "household_district_heating_building_sizer":
         closes_in_every_step(balance_entry(results, "dhw-DHWStorage"))
         assert ("domestic_hot_water_heat", "heating-Generator", "dhw-DHWStorage") in links
+
+
+@pytest.mark.extendedbase2
+def test_a_buffered_heating_only_house_closes_when_warm_pipe_water_starts_on_a_colder_buffer(tmp_path: Path) -> None:
+    """Catches AR-11 failing or room cooling appearing when standing pipe water gives heat back to a cooled buffer.
+
+    In early June at 900 s, after days without heating, the gas house's buffer cools slightly below its standing pipe
+    water; when the pump restarts, the pipe water returns a small amount of heat to the buffer with zero room cooling,
+    zero loop faults and a closing balance.
+    """
+    results = run_household(
+        tmp_path,
+        "household_gas_building_sizer",
+        start="2021-06-04",
+        end="2021-06-13",
+        seconds_per_timestep=900,
+    )
+    report = report_of(results)
+    assert report["verdict"] == "closes" and not report["loop_faults"]
+    hds_entry = balance_entry(results, "HeatDistributionSystem")
+    closes_in_every_step(hds_entry)
+    room_cooling_ports = [port for port in hds_entry["ports"] if port["output"] == "HeatDrawnForCoolingInWatt"]
+    assert len(room_cooling_ports) == 1 and room_cooling_ports[0]["total_kwh"] == 0.0
+    distribution = report["statistics"]["loops"][Expected.DISTRIBUTION_LOOP]
+    assert "cooling" in distribution and distribution["cooling"]["steps_with_flow"] == 1
+    cooling_links = [
+        link
+        for link in report["links"]
+        if (link["sender"], link["receiver"], link["carrier"]) == ("HeatDistributionSystem", "heating-Buffer", "cooling")
+    ]
+    assert len(cooling_links) == 1
+    assert cooling_links[0]["verdict"] == "closes" and cooling_links[0]["sent_kwh"] == cooling_links[0]["received_kwh"]
+    # Pipe water at ~18.9 °C returning to a slightly cooler buffer returns only a few Wh, far below a kWh.
+    assert 0.0 < cooling_links[0]["sent_kwh"] < 0.01

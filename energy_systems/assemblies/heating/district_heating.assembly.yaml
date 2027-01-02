@@ -8,8 +8,7 @@
 # The members expand as one block in the order their lines stand here, the twin's DistrictHeatingController,
 # DistrictHeating. The sizing facts the members read from the site (heating load) bind their one
 # provider by the engine's bare-fact rule (§6). The heat taken from the network goes to the one district-heat provider of
-# the file (§5.1), whose meter observes both heat outputs. The site's HeatDistributionSystem states is_behind_buffer:
-# false as a site config line, since the connection feeds it without a buffer.
+# the file (§5.1), whose meter observes both heat outputs.
 # The defaults reproduce household_district_heating_building_sizer (D9): a parameter at its preset's value, AUTO or none
 # writes no config line (G9).
 

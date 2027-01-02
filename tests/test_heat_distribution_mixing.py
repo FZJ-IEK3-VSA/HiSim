@@ -26,7 +26,7 @@ from hisim.components.heating_curve import HeatingCurveController
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
 from hisim.config import ComponentID
 from hisim.energy_system.executor import run_energy_system
-from hisim.hydronics import Water
+from hisim.hydronics import NegativeMassFlowError, Water
 from hisim.postprocessing.kpi_computation.kpi_address import ALL_KPIS_FILE_NAME
 from hisim.simulationparameters import SimulationParameters
 from scripts.golden_kpis import load_golden
@@ -39,7 +39,7 @@ from tests.time_resolution_tolerances import RELAXED_TOLERANCES
 @pytest.fixture(name="floor_cap_in_celsius")
 def fixture_floor_cap_in_celsius() -> float:
     """The rig's floor heating's maximal emitter supply, in °C, read from the component: 35 °C design + 5 K."""
-    return float(HdsRig(True).hds.maximal_emitter_supply_temperature_in_celsius)
+    return float(HdsRig().hds.maximal_emitter_supply_temperature_in_celsius)
 
 
 @pytest.mark.base
@@ -136,58 +136,68 @@ def test_zero_heat_at_a_capped_supply_draws_nothing() -> None:
 @pytest.mark.base
 def test_a_step_with_mixing_caps_the_supply_publishes_the_drawn_flow_and_closes_its_balance() -> None:
     """Catches a component that caps only its KPI, publishes the emitter flow, or books heat on the wrong side."""
-    rig = HdsRig(True)
+    rig = HdsRig()
     cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
     step = rig.step(valve_state=1, supply_in_celsius=50.0, room_in_celsius=20.0)
     outputs = step.outputs
-    return_temperature_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
     drawn_in_kg_per_second = outputs[HeatDistribution.WaterMassFlowHDS]
     delivered_in_watt = outputs[HeatDistribution.ThermalPowerDelivered]
     # Hand-derived EN 442-2 value for floor heating rated Q_n = 7900.2 W at 35/28 °C in 20 °C (n = 1.1, K = 557.5048 W/K^1.1):
-    # at 40 °C supply, 20 °C room and 0.27 kg/s, Q = K * ΔT_lm**1.1 = m c (40 - T_ret) gives T_ret = 30.4782 °C and 10746.35 W.
+    # at 40 °C supply, 20 °C room and 0.27 kg/s, Q = K * ΔT_lm**1.1 = m c (40 - T_ret) gives T_ret = 30.478156 °C and 10746.3527 W.
+    emitter_return_in_celsius = 30.478156
+    expected_drawn_kg_per_s = (
+        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - emitter_return_in_celsius) / (50.0 - emitter_return_in_celsius)
+    )
+    # Analytical pipe-water mean from 21 °C towards T_inf = 30.478156 °C over 900 s (C = 889,207 J/K).
+    pipe_a = expected_drawn_kg_per_s * Water.SPECIFIC_HEAT_J_PER_KG_K * 900.0 / 889_207.0
+    pipe_phi = -math.expm1(-pipe_a) / pipe_a
+    expected_pipe_mean_in_celsius = emitter_return_in_celsius + (21.0 - emitter_return_in_celsius) * pipe_phi
+    published_return_in_celsius = outputs[HeatDistribution.WaterTemperatureOutput]
+
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == cap_in_celsius
     assert delivered_in_watt == pytest.approx(10746.3527, rel=1e-6)
-    assert return_temperature_in_celsius == pytest.approx(30.478156, rel=1e-6)
+    assert published_return_in_celsius == pytest.approx(expected_pipe_mean_in_celsius, abs=1e-4)
     assert drawn_in_kg_per_second < HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
-    assert drawn_in_kg_per_second == pytest.approx(
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * (cap_in_celsius - return_temperature_in_celsius) / (50.0 - return_temperature_in_celsius)
-    )
-    heat_from_hot_end_in_watt = drawn_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K * (50.0 - return_temperature_in_celsius)
+    assert drawn_in_kg_per_second == pytest.approx(expected_drawn_kg_per_s, rel=1e-5)
+    heat_from_hot_end_in_watt = drawn_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K * (50.0 - emitter_return_in_celsius)
     heat_to_emitters_in_watt = (
-        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * Water.SPECIFIC_HEAT_J_PER_KG_K * (cap_in_celsius - return_temperature_in_celsius)
+        HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND * Water.SPECIFIC_HEAT_J_PER_KG_K * (cap_in_celsius - emitter_return_in_celsius)
     )
-    assert heat_from_hot_end_in_watt == pytest.approx(delivered_in_watt, abs=1e-9)
-    assert heat_from_hot_end_in_watt == pytest.approx(heat_to_emitters_in_watt, abs=1e-9)
+    assert heat_from_hot_end_in_watt == pytest.approx(delivered_in_watt, rel=1e-5)
+    booked_in_watt = drawn_in_kg_per_second * Water.SPECIFIC_HEAT_J_PER_KG_K * (50.0 - published_return_in_celsius)
+    stored_in_watt = outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater] * 3600.0 / 900.0
+    assert booked_in_watt == pytest.approx(delivered_in_watt + stored_in_watt, abs=1e-9)
+    assert heat_from_hot_end_in_watt == pytest.approx(heat_to_emitters_in_watt, rel=1e-6)
 
 
 @pytest.mark.base
-def test_a_shut_valve_behind_a_hot_inlet_returns_the_capped_supply() -> None:
-    """Catches a shut valve that publishes the hot inlet as the emitters' return, above their capped supply.
+def test_a_shut_valve_behind_a_hot_inlet_returns_the_pipe_water() -> None:
+    """Catches a shut valve that publishes the hot inlet as the emitters' return, or leaks 50 °C inlet heat.
 
-    With the valve shut no water moves; the water standing in the emitters is at most at their capped supply, so the
-    return equals it (owner decision of 2026-12-13, V3) and the emitter family's maximal return never exceeds its
-    maximal flow temperature.
+    With the valve shut no water moves; the 21 °C pipe water cools towards the 20 °C room over 900 s (mean 20.7749 °C,
+    giving 408.64 W and losing 102.16 Wh), independent of the 50 °C inlet.
     """
-    rig = HdsRig(True)
+    rig = HdsRig()
     outputs = rig.step(valve_state=0, supply_in_celsius=50.0, room_in_celsius=20.0).outputs
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 50.0
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == rig.hds.maximal_emitter_supply_temperature_in_celsius
-    assert outputs[HeatDistribution.WaterTemperatureOutput] == rig.hds.maximal_emitter_supply_temperature_in_celsius
+    assert outputs[HeatDistribution.WaterTemperatureOutput] == pytest.approx(20.7749, abs=1e-4)
+    assert outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(408.64, rel=1e-4)
+    assert outputs[HeatDistribution.ThermalEnergyIncreaseInPipeWater] == pytest.approx(-102.16, rel=1e-4)
     assert outputs[HeatDistribution.WaterMassFlowHDS] == 0.0
-    assert outputs[HeatDistribution.ThermalPowerDelivered] == 0.0
 
 
 @pytest.mark.base
 def test_a_step_below_the_limit_is_bit_identical_to_the_unmixed_law() -> None:
     """Catches a cap, a mixing division or a changed exchange applied when the inlet needs no mixing."""
-    rig = HdsRig(True)
+    rig = HdsRig()
     step = rig.step(valve_state=1, supply_in_celsius=35.0, room_in_celsius=20.0)
     # 35 °C supply into a 20 °C room at 0.27 kg/s is the rig's exact 35/28 °C design point: 28 °C return, 7900.2 W delivered.
     outputs = step.outputs
     assert outputs[HeatDistribution.EffectiveSupplyTemperatureInCelsius] == 35.0
     assert outputs[HeatDistribution.WaterTemperatureInlet] == 35.0
-    assert outputs[HeatDistribution.WaterTemperatureOutput] == pytest.approx(28.0, rel=1e-9)
+    assert outputs[HeatDistribution.WaterTemperatureOutput] == pytest.approx(23.8274, abs=1e-4)
     assert outputs[HeatDistribution.ThermalPowerDelivered] == pytest.approx(HdsRig.EMITTER_DESIGN_LOAD_IN_WATT, rel=1e-9)
     assert outputs[HeatDistribution.WaterMassFlowHDS] == HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
     assert outputs[HeatDistribution.ActualPartLoadRatio] == 1.0
@@ -201,7 +211,7 @@ def test_a_chain_without_a_buffer_publishes_the_drawn_flow_to_its_generator() ->
     the reduced drawn flow in the same step. That flow carries, from the 50 °C inlet to the emitters' return, the heat
     the emitters give, which at 40 °C is more than their rating at 35 °C.
     """
-    rig = HdsRig(False)
+    rig = HdsRig()
     cap_in_celsius = rig.hds.maximal_emitter_supply_temperature_in_celsius
     step = rig.step(valve_state=1, supply_in_celsius=50.0, room_in_celsius=20.0)
     outputs = step.outputs
@@ -217,7 +227,7 @@ def test_a_chain_without_a_buffer_publishes_the_drawn_flow_to_its_generator() ->
 @pytest.mark.base
 def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_water_node() -> None:
     """Without a buffer, flow, temperatures, delivered heat and pipe-water stored change belong to the same step."""
-    rig = HdsRig(False)
+    rig = HdsRig()
     shut = rig.step(valve_state=0, supply_in_celsius=35.0, room_in_celsius=20.0).outputs
     assert shut[HeatDistribution.WaterMassFlowHDS] == 0.0
     shut_delivered_wh = shut[HeatDistribution.ThermalPowerDelivered] * 900.0 / 3600.0
@@ -246,22 +256,16 @@ def test_a_chain_without_a_buffer_publishes_this_steps_flow_and_closes_the_pipe_
     equilibrium_in_celsius = 35.0 - HdsRig.EMITTER_DESIGN_LOAD_IN_WATT / heat_capacity_flow_in_watt_per_kelvin
     end_in_celsius = equilibrium_in_celsius + (20.5864 - equilibrium_in_celsius) * math.exp(-heat_capacity_flow_in_watt_per_kelvin * 900.0 / 889_207.0)
     assert following[HeatDistribution.WaterTemperatureAtStartOfStepInCelsius] == pytest.approx(end_in_celsius, abs=1e-3)
+    assert stored_wh > following[HeatDistribution.ThermalEnergyIncreaseInPipeWater] > 0.0
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    ("is_behind_buffer", "expected_hours"),
-    [(True, 0.75), (False, 0.25)],
-)
-def test_a_standing_circuit_without_a_buffer_does_not_count_as_a_supply_below_the_curve(
-    is_behind_buffer: bool, expected_hours: float
-) -> None:
-    """Catches a generator blamed for a supply it does not make: idle on a standing circuit it publishes its return.
+def test_a_standing_circuit_does_not_count_as_a_supply_below_the_curve() -> None:
+    """Catches a generator blamed for a supply nobody draws: idle on a standing circuit it publishes its return.
 
-    Four quarter hours against a 35 °C curve: 35 °C and 30 °C with flow, then two at 21 °C with the pump standing. A
-    buffer at 21 °C is too cold with and without flow.
+    Four quarter hours against a 35 °C curve: 35 °C and 30 °C with flow, then two at 21 °C with the pump standing.
     """
-    hds = HdsRig(is_behind_buffer).hds
+    hds = HdsRig().hds
     outputs = [
         *hds.outputs,
         cp.ComponentOutput("Building", "TheoreticalHeatingDemand", lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("Building")),
@@ -282,7 +286,7 @@ def test_a_standing_circuit_without_a_buffer_does_not_count_as_a_supply_below_th
     }
     results = pd.DataFrame({index: columns.get(output.field_name, [0.0] * 4) for index, output in enumerate(outputs)})
     entries = {entry.name: entry.value for entry in hds.get_component_kpi_entries(all_outputs=outputs, postprocessing_results=results)}
-    assert entries[HeatDistribution.SUPPLY_BELOW_CURVE_HOURS_KPI] == expected_hours
+    assert entries[HeatDistribution.SUPPLY_BELOW_CURVE_HOURS_KPI] == 0.25
 
 
 class NonPumpingRig:
@@ -304,7 +308,6 @@ class NonPumpingRig:
             emitter_design_return_temperature_in_celsius=28.0,
             cooling_enabled=False,
             pumps_the_distribution_loop=False,
-            is_behind_buffer=False,
         )
         self.hds = HeatDistribution(config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, 900))
         self.stsv, self.fakes = AllInputsRig.build(self.hds)
@@ -348,6 +351,24 @@ def test_a_circuit_without_its_own_pump_refuses_a_hot_inlet() -> None:
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("bad_flow", [-0.1, math.nan, math.inf, -math.inf])
+def test_a_circuit_without_its_own_pump_refuses_negative_or_non_finite_generator_flow(bad_flow: float) -> None:
+    """Catches a negative or non-finite generator mass flow being zeroed by a shut valve instead of raising."""
+    rig = NonPumpingRig()
+    values = {
+        HeatDistribution.State: 0,
+        HeatDistribution.ValveOpening: 0.0,
+        HeatDistribution.WaterTemperatureInput: 35.0,
+        HeatDistribution.ResidenceTemperatureIndoorAir: 20.0,
+        HeatDistribution.RequestedPartLoadRatio: 1.0,
+        HeatDistribution.WaterMassFlowInput: bad_flow,
+    }
+    rig.hds.i_restore_state()
+    with pytest.raises(NegativeMassFlowError):
+        AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, values, timestep=0)
+
+
+@pytest.mark.base
 @pytest.mark.parametrize(
     ("supply_in_celsius", "flow_in_kg_per_second"), [(38.0, 0.27), (40.0, 0.27), (50.0, 0.0)], ids=["below", "at", "no-flow"]
 )
@@ -379,7 +400,7 @@ def test_the_two_kpi_families_read_the_emitter_side_and_the_inlet_side() -> None
     Two steps: 35 °C in and out at 30 °C, then 50 °C in, capped at 40 °C, back at 28 °C. The emitter family (the old
     names) reads 35/40 °C flow and 5/12 K spread; the inlet family reads 35/50 °C and 5/22 K.
     """
-    rig = HdsRig(True)
+    rig = HdsRig()
     hds = rig.hds
     demand = cp.ComponentOutput("Building", "TheoreticalHeatingDemand", lt.LoadTypes.HEATING, lt.Units.WATT, component_id=ComponentID("Building"))
     outputs = [*hds.outputs, demand]

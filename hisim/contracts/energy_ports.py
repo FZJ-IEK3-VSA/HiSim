@@ -576,8 +576,10 @@ class FluidLoop:
             (``SimpleHeatSource``'s brine loop); while it cools, the balance books ``COOLING``.
         fluid: The fluid the loop carries, which gives its specific heat.
         supplies: Whether this member is the loop's generator end, the one whose heat the other member receives.
-        may_cool: Whether this member lets the loop remove heat from the room side; a loop may cool only if every
-            member allows it. Stage 2 of the spec fails a run that cools a loop that may not.
+        may_cool: Whether this member lets heat go back to the supplier: because the supplier cools, or because the
+            member holds water that can be warmer than the supply, as a buffer and a distribution system do. A loop may
+            do so only if every member allows it; a run in which a loop lets heat go back while any member declares
+            ``may_cool=False`` fails.
         pumps: Whether this member moves the loop's fluid, deciding its flow and publishing it as its ``flow_out``;
             every other member of the loop passes the flow it reads on unchanged. Fixed in code where the component
             can only pump or never pumps, from its configuration where it can do either (D16 of

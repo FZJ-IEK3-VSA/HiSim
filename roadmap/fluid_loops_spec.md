@@ -78,7 +78,7 @@ checkable: the named fluid loop.
 - **`FluidLoop`** (D8): the one object through which a component names a loop it can be a member of, in its own
   vocabulary: the loop's name as the component knows it (free text, D18), the heat the loop carries while it heats
   (`carrier`), its fluid (D12), and whether this member pumps it (`pumps`, D3), supplies it (`supplies`, D10) and lets
-  it cool (`may_cool`, D10, D19). Written once per component and loop (§3.1).
+  heat go back to the supplier (`may_cool`, D10, D19). Written once per component and loop (§3.1).
 - **Loop tag** (`FluidLoopChannel`, D8): what one channel carries in its `add_input` or `add_output` call to say
   which fluid loop of the component it belongs to and which `LoopQuantity` it is
   (`fluid_loop=self.generator_loop.flow_in`). The tag is the only declaration of a port set. The assemblies' circuit
@@ -173,8 +173,9 @@ class FluidLoop:
     fluid: LoopFluid                   # D12: WATER on every loop of today's components; BRINE on SimpleHeatSource's loop
     pumps: bool                        # D3: this member moves the loop's fluid; fixed in code, or from the configuration (D16)
     supplies: bool                     # D10: this member is the loop's generator end; exactly one per loop
-    may_cool: bool = False             # D10, D19: this member allows the loop to remove heat from the room side; a loop may
-                                       # cool only if every member allows it
+    may_cool: bool = False             # D10, D19: this member lets heat go back to the supplier, either because the
+                                       # supplier cools or because the member holds warmer water; a loop may do so only
+                                       # if every member allows it
 
     @property
     def specific_heat_in_joule_per_kg_kelvin(self) -> float: ...   # self.fluid's value; the c of every m c ΔT of this loop
@@ -273,13 +274,13 @@ component writes:
   forgotten value into a refusal naming both candidates, which is what makes a default safe.
 - `supplies`: `True` on every loop of a boiler, a heat pump, a substation, a collector and a heater; the buffer
   `False` on its generator loops and `True` on `distribution`; the tank `False` on both coils; the HDS `False`.
-- `may_cool` (D19, on every member; a loop may cool only if every member allows it): the boiler, the substation and
-  the tank `False`; the storages `True` (a buffer takes water of any temperature; whether the loop cools is for its
-  generator and its emitter to say); the heat pump from its cooling-mode setting; the HDS
-  `may_cool=self.config.cooling_enabled` (branch `hds-cooling-option`, `heat_distribution_system.py:90` there), so one
-  configuration line decides both the HDS's behaviour and its loop's declaration. No agreement rule at build: a heat
-  pump that may cool wired to an HDS with `cooling_enabled: false` is a heating-only loop, and its first cooling step
-  fails the post-run check naming the loop and the supplier (§3.5), which is the right message.
+- `may_cool` (D19, on every member; a loop may let heat go back to its supplier only if every member allows it): the
+  boiler, the substation and the tank `False`; the storages `True` (a buffer takes water of any temperature); the heat
+  pump from its cooling-mode setting; the HDS `may_cool=True` in every house (stage 3), because its pipe water can be
+  warmer than the supply when the pump starts, while `cooling_enabled` alone decides whether it takes heat from the
+  rooms. Because both the buffer (or a cooling-capable heat pump) and the HDS declare `may_cool=True`, the post-run
+  check (§3.5) skips loops between them and still enforces heating-only backflow against any member declaring `False`
+  (boiler, substation, hot-water tank).
 
 The existing output names stay, since they are addresses in energy-system files and goldens
 (`system_docs/results_and_interfaces.md`); the new flow outputs are named in the components' own idiom
@@ -406,13 +407,16 @@ loop's carrier with its sign, and the heating-only check is the setup rule after
 (`heating-only-loop-never-cools`, `hisim/setup_rules/results.py`), judged per loop by all
 its members, those the balance does not book included.*
 
-**A loop that may cool says so.** A loop whose every member's `FluidLoop` says `may_cool=True` may run either way. On
-any other loop a step in which the supplier removed heat fails the run, from stage 2 on (D24):
-`FluidLoopConservationError` from the post-run check (§3.5), "the loop `hds.distribution` heats only
-(`hds.distribution` says may_cool=False), and its supplier `boiler` removed heat from the fluid in 3 steps, first
-1,234 W in step 1234 (2021-01-13T20:30:00), up to 2,345 W". Stage 1a books every step by the
-supplier's sign and refuses nothing. A heat pump that may cool wired to an HDS with `cooling_enabled: false` is a
-heating-only loop, and a cooling step on it fails by name: the emitter cannot cool, so the heat pump must not.
+**A loop that may let heat go back says so.** A loop whose every member's `FluidLoop` says `may_cool=True` may run
+either way (for example a cooling loop, or a buffer-to-HDS / cooling-capable heat-pump-to-HDS loop where both members
+declare `may_cool=True` because the HDS's pipe water can be warmer than the supply when the pump starts; AR-11 skips
+those loops, while `cooling_enabled` on the HDS alone decides whether it takes heat from the rooms). On any other loop
+(where at least one member declares `may_cool=False`, such as a boiler, a district-heating substation or a hot-water
+tank), a step in which the supplier removed heat beyond the 1 W noise fails the run from stage 2 on (D24):
+`FluidLoopConservationError` from the post-run check (§3.5), "the loop `HeatPump.dhw` heats only
+(`DHWStorage.generator` says may_cool=False), and its supplier `HeatPump` removed heat from the fluid in 3 steps, first
+1,234 W in step 1234 (2021-01-13T20:30:00), up to 2,345 W". Stage 1a books every step by the supplier's sign and
+refuses nothing.
 
 ### 3.5 The post-run check (D4, D11, D14, D15)
 
@@ -830,8 +834,10 @@ Its own small PR right after 1a and before the building branch opens as a PR.
   decided, went with pnw7's pipe-water node. The heat pump's fixed flow without a buffer stays its own configuration until it gets a
   heater-on-flow mode.
 - **Results:** bit-identical. Re-recorded: the 6 files, the setup and the two assembly files.
-- **Status:** built for the HDS: its enum is gone and its flow follows from `pumps_the_distribution_loop`. The heat pump's
-  and the water storages' enums remain (bead hisim-fluid-loop-enums-go-8dtc).
+- **Status:** built for the HDS: its enum is gone and its flow follows from `pumps_the_distribution_loop`. It calculates
+  its pipe water in every house, so its loop always says `may_cool=True`: when the pump starts, pipe water warmer than the
+  buffer or generator gives its heat back to the buffer or generator. `cooling_enabled` alone decides whether the HDS takes heat from the rooms. The
+  heat pump's and the water storages' enums remain (bead hisim-fluid-loop-enums-go-8dtc).
 - **Tests:** every test that named the HDS enum rewritten against the pumping flag; the 6 recorded lines gone (the heat
   pump's and water storages' tests follow with hisim-fluid-loop-enums-go-8dtc).
 - **Depends on:** stage 2 and hisim-pnw7 merged.
@@ -988,7 +994,7 @@ leaves:
 | `SolarThermalSystem` | `solar_dhw`: pump owner; supplies, never cools | flow in | — |
 | `SimpleHotWaterStorage` (buffer) | `generator`, `secondary_generator`, `distribution`: never pumps; receives on the generator loops, supplies `distribution`; `may_cool=True` on all | flow out on each (pass-through) | `PositionHotWaterStorageInSystemSetup` (`PARALLEL_TO_HEAT_SOURCE`/`SERIES_TO_HEAT_SOURCE`): a series buffer is a three-member loop |
 | `SimpleDHWStorage` (tank) | `generator`, `secondary_generator`: never pumps; receives on both, never cools | flow out on each | — |
-| `HeatDistribution` | `distribution`: either (`pumps_the_distribution_loop`, default true, D16); receives; `may_cool` from `cooling_enabled` (`hds-cooling-option`) | flow out (pass-through when behind a pump owner); flow in in every role; the two non-negative heat outputs lose their pointers (D20) | `PositionHotWaterStorageInSystemSetup` (4 members); `pumps_its_design_flow` from the enum; `declares_energy_ports`; the lag half goes with pnw7 |
+| `HeatDistribution` | `distribution`: either (`pumps_the_distribution_loop`, default true, D16); receives; `may_cool=True` (stage 3) | flow out (pass-through when behind a pump owner); flow in in every role; the two non-negative heat outputs lose their pointers (D20) | `PositionHotWaterStorageInSystemSetup` (4 members); `pumps_its_design_flow` from the enum; `declares_energy_ports`; the lag half goes with pnw7 |
 | `SimpleHeatSource` | `brine`: either (`pumps_the_brine_loop`, D16); supplies; fluid `BRINE` | flow out | `use_external_massflow_as_signal_input_for_nominal_massflow` (a second pump owner by another name) |
 
 The building (D9, D20): two inputs `HeatReceivedInWatt` and `HeatRemovedByCoolingInWatt` carrying ports, wired by

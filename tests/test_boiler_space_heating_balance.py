@@ -1,9 +1,9 @@
 """A boiler books the space heating its buffer receives: booked heat against delivered heat, loss and content change.
 
 The boiler books the heat its space-heating water carries, ``m c (T_sup - T_ret)``. The buffer it charges passes that
-heat on to the heat distribution system, loses some through its walls and keeps the rest as a change of its
-content. Over a winter day at 60 s, the reference step, the boiler's booked heat closes against the sum of those
-three. The pellet and wood-chip twins did not: their on/off controller asked for full power on a lift that shrank to
+heat on to the heat distribution system, which gives it to the rooms and the water in its pipes; the buffer loses some
+through its walls and keeps the rest as a change of its content. Over a winter day at 60 s, the reference step, the boiler's booked
+heat closes against the sum of those. The pellet and wood-chip twins did not: their on/off controller asked for full power on a lift that shrank to
 a few mK while the buffer reached its set temperature, the boiler sized its flow to that lift (hundreds of kg/s) and
 booked its full heat, and the buffer, which mixes a step's inflow into its water, took in only a small part of it.
 Over the year 2021 they booked 51.7 MWh for 11.0 MWh delivered (hisim-component-physics-4g9.63). The boiler's pump now has a largest
@@ -119,7 +119,7 @@ class BoilerTwinDay:
 @pytest.mark.extendedbase2
 @pytest.mark.parametrize("twin", sorted(BoilerTwinDay.TWINS))
 def test_the_boiler_books_the_space_heating_its_buffer_receives(twin: str, tmp_path: Path) -> None:
-    """Booked space heating closes against delivered heat, buffer loss and content change, within the pump's flow.
+    """Booked space heating closes against delivered heat, buffer loss and the changes of buffer and pipe water, within the pump's flow.
 
     The balance runs from the end of the first step to the end of the last, so the content change is the difference
     of the buffer's published contents and the powers are summed over every step but the first. A boiler that sized
@@ -142,11 +142,15 @@ def test_the_boiler_books_the_space_heating_its_buffer_receives(twin: str, tmp_p
     content_in_wh = BoilerTwinDay.column(
         frame, f"heating-Buffer - {SimpleHotWaterStorage.ThermalEnergyInStorage} ["
     )
+    stored_in_pipes_in_wh = BoilerTwinDay.column(
+        frame, f"HeatDistributionSystem - {HeatDistribution.ThermalEnergyIncreaseInPipeWater} ["
+    )
     booked_in_kwh = BoilerTwinDay.energy_in_kwh(booked_in_watt[1:], 60)
     sinks_in_kwh = (
         BoilerTwinDay.energy_in_kwh(delivered_in_watt[1:], 60)
         + BoilerTwinDay.energy_in_kwh(standby_loss_in_watt[1:], 60)
         + (content_in_wh[-1] - content_in_wh[0]) / BoilerTwinDay.WATT_HOURS_PER_KILOWATT_HOUR
+        + float(stored_in_pipes_in_wh[1:].sum()) / BoilerTwinDay.WATT_HOURS_PER_KILOWATT_HOUR
     )
     assert booked_in_kwh > 0.0
     assert booked_in_kwh == pytest.approx(sinks_in_kwh, rel=BoilerTwinDay.RELATIVE_TOLERANCE)

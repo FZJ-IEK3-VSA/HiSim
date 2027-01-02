@@ -51,10 +51,12 @@ class GridShares:
 
         The import of a step is split over the loads in proportion to what generation left uncovered of each. For
         example, loads with 300 W and 100 W uncovered and an import of 200 W take 150 W and 50 W; the other 200 W
-        came from the battery.
+        came from the battery, or from a CHP or fuel cell that the manager ranks after the loads.
 
         Why: a discharging battery covers the loads together and not one before the other, so each gets the same
-        part of its uncovered draw from it. The shares add up to the import in every step.
+        part of its uncovered draw from it; the electricity of a CHP or fuel cell is divided in the same way. The shares
+        add up to the import in every step. Only an import for something that is not among the loads stays out: no load
+        gets more than its uncovered draw.
 
         Args:
             grid_balance_in_watt: The manager's balance in every step, in W; negative for an import.
@@ -64,7 +66,7 @@ class GridShares:
             Each load's share of the import in every step, in W, in the order of ``uncovered_draws_in_watt``.
         """
         total_in_watt = sum(uncovered_draws_in_watt, start=pd.Series(0.0, index=grid_balance_in_watt.index))
-        imported_part = (-grid_balance_in_watt).clip(lower=0.0) / total_in_watt.where(total_in_watt > 0.0, 1.0)
+        imported_part = ((-grid_balance_in_watt).clip(lower=0.0) / total_in_watt.where(total_in_watt > 0.0, 1.0)).clip(upper=1.0)
         return [uncovered_in_watt * imported_part for uncovered_in_watt in uncovered_draws_in_watt]
 
     @staticmethod

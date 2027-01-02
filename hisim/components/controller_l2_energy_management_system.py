@@ -1012,7 +1012,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         the signal, and so does an electric car at or above its set point; below it the car charges at full
         station power whatever it is offered. Both get the surplus offered to them, before their own share is
         subtracted. Every other consumer gets what is left after its own consumption, negative for the part that
-        generation does not cover and the battery or the grid delivers; that signal only books this part. For
+        generation does not cover and the battery, a CHP or fuel cell ranked later, or the grid delivers; that signal only
+        books this part. For
         example, with 3,000 W of surplus left, a car above its set point is offered 3,000 W, charges at 3,000 W and
         leaves 0 W; a heat pump after it that draws 2,000 W is then sent 0 - 2,000 = -2,000 W, the 2,000 W that
         generation does not cover, and leaves -2,000 W.
@@ -1799,7 +1800,8 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
         """Return what generation left uncovered of the loads the manager only measures, per step, in W.
 
         They come first: generation covers them before any ranked participant. For example, an air conditioner drawing
-        800 W beside 500 W of solar power leaves 300 W uncovered.
+        800 W beside 500 W of solar power leaves 300 W uncovered. A solar inverter that draws 1.3 W at dusk, which it
+        publishes as negative production, is such a load too.
 
         Args:
             all_outputs: Every output of the simulation.
@@ -1831,7 +1833,9 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
 
         Each load's electricity from the grid is its share of the manager's grid import (:class:`GridShares`), so the
         KPIs of all loads add up to that import. The battery is such a load while it draws standby power or charges
-        from the grid. The loads the manager only measures share one KPI.
+        from the grid. The loads the manager only measures, a solar inverter's own draw included, share one KPI; a ranked load without a name of its own here,
+        such as an electrolyzer, has the same KPI name with its own source. The surplus controller of a district is no
+        load of the house and has no KPI; what it takes from the grid is in no load's share.
 
         A participant's KPI is reported on its behalf and carries its source (:meth:`dispatch_target_kpi_source`);
         the KPI of the measured loads and the priorities are the manager's own.
@@ -1857,7 +1861,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
             if output.component_name != self.component_name or output.unit != lt.Units.WATT:
                 continue
             dispatch_target = self.dispatch_target_component_type(output.field_name)
-            if dispatch_target in (None, lt.ComponentType.CHP, lt.ComponentType.FUEL_CELL):
+            if dispatch_target in (None, lt.ComponentType.CHP, lt.ComponentType.FUEL_CELL, lt.ComponentType.SURPLUS_CONTROLLER_DISTRICT):
                 continue
             signal_in_watt = postprocessing_results.iloc[:, index]
             if dispatch_target in (lt.ComponentType.CAR_BATTERY, lt.ComponentType.BATTERY):
@@ -1877,7 +1881,7 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
                     self.dispatch_target_kpi_source(output.field_name),
                 )
             )
-        if self.consumption_uncontrolled_inputs:
+        if self.consumption_uncontrolled_inputs or self.production_inputs:
             uncovered_draws_in_watt.append(self.unsteered_uncovered_draw_in_watt(all_outputs, postprocessing_results))
             names_and_sources.append((other_loads_kpi_name, None))
 

@@ -452,29 +452,17 @@ def test_house(
     print("sum of components' total consumptions ", sum_component_total_consumptions_in_kilowatt_hour)
 
     # Get grid consumptions of components
-    residents_grid_consumption_kpi_in_kilowatt_hour = finder.value(
+    # the other loads are the draw of the solar inverter itself at dawn and dusk
+    grid_consumption_by_load_in_kilowatt_hour = {
+        load: finder.value(building=building_label, tag="Energy Management System", name=f"{load} electricity from grid")
+        for load in ("Space heating heat pump", "Domestic hot water heat pump", "Battery", "Other loads'")
+    }
+    grid_consumption_by_load_in_kilowatt_hour["Residents"] = finder.value(
         building=building_label, tag="Energy Management System", name="Residents' electricity consumption from grid"
     )
-    space_heating_heatpump_grid_consumption_kpi_in_kilowatt_hour = finder.value(
-        building=building_label, tag="Energy Management System", name="Space heating heat pump electricity from grid"
-    )
-    domestic_hot_water_heatpump_grid_consumption_kpi_in_kilowatt_hour = finder.value(
-        building=building_label, tag="Energy Management System", name="Domestic hot water heat pump electricity from grid"
-    )
-    battery_grid_consumption_kpi_in_kilowatt_hour = finder.value(
-        building=building_label, tag="Energy Management System", name="Battery electricity from grid"
-    )
+    sum_component_grid_consumptions_in_kilowatt_hour = sum(grid_consumption_by_load_in_kilowatt_hour.values())
 
-    sum_component_grid_consumptions_in_kilowatt_hour = (
-        residents_grid_consumption_kpi_in_kilowatt_hour
-        + space_heating_heatpump_grid_consumption_kpi_in_kilowatt_hour
-        + domestic_hot_water_heatpump_grid_consumption_kpi_in_kilowatt_hour
-        + battery_grid_consumption_kpi_in_kilowatt_hour
-    )
-
-    print("occupancy grid consumption ", residents_grid_consumption_kpi_in_kilowatt_hour)
-    print("sh hp grid consumption ", space_heating_heatpump_grid_consumption_kpi_in_kilowatt_hour)
-    print("dhw hp grid consumption ", domestic_hot_water_heatpump_grid_consumption_kpi_in_kilowatt_hour)
+    print("grid consumption by load ", grid_consumption_by_load_in_kilowatt_hour)
     print("sum of components' grid consumptions ", sum_component_grid_consumptions_in_kilowatt_hour)
 
     # Get EMS output TotalElectricityConsumption
@@ -817,7 +805,7 @@ def _wire_heat_pump_information(
 def test_a_grid_share_kpi_names_no_participant_it_cannot_find() -> None:
     """Catches a dispatch KPI reported for a participant nothing identifies.
 
-    The grid share of a dispatch is reported on behalf of the participant, which the manager finds
+    The grid electricity of a load is reported on behalf of the participant, which the manager finds
     through the input sharing the dispatch's weight and component type. A dispatch with no such
     input has no participant to name; it used to be credited to a class name instead, which is no
     component of the run at all.
@@ -1554,7 +1542,7 @@ class TestHoldUnderForcedConvergence:
 
         In the forced pass 500 W of PV meet 2,000 W of heat pumps and 1,000 W of car, and the battery covers 200 W:
         the grid supplies 2,300 W. The total consumption sums the realized powers of the steered participants, the
-        battery's -200 W included, to 2,800 W, and the heat pumps' signals book their grid shares, 500 W and 1,000 W.
+        battery's -200 W included, to 2,800 W, and the heat pumps' signals book their uncovered draws, 500 W and 1,000 W.
         """
         house = self.raised_then_forced_into_a_deficit()
         manager = house.manager
@@ -1650,7 +1638,7 @@ class TestHoldUnderForcedConvergence:
         battery_power_in_watt: float,
         district_in_watt: float,
     ) -> None:
-        """Catches the off switch also turning off self-consumption dispatch, metering or the consumers' grid shares.
+        """Catches the off switch also turning off self-consumption dispatch, metering or the consumers' uncovered draws.
 
         Both a deficit step and a below-threshold surplus step decide no raise with the switch on, so every other
         output has to be identical with it off: the car's and the battery's offers, the grid balance, the total
@@ -1719,7 +1707,7 @@ class TestHoldUnderForcedConvergence:
     def test_off_mode_still_reports_component_kpis(self) -> None:
         """Catches off mode leaving the manager without the sorted inputs its dispatch KPIs read.
 
-        Two steps of a space-heating grid share of -500 W and -1,000 W at 900 s give 0.375 kWh from the grid.
+        Two steps in which 500 W and 1,000 W of the space heating are uncovered at 900 s give 0.375 kWh from the grid.
         """
         house = self.house(incentive_signals_are_on=False)
         house.one_pass(
@@ -1729,12 +1717,13 @@ class TestHoldUnderForcedConvergence:
             forced=False,
         )
         balance = house.manager.total_electricity_to_or_from_grid
-        balance.global_index = 1
-        results = pd.DataFrame({house.space_heating_signal.field_name: [-500.0, -1000.0], "balance": [-500.0, -1000.0]})
+        production = [cast(cp.ComponentOutput, measuring_input.source_output) for measuring_input in house.manager.production_inputs]
+        all_outputs = [house.space_heating_signal, balance, house.manager.electricity_to_building_from_district_output, *production]
+        for index, output in enumerate(all_outputs):
+            output.global_index = index
+        results = pd.DataFrame([[-500.0, -500.0] + [0.0] * (len(all_outputs) - 2), [-1000.0, -1000.0] + [0.0] * (len(all_outputs) - 2)])
 
-        entries = house.manager.component_kpi_entries(
-            all_outputs=[house.space_heating_signal, balance], postprocessing_results=results
-        )
+        entries = house.manager.component_kpi_entries(all_outputs=all_outputs, postprocessing_results=results)
 
         grid_share = [entry for entry in entries if entry.name == "Space heating heat pump electricity from grid"]
         assert len(grid_share) == 1

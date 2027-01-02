@@ -35,15 +35,16 @@ def test_the_grid_import_is_split_in_proportion_to_the_uncovered_draws() -> None
     """Catches the battery's share left in the loads' grid electricity.
 
     With 300 W and 100 W uncovered, an import of 400 W (no battery) is theirs whole, an import of 200 W is split into
-    150 W and 50 W, and a balanced or exporting house gives 0 W, as does a step in which nothing is uncovered.
+    150 W and 50 W, and a balanced or exporting house gives 0 W, as does a step in which nothing is uncovered. An
+    import of 900 W, of which 500 W are for something else, leaves the loads at their 300 W and 100 W.
     """
     first_in_watt, second_in_watt = GridShares.shares_of_grid_import_in_watt(
-        grid_balance_in_watt=pd.Series([-400.0, -200.0, 0.0, 50.0, 0.0]),
-        uncovered_draws_in_watt=[pd.Series([300.0, 300.0, 300.0, 300.0, 0.0]), pd.Series([100.0, 100.0, 100.0, 100.0, 0.0])],
+        grid_balance_in_watt=pd.Series([-400.0, -200.0, 0.0, 50.0, 0.0, -900.0]),
+        uncovered_draws_in_watt=[pd.Series([300.0, 300.0, 300.0, 300.0, 0.0, 300.0]), pd.Series([100.0, 100.0, 100.0, 100.0, 0.0, 100.0])],
     )
 
-    assert first_in_watt.tolist() == [300.0, 150.0, 0.0, 0.0, 0.0]
-    assert second_in_watt.tolist() == [100.0, 50.0, 0.0, 0.0, 0.0]
+    assert first_in_watt.tolist() == [300.0, 150.0, 0.0, 0.0, 0.0, 300.0]
+    assert second_in_watt.tolist() == [100.0, 50.0, 0.0, 0.0, 0.0, 100.0]
     assert GridShares.shares_of_grid_import_in_watt(pd.Series([-400.0]), []) == []
 
 
@@ -94,6 +95,38 @@ def test_the_car_grid_kpi_reads_the_draw_beside_the_offer() -> None:
 
     assert {entry.name: entry.value for entry in kpi_entries} == {
         "Electric car electricity consumption from grid": pytest.approx(4.75)
+    }
+
+
+@pytest.mark.base
+def test_the_surplus_controller_of_a_district_takes_nothing_of_the_loads_import() -> None:
+    """Catches the residents' grid electricity halved by a district's request that the house never imported.
+
+    Without surplus the manager sends the district's controller minus its 1,000 W and leaves them out of its balance:
+    the import of 1,000 W is the residents' alone. With 300 W of surplus it counts them, and of the 1,200 W imported
+    the residents take the 500 W they draw.
+    """
+    manager = rig._energy_manager()  # pylint: disable=protected-access
+    all_outputs = []
+    for weight, (name, component_type) in enumerate(
+        {"District": lt.ComponentType.SURPLUS_CONTROLLER_DISTRICT, "Household": lt.ComponentType.RESIDENTS}.items(), start=1
+    ):
+        all_outputs.append(
+            manager.add_component_output(
+                source_output_name=f"DispatchTo{name}", source_tags=[component_type, lt.InandOutputType.ELECTRICITY_TARGET],
+                source_weight=weight, source_load_type=lt.LoadTypes.ELECTRICITY, source_unit=lt.Units.WATT, output_description="What is left. ",
+            )
+        )
+        rig._wire_measured_participant(manager, name, component_type, weight)  # pylint: disable=protected-access
+    all_outputs.append(manager.total_electricity_to_or_from_grid)
+    for index, output in enumerate(all_outputs):
+        output.global_index = index
+    results = pd.DataFrame({"district": [-1000.0, -700.0], "residents": [-1000.0, -500.0], "balance": [-1000.0, -1200.0]})
+
+    kpi_entries = manager.component_kpi_entries(all_outputs=all_outputs, postprocessing_results=results)
+
+    assert {entry.name: entry.value for entry in kpi_entries if entry.unit == "kWh"} == {
+        "Residents' electricity consumption from grid": pytest.approx(0.375)
     }
 
 
@@ -194,4 +227,13 @@ class TestSharesOfAHouse:
                 "Other loads' electricity from grid": 100.0,
                 "import": 250.0,
             }
+        )
+
+    @pytest.mark.base
+    def test_the_solar_inverter_s_own_draw_is_an_other_load(self) -> None:
+        """Catches the inverter's 2 W at dusk, published as negative production, left out of the sum or given to the heat pump."""
+        sums = self.energies_in_watt_steps([{"pv": -2.0, "air_conditioner": 0.0, "heat_pump": 300.0}], with_battery=False)
+
+        assert sums == pytest.approx(
+            {"Domestic hot water heat pump electricity from grid": 300.0, "Other loads' electricity from grid": 2.0, "import": 302.0}
         )

@@ -32,7 +32,7 @@ files:
 - {file: "tests/renovisor/test_economics_context.py", count: 1477, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_request.py", count: 1539, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/renovisor/test_translate.py", count: 1407, bead: "hisim-repo-cleanup-o6a"}
-- {file: "tests/test_controller_l2_energy_management_system.py", count: 1487, bead: "hisim-repo-cleanup-o6a"}
+- {file: "tests/test_controller_l2_energy_management_system.py", count: 1476, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_data_serialization.py", count: 870, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_economics_subsidies.py", count: 782, bead: "hisim-repo-cleanup-o6a"}
 - {file: "tests/test_energy_balance.py", count: 1347, bead: "hisim-repo-cleanup-o6a"}

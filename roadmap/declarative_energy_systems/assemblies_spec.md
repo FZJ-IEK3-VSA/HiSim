@@ -47,7 +47,7 @@ be expressed at all.
 The meter and the EMS are already dynamic components. The electricity meter sums every input on its production channel
 (`hisim/components/electricity_meter.py:504`, `:520`); the EMS ranks every controlled input by its source weight and
 pairs each with a dispatch output found by component type and the same weight
-(`hisim/components/controller_l2_energy_management_system.py:595-645`, the pairing `:617-625`, the dispatch `:790-821`).
+(`hisim/components/controller_l2_energy_management_system/energy_manager.py:595-645`, the pairing `:617-625`, the dispatch `:790-821`).
 A second dispatch port of the same component type and weight is refused (`hisim/dynamic_component.py:236-275`), so two
 batteries need two weights. Feed resolution is deterministic: feeds are sorted by weight, participant and output
 (`hisim/energy_system/feed_resolution.py:10-14`).
@@ -540,7 +540,7 @@ controller, and the controller commands the battery's `LoadingPowerInput`. A hea
 or DHW assembly's controllable input is its L1 controller's modifier, one need **`ems_modifier`** with the EMS as
 partner (`controllable: {via: ems_modifier}` on the outputs it covers), never a device input: binding `ems_modifier:
 control` lowers to the feed with an empty `dispatch: {}` plus the L1's default connections from the EMS class, the
-modifier output for that component type (`controller_l2_energy_management_system.py:747-790`), so the feed and its
+modifier output for that component type (`controller_l2_energy_management_system/energy_manager.py:747-790`), so the feed and its
 modifier are bound together or not at all; for these devices the actuated target is that modifier. An EV's charge
 controller is an L1 as well (`ElectricityTargetFromEMS`, the car twin). A **controller assembly** owns the policy:
 `control/ems_self_consumption` first, later `control/ems_tariff` and `control/ems_peak_shaving`, each with the EMS as
@@ -575,7 +575,7 @@ result-neutral component change, every EMS twin controls its heat pump), so its 
 and the priorities list simply does not steer it. Not in v1 (D26), with the list: the lowering derives the EMS
 weights deterministically. Each entry starts from the EMS class default of its component types (residents 1, space
 heating 2, hot water 3, solar thermal 4, electric car 5, battery 6:
-`controller_l2_energy_management_system.py:409`, `:444`, `:466`, `:503`, `:525`, `:555`, `:581`); the k-th further instance of a type gets `default + k`, and an entry not above every
+`controller_l2_energy_management_system/energy_manager.py:409`, `:444`, `:466`, `:503`, `:525`, `:555`, `:581`); the k-th further instance of a type gets `default + k`, and an entry not above every
 earlier entry's weight is raised to the next free one. A default-order list with one device each therefore yields
 today's weights, so a one-battery file is byte-identical to its twin under the rename map (§13); a second battery gets
 7, and a reordered list (a tariff controller putting the battery before hot water) gets weights in list order. A bound

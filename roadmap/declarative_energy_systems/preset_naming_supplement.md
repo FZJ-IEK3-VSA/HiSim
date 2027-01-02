@@ -80,7 +80,7 @@ Proposed amendment, concretely worded: **(A1)** *A rating-suffixed preset does n
 
 | Config class (module) | Proposed presets (canonical first) | Replaces factory | AUTO fields | Rule flags / notes |
 |---|---|---|---|---|
-| `EMSConfig` (`controller_l2_energy_management_system.py`) | `optimize_own_consumption` | `get_default_config_ems` | — | Already converted; `strategy` field is commented "more or less obsolete" — the preset name and the field duplicate each other |
+| `EMSConfig` (`controller_l2_energy_management_system/energy_manager.py`) | `optimize_own_consumption` | `get_default_config_ems` | — | Already converted; `strategy` field is commented "more or less obsolete" — the preset name and the field duplicate each other |
 | `ElectricityMeterConfig` (`electricity_meter.py`) | `standard` | *(factory deleted 2026-09-12, B1, #728 — only `preset_standard` remains)* | — | rule 5 clean; the deleted factory used the spelling `get_<x>_default_config` |
 | `GasMeterConfig` (`gas_meter.py`) | `gas` | `get_gas_meter_default_config` | — | Parameterised by `gas_loadtype: lt.LoadTypes = GAS`; a second carrier would give `biogas` |
 | `FuelMeterConfig` (`fuel_meter.py`) | `oil`, `pellets`, `wood_chips` | `get_fuel_meter_default_config` | — | One factory, three real carriers via `fuel_loadtype` + heating value; presets replace the parameter (rule 4 gives `oil` singular, `pellets` plural) |

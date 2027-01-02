@@ -19,7 +19,7 @@ description: Surplus controller maximising PV self-consumption (L2GenericEnergyM
 parameters:
   building_offset_in_celsius:
     {type: float, unit: CELSIUS, default: 2, range: {min: 0, max: 5},
-     description: "Building set point raise on surplus (EMSConfig, controller_l2_energy_management_system.py:54)."}
+     description: "Building set point raise on surplus (EMSConfig, controller_l2_energy_management_system/energy_manager.py:54)."}
      # range: no raise up to 5 K, beyond which comfort suffers
   space_heating_storage_offset_in_celsius:
     {type: float, unit: CELSIUS, default: 10, range: {min: 0, max: 20}, description: Buffer set point raise on surplus.}
@@ -58,7 +58,7 @@ tests:
   # One day at 900 s beside the partners its observer selection finds (residents, at most about 50 kW of flows).
   # The Dispatch* outputs exist per controlled feed, named after the feed (DispatchTo<instance>_<input>); the isolation
   # run's feeds decide them, so they are bounded by no fixed name here. Signs of the two sums are not checked against
-  # controller_l2_energy_management_system.py, so those bands are symmetric.
+  # controller_l2_energy_management_system/energy_manager.py, so those bands are symmetric.
   bounds:
     - {output: EMS.TotalElectricityToOrFromGrid, unit: WATT, min: -50000, max: 50000}            # signed grid balance
     - {output: EMS.TotalElectricityConsumption, unit: WATT, min: -50000, max: 50000}             # sign unchecked

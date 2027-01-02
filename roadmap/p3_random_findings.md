@@ -74,7 +74,7 @@ do reach result-CSV column names, so this was the load-bearing check.
 ## 3. Gaps in the format and the component model
 
 ### F-7 — only two components in the codebase declare `CHANNELS` **[verified]**
-`electricity_meter.py` and `controller_l2_energy_management_system.py`. Every other aggregator had no
+`electricity_meter.py` and `controller_l2_energy_management_system/energy_manager.py`. Every other aggregator had no
 declarative spelling for its feeds, so **six of the eight golden setups** (gas, oil, pellets, wood chips,
 hydrogen boiler, district heating) could not be recorded at all. P3's R3.1 and AC-P3.2 were therefore
 unreachable, and the requirements did not notice: the work is specified in

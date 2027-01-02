@@ -501,6 +501,18 @@ def test_standing_pipe_water_heat_with_zero_flow_does_not_trip_emitter_differenc
 
 
 @pytest.mark.base
+def test_a_month_without_a_factor_does_not_hide_a_low_one(tmp_path: Path) -> None:
+    """A month with electricity and no stated factor and one with a factor of 0.5 are both named."""
+    house = CleanHouse.build()
+    house.monthly.iloc[0] = np.nan
+    house.monthly.iloc[1] = 0.5
+    (finding,) = audit(house, tmp_path / "house").findings
+    assert finding.check_id == Checks.COP_OF_MONTHLY_FILE.check_id
+    assert "in 1 months and nothing in 1" in finding.summary
+    assert "{'2021-02': 0.5}; without a value: ['2021-01']" in finding.detail
+
+
+@pytest.mark.base
 def test_there_is_a_fault_for_every_check() -> None:
     """Catches a new check without a test that shows it fail."""
     assert {fault.check for fault in Faults.all()} == set(Checks.all())

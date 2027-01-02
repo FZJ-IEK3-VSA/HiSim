@@ -450,13 +450,15 @@ class MonthlyCopChecks:
         lowest = run.monthly[stated_columns].astype(float).min(axis="columns")
         stated = pd.Series(lowest.to_numpy(), index=pd.DatetimeIndex(run.monthly.index).strftime("%Y-%m"))
         months = [month for month in stated.index if is_drawing.get(month, False)]
-        low = {month: round(float(stated[month]), 2) for month in months if not stated[month] >= 1.0}
+        without_value = [month for month in months if pd.isna(stated[month])]
+        low = {month: round(float(stated[month]), 2) for month in months if stated[month] < 1.0}
         log.judge(
-            Checks.COP_OF_MONTHLY_FILE, not low,
+            Checks.COP_OF_MONTHLY_FILE, not low and not without_value,
             Evidence(
-                f"{RunData.MONTHLY_FILE} states less heat than electricity of '{name}', or nothing, in {len(low)} months; "
-                f"the lowest is {min(low.values(), default=1.0):.2f}",
-                f"Heat over electricity, the lower one of rooms and hot water: {low}", run.path(RunData.MONTHLY_FILE),
+                f"{RunData.MONTHLY_FILE} states less heat than electricity of '{name}' in {len(low)} months "
+                f"and nothing in {len(without_value)}",
+                f"Heat over electricity, the lower one of rooms and hot water: {low}; without a value: {without_value}",
+                run.path(RunData.MONTHLY_FILE),
             ),
             name,
         )

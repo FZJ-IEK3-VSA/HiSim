@@ -273,12 +273,10 @@ class L2GenericEnergyManagementSystem(dynamic_component.DynamicComponent, cp.L2C
     TotalElectricityToOrFromGrid = "TotalElectricityToOrFromGrid"
     TotalElectricityConsumption = "TotalElectricityConsumption"
     BuildingTemperatureModifierInKelvin = "BuildingTemperatureModifierInKelvin"  # read by the room thermostat
-    DomesticHotWaterStorageTemperatureModifier = (
-        "DomesticHotWaterStorageTemperatureModifier"  # used for L1HeatPumpController  # Todo: change name?
-    )
-    SpaceHeatingWaterStorageTemperatureModifier = (
-        "SpaceHeatingWaterStorageTemperatureModifier"  # used for HeatPumpHplibController
-    )
+    #: The raise of the hot-water tank's set temperature; read by the heat pump's controller for hot water.
+    DomesticHotWaterStorageTemperatureModifier = "DomesticHotWaterStorageTemperatureModifier"
+    #: The raise of the buffer's set temperature; read by the heat pump's controller for space heating.
+    SpaceHeatingWaterStorageTemperatureModifier = "SpaceHeatingWaterStorageTemperatureModifier"
     ElectricityToBuildingFromDistrictEMSOutput = "ElectricityToBuildingFromDistrictEMSOutput"
     #: The electrical power target for the space-heating heat pump in PV mode, 0 outside it; read by its controller.
     HeatPumpElectricalPowerTargetInWatt = "HeatPumpElectricalPowerTargetInWatt"

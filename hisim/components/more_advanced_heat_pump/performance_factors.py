@@ -30,7 +30,8 @@ class PerformanceFactors:
             column: Returns the results of one of its outputs by the output's name.
 
         Returns:
-            The ratios for the rooms and the cooling, and for the hot water if the heat pump prepares it.
+            The ratios for the rooms and the cooling, and for the hot water if the heat pump prepares it. The heat pump
+            does not know whether the house asks it to cool, so the one for the cooling is there without any cooling too.
         """
         drawn_for_cooling_in_watt = column(heat_pump.ThermalPowerDrawnForCooling)
         mode = column(heat_pump.HeatPumpOnOffState)

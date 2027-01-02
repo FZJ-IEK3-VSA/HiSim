@@ -132,7 +132,8 @@ class ComfortLimits:
         within = self.ROUNDING_ERROR_IN_KELVIN
         bands = (above_limits_in_kelvin[:3] >= -within).sum(axis=0) + (above_limits_in_kelvin[3:] > within).sum(axis=0)
         holds = (running_mean_in_celsius >= self.lowest_running_mean_in_celsius) & (running_mean_in_celsius <= self.highest_running_mean_in_celsius)
-        return np.where(holds, bands, ComfortBand.NOT_RATED)
+        positions: np.ndarray = np.where(holds, bands, ComfortBand.NOT_RATED)
+        return positions
 
 
 @dataclass(frozen=True)

@@ -517,7 +517,7 @@ losses heat the building) and `cooling/air_conditioner` (a split unit and its co
 water, the cylinder, the array, the battery, the energy manager and the grid. The gas, oil, pellet, wood-chip and
 hydrogen houses (`household_<fuel>_building_sizer.composed.energy_system.yaml`) have the fuel's boiler and its supply in
 place of the heat pump. The district-heating house feeds the heat distribution directly, without a buffer, so its site
-states the distribution's position `NO_STORAGE_MASS_FLOW_FIX`. The electric-heating house has no heat distribution: its
+states `is_behind_buffer: false` on the distribution. The electric-heating house has no heat distribution: its
 `Building` reads the direct electric heater through a need of its own. The two solar houses
 (`household_gas_solar_thermal_building_sizer` and `household_heatpump_solar_thermal_building_sizer`) import
 `heating/solar_thermal` beside the boiler or the heat pump and bind the cylinder's optional `solar_dhw` end: the

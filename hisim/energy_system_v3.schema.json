@@ -4434,15 +4434,10 @@
                       }
                     ]
                   },
-                  "position_hot_water_storage_in_system": {
-                    "enum": [
-                      "PARALLEL",
-                      "SERIES",
-                      "NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR",
-                      "NO_STORAGE_MASS_FLOW_FIX"
-                    ]
-                  },
                   "pumps_the_distribution_loop": {
+                    "type": "boolean"
+                  },
+                  "is_behind_buffer": {
                     "type": "boolean"
                   }
                 }

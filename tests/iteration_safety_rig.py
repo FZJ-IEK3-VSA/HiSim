@@ -527,6 +527,7 @@ class TwinRigFactory:
             for channel in component.inputs:
                 if channel.field_name in sources:
                     channel.source_output = sources[channel.field_name]
+                    channel.src_object_name = sources[channel.field_name].component_name
         with CalculationScope.open(label=built.source_energy_system, run_directory=parameters.result_directory):
             component.set_prepared_series(prepared_series)
             component.i_prepare_simulation()

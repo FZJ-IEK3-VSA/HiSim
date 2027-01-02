@@ -282,12 +282,14 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistribution
     preset: building_derived
     config:
-      position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX
+      is_behind_buffer: false
     inputs:
       - building
       - hds_controller
       - input: WaterTemperatureInput
         from: boiler.WaterOutputTemperatureSh
+      - input: WaterMassFlowInput
+        from: boiler.WaterOutputMassFlowSh
 groups:
   heating:
     enabled: true
@@ -295,10 +297,14 @@ groups:
       boiler:
         class: hisim.components.generic_boiler.GenericBoiler
         preset: condensing_gas
+        config:
+          pumps_space_heating_loop: false
         inputs:
           - boiler_controller
           - input: WaterInputTemperatureSh
             from: hds.WaterTemperatureOutput
+          - input: WaterInputMassFlowSh
+            from: hds.WaterMassFlowHDS
       boiler_controller:
         class: hisim.components.generic_boiler.GenericBoilerController
         preset: modulating
@@ -564,7 +570,7 @@ def test_every_sized_value_carries_a_provenance_comment(chain: List[Path]) -> No
             assert "#" in line, line
     assert "# built from preset: condensing_gas" in text
     assert "# sized from self.maximal_thermal_power_in_watt=" in text
-    assert "# overrides preset default PARALLEL" in text
+    assert "# overrides preset default True" in text
     assert "# unique provider, written for re-execution" in text
 
 
@@ -715,6 +721,8 @@ def test_a_disabled_group_records_exactly_what_deleting_it_by_hand_would(tmp_pat
 
     off_build = Fixtures.build(switched_off, tmp_path / "off")
     deleted_build = Fixtures.build(deleted, tmp_path / "gone")
+    off_build.simulator.prepare_calculation()
+    deleted_build.simulator.prepare_calculation()
     off_record = Fixtures.without_sources(
         AnnotatedEmitter.render(realize(off_build), build_audit(off_build))
     )

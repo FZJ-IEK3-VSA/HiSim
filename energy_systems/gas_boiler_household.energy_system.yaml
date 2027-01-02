@@ -46,7 +46,7 @@ components:
     class: hisim.components.heat_distribution_system.HeatDistribution
     preset: building_derived
     config:
-      position_hot_water_storage_in_system: NO_STORAGE_MASS_FLOW_FIX
+      is_behind_buffer: false
     inputs:
       - building
       - hds_controller

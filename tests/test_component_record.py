@@ -250,7 +250,7 @@ class Tables:
     #: Configurations that need several fields at once, required fields on preset-less classes, or a shipped input file.
     FURTHER: ClassVar[Dict[Type[Component], List[str]]] = {
         CarDriving: ["{car_name: SweepCar}"],
-        HeatDistribution: ["{position_hot_water_storage_in_system: SERIES, pumps_the_distribution_loop: false}"],
+        HeatDistribution: ["{is_behind_buffer: false, pumps_the_distribution_loop: false}"],
         PTXController: ["{nom_load: 100.0, min_load: 10.0, max_load: 100.0, standby_load: 5.0, operation_mode: NOMINAL_LOAD}"],
         RandomNumbers: ["{minimum: 0.0, maximum: 1.0, seed: 1}"],
         CSVLoader: [

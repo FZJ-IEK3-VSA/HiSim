@@ -17,7 +17,7 @@ from typing import Any, ClassVar, Dict, List
 import pytest
 
 from hisim.component import ComponentOutput, SingleTimeStepValues
-from hisim.components.heat_distribution_system import EmitterLawDidNotConvergeError, HeatDistribution, PositionHotWaterStorageInSystemSetup
+from hisim.components.heat_distribution_system import EmitterLawDidNotConvergeError, HeatDistribution
 from hisim.hydronics import Water
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadRule
 from tests.part_load_rigs import AllInputsRig
@@ -38,7 +38,7 @@ class CircuitAtTheFloor:
 
     def __init__(self) -> None:
         """Build the heat distribution system behind a buffer."""
-        self.rig: HdsRig = HdsRig(PositionHotWaterStorageInSystemSetup.PARALLEL)
+        self.rig: HdsRig = HdsRig(is_behind_buffer=True)
         self.command: PartLoadCommand = self.rig.hds.part_load_command
         self.stsv: SingleTimeStepValues = self.rig.stsv
         self.request: ComponentOutput = self.rig.fakes[HeatDistribution.RequestedPartLoadRatio]

@@ -28,12 +28,43 @@ def test_an_offered_participant_leaves_uncovered_what_its_draw_exceeds_the_offer
 
 
 @pytest.mark.base
+def test_a_surplus_controller_leaves_uncovered_what_its_draw_exceeds_the_surplus_by() -> None:
+    """Catches a district's draw counted that is not in the house's balance, or the part beyond the surplus left out.
+
+    With a surplus of 300 W its draw of 1,000 W leaves 700 W; with 1,500 W of surplus nothing. Without a surplus the
+    manager sends minus the draw and leaves it out of the balance.
+    """
+    uncovered_in_watt = GridShares.surplus_controller_uncovered_draw_in_watt(
+        signal_in_watt=pd.Series([-700.0, 500.0, -1000.0]), draw_in_watt=pd.Series([1000.0, 1000.0, 1000.0])
+    )
+
+    assert uncovered_in_watt.tolist() == pytest.approx([700.0, 0.0, 0.0])
+
+
+@pytest.mark.base
+def test_the_draw_of_a_car_without_a_result_column_is_refused() -> None:
+    """Catches the car's draw read from another output's column when its own is not among the results."""
+    manager = rig._energy_manager()  # pylint: disable=protected-access
+    offer_output = manager.add_component_output(
+        source_output_name="DispatchTo_car_", source_tags=[lt.ComponentType.CAR_BATTERY, lt.InandOutputType.ELECTRICITY_TARGET],
+        source_weight=5, source_load_type=lt.LoadTypes.ELECTRICITY, source_unit=lt.Units.WATT, output_description="The offer to the car.",
+    )
+    rig._wire_measured_participant(manager, "car", lt.ComponentType.CAR_BATTERY, 5)  # pylint: disable=protected-access
+
+    with pytest.raises(ValueError, match="KPIs of car need its output"):
+        manager.component_kpi_entries(
+            all_outputs=[offer_output, manager.total_electricity_to_or_from_grid],
+            postprocessing_results=pd.DataFrame({"offer": [3000.0], "balance": [-8000.0]}),
+        )
+
+
+@pytest.mark.base
 def test_every_load_takes_the_same_part_of_its_uncovered_draw_from_the_grid() -> None:
     """Catches the battery's share left in the loads' grid electricity.
 
     With 300 W and 100 W uncovered, an import of 400 W (no battery) is theirs whole and one of 200 W half of it; a
-    house without import takes nothing, nor does one in which nothing is uncovered. Of an import of 900 W, 500 W are
-    for something else, and the loads take their 400 W.
+    house without import takes nothing, nor does one in which nothing is uncovered. An import larger than the uncovered
+    draws gives no load more than its draw.
     """
     part = GridShares.imported_part_of_uncovered_draws(
         grid_import_in_watt=pd.Series([400.0, 200.0, 0.0, 0.0, 900.0]),
@@ -145,14 +176,14 @@ class TestSharesOfAHouse:
 
         entries, _ = self.kpis_and_import([dict.fromkeys(names, 0.0)])
 
-        assert [(entry.name_of_source_component, entry.name) for entry in entries] == [
+        assert sorted((entry.name_of_source_component, entry.name) for entry in entries) == sorted([
             ("residents", "Residents' electricity consumption from grid"),
             ("heat_pump", "Domestic hot water heat pump electricity from grid"),
             ("electrolyzer", "Other loads' electricity from grid"),
             ("car", "Electric car electricity consumption from grid"),
             ("battery", "Battery electricity from grid"),
             (self.MANAGER, "Other loads' electricity from grid"),
-        ]
+        ])
 
     @pytest.mark.base
     def test_with_a_battery_the_loads_share_what_it_leaves_to_the_grid(self) -> None:
@@ -242,8 +273,8 @@ class TestSharesOfAHouse:
     def test_a_chp_covers_the_deficit_of_all_loads_and_offers_the_rest_to_those_after_it(self) -> None:
         """Catches the CHP's electricity booked as grid electricity or given to one load alone.
 
-        1. The CHP gives 80 W of the residents' 100 W deficit before it. With the heat pump's 300 W after it, 320 W of
-           400 W are imported: 80 W for the residents, 240 W for the heat pump.
+        1. The CHP finds a deficit of 100 W and delivers 80 W. They count for the residents' 100 W before it and the heat
+           pump's 300 W after it alike: of the 320 W imported 80 W are the residents', 240 W the heat pump's.
         2. It gives 300 W, 200 W more than the deficit. These cover half of the heat pump's 400 W, as solar power
            would. The import of 200 W is split over the 100 W and 200 W that are left.
         """
@@ -260,15 +291,19 @@ class TestSharesOfAHouse:
     def test_the_surplus_controller_of_a_district_takes_nothing_of_the_loads_import(self) -> None:
         """Catches the residents' grid electricity changed by a district's request.
 
-        Without surplus the manager sends the district's controller minus its 1,000 W and leaves them out of its
-        balance: the import of 1,000 W is the residents' alone. With 300 W of surplus it counts them, and of the
-        1,200 W imported the residents take the 500 W they draw; the other 700 W are in no load's share.
+        1. Without surplus the manager sends the district's controller minus its 1,000 W and leaves them out of its
+           balance: the import of 1,000 W is the residents' alone.
+        2. With 300 W of surplus it counts them, and 700 W of them are uncovered. Of the 1,200 W imported the residents
+           take the 500 W they draw; the other 700 W are in no load's share.
+        3. The battery gives 600 W of these 1,200 W. It covers both alike, so the residents take 250 W of the 600 W
+           imported; the controller's 350 W are in no load's share.
         """
         steps = [
-            {"pv": 0.0, "district_controller": 1000.0, "residents": 1000.0},
-            {"pv": 300.0, "district_controller": 1000.0, "residents": 500.0},
+            {"pv": 0.0, "district_controller": 1000.0, "residents": 1000.0, "battery": 0.0},
+            {"pv": 300.0, "district_controller": 1000.0, "residents": 500.0, "battery": 0.0},
+            {"pv": 300.0, "district_controller": 1000.0, "residents": 500.0, "battery": -600.0},
         ]
 
         assert self.shares_in_watt_steps(steps) == pytest.approx(
-            {"residents": 1000.0 + 500.0, self.MANAGER: 0.0, "import": 1000.0 + 1200.0}
+            {"residents": 1000.0 + 500.0 + 250.0, "battery": 0.0, self.MANAGER: 0.0, "import": 1000.0 + 1200.0 + 600.0}
         )

@@ -6,7 +6,7 @@ Covers:
   upward/downward plug flow, buoyancy merging in heating and cooling modes, conduction, standby loss,
   number of sub-steps).
 * Component lifecycle tests (save/restore running maximum ``n_max``, smooth capacity-weighted mean end temperatures
-  invariant to buoyancy merges, coarse-step counterfactual ``Without...`` temperatures, series-mode wiring, build-time
+  invariant to buoyancy merges, coarse-step counterfactual ``Without...`` temperatures, build-time
   refusals, ``i_doublecheck`` bounds, preset/sizing/economics).
 * Interface parity test (via :class:`tests.component_sweep.ComponentSweep`) pinning exact drop-in parity
   between ``SimpleHotWaterStorage`` and ``StratifiedHotWaterStorage`` across inputs, outputs, fluid loops, energy
@@ -33,14 +33,7 @@ import pytest
 from hisim import hydronics, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
-from hisim.components.simple_water_storage import (
-    CoilWiredByHalfError,
-    HotWaterStorageSizingEnum,
-    PositionHotWaterStorageInSystemSetup,
-    SimpleHotWaterStorage,
-    SimpleHotWaterStorageConfig,
-    SimpleWaterStorage,
-)
+from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorage, SimpleHotWaterStorageConfig, SimpleWaterStorage
 from hisim.components.stratified_dhw_storage.layers import (
     ConductionStabilityError,
     InvalidNumberOfLayersError,
@@ -504,8 +497,8 @@ def test_at_the_part_load_threshold_the_end_temperatures_without_a_circuit_are_t
         assert _output_value(stsv, channel) == end_in_celsius
 
 
-def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None:
-    """Verify ``preset_buffer``, sizing law, build-time refusals, series mode and ``i_doublecheck`` bounds."""
+def test_build_time_refusals_preset_sizing_and_doublecheck() -> None:
+    """Verify ``preset_buffer``, sizing law, build-time refusals and ``i_doublecheck`` bounds."""
     preset = StratifiedHotWaterStorageConfig.preset_buffer("Buffer")
 
     # Sizing law and storage_heat_capacity_in_joule_per_kelvin contribution match SimpleHotWaterStorageConfig.
@@ -549,31 +542,19 @@ def test_build_time_refusals_preset_sizing_series_mode_and_doublecheck() -> None
     with pytest.raises(InvertedSensorPocketsError):
         _build_buffer(lower_sensor_height_as_fraction_of_height=0.6)
 
-    # Half-wired secondary generator circuit refused.
-    half_wired = _build_buffer()
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_object_name = "AuxGen"
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_field_name = "TOut"
-    with pytest.raises(CoilWiredByHalfError):
-        half_wired.i_prepare_simulation()
-
-    # Series mode omits generator inputs and outputs 0 generator flows.
-    series_buf = _build_buffer(
-        seconds_per_timestep=60,
-        position_hot_water_storage_in_system=PositionHotWaterStorageInSystemSetup.SERIES_TO_HEAT_SOURCE,
-    )
-    input_names = {inp.field_name for inp in series_buf.inputs}
-    assert StratifiedHotWaterStorage.WaterTemperatureFromHeatGenerator not in input_names
-    stsv_s, fakes_s = _wire_standalone_inputs(series_buf)
-    series_buf.i_prepare_simulation()
-    series_buf.i_save_state()
-    series_buf.i_restore_state()
-    _set_buffer_inputs(stsv_s, fakes_s, hds_flow_kg_per_s=0.2, hds_temp_c=30.0)
-    series_buf.i_simulate(0, stsv_s, False)
-    assert _output_value(stsv_s, series_buf.water_mass_flow_rate_to_heat_generator_channel) == 0.0
+    # Without a flow on the generator loops, the buffer passes none back.
+    idle = _build_buffer(seconds_per_timestep=60)
+    stsv_i, fakes_i = _wire_standalone_inputs(idle)
+    idle.i_prepare_simulation()
+    idle.i_save_state()
+    idle.i_restore_state()
+    _set_buffer_inputs(stsv_i, fakes_i, hds_flow_kg_per_s=0.2, hds_temp_c=30.0)
+    idle.i_simulate(0, stsv_i, False)
+    assert _output_value(stsv_i, idle.water_mass_flow_rate_to_heat_generator_channel) == 0.0
     # Fine step (60 s): Without... outputs repeat T_end.
-    t_end_s = _output_value(stsv_s, series_buf.water_temperature_at_end_of_step_channel)
-    for wo_ch in series_buf.water_temperature_at_end_of_step_without_circuit_channels:
-        assert _output_value(stsv_s, wo_ch) == t_end_s
+    t_end_i = _output_value(stsv_i, idle.water_temperature_at_end_of_step_channel)
+    for wo_ch in idle.water_temperature_at_end_of_step_without_circuit_channels:
+        assert _output_value(stsv_i, wo_ch) == t_end_i
 
     # i_doublecheck covers the coldest layer, the hottest one and a NaN between them.
     checked = _build_buffer(number_of_layers=4)

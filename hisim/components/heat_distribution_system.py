@@ -17,6 +17,7 @@ from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.explicit_state_controller import ExplicitStateController
+from hisim.fluid_loops import LoopConnections, NoHeatGeneratorConnectedError
 from hisim.hydronics import NegativeMassFlowError, UnitConversion, Water, circuit_power_w
 from hisim.part_load import PartLoadCommand, StartOfStepPartLoadControl
 from hisim.physics_constants import PhysicsConfig
@@ -25,10 +26,6 @@ from hisim.subcomponents.base import Subcomponent
 from hisim.subcomponents.emitters import EmitterDesign
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveDecision
 from hisim.subcomponents.pumps import ConstantFlowPump
-
-
-class NoHeatGeneratorConnectedError(ValueError):
-    """A heat distribution system whose connection to its heat generator or buffer is missing or made by half."""
 
 
 class EmitterLawDidNotConvergeError(ArithmeticError):
@@ -714,21 +711,15 @@ class HeatDistribution(cp.PhysicsComponent):
         build rules (``FL-02`` to ``FL-06``) check the resolved outputs afterwards.
 
         Raises:
-            NoHeatGeneratorConnectedError: If one or both of the two inputs are not connected, or if they name
-                different source components.
+            LoopConnectedByHalfError: If only one of the two inputs is connected.
+            NoHeatGeneratorConnectedError: If neither is connected, or if they name different source components.
         """
-        connection = (self.water_temperature_input_channel, self.water_mass_flow_rate_hp_in_kg_per_second_channel)
-        open_inputs = [channel.field_name for channel in connection if channel.src_object_name is None]
-        if open_inputs:
-            found = "is connected to no heat generator" if len(open_inputs) == len(connection) else "is connected to its heat generator by half"
-            raise NoHeatGeneratorConnectedError(
-                f"The heat distribution system '{self.component_name}' {found}: {' and '.join(open_inputs)} not connected. Connect "
-                f"{self.WaterTemperatureInput} and {self.WaterMassFlowInput} to the supply temperature and the mass flow of the same buffer or heat generator."
-            )
-        if connection[0].src_object_name != connection[1].src_object_name:
+        LoopConnections(self.port_sets()).refuse_half_or_missing_heat_generator()
+        temp_in, flow_in = self.water_temperature_input_channel, self.water_mass_flow_rate_hp_in_kg_per_second_channel
+        if temp_in.src_object_name != flow_in.src_object_name:
             raise NoHeatGeneratorConnectedError(
                 f"The heat distribution system '{self.component_name}' reads its supply from two different sources: {self.WaterTemperatureInput} "
-                f"from '{connection[0].src_object_name}' and {self.WaterMassFlowInput} from '{connection[1].src_object_name}'; connect both to the same source."
+                f"from '{temp_in.src_object_name}' and {self.WaterMassFlowInput} from '{flow_in.src_object_name}'; connect both to the same source."
             )
 
     def i_save_state(self) -> None:

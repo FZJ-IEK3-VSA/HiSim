@@ -12,7 +12,7 @@ every step.
 import pytest
 
 from hisim import loadtypes as lt
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
 from hisim.contracts.energy_ports import EnergyPort
 from tests.test_heat_pump_flow_booking import SingleStep
@@ -81,7 +81,7 @@ def test_the_three_parts_are_non_negative_and_their_difference_is_the_signed_hea
 
 def test_the_parts_carry_the_ports_and_the_signed_output_none() -> None:
     """Catches the signed output booked beside its parts, which would count the source twice."""
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    heat_pump = SingleStep.heat_pump()
     ports = {output.field_name: output.energy_port for output in heat_pump.outputs}
     assert ports[MoreAdvancedHeatPumpHPLib.ThermalPowerFromEnvironment] is None
     assert ports[MoreAdvancedHeatPumpHPLib.HeatFromAmbientInWatt] == EnergyPort(lt.EnergyRole.CONSUMPTION, lt.EnergyBalanceCarrier.AMBIENT_HEAT)

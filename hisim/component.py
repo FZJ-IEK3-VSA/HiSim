@@ -17,6 +17,7 @@ import json
 import os
 import typing
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Type, Union
 
 import pandas as pd
@@ -515,6 +516,10 @@ class Component:
 
     #: The kind of the component as a plain value, which each kind base class sets; a class without a kind has none.
     COMPONENT_KIND: ClassVar[ComponentKind]
+
+    #: Per fluid-loop name, the output field names that report a storage's counterfactual end temperature without that
+    #: loop; empty on components without such outputs. Setup rule ``FL-09`` refuses a reader wired to an idle loop's output.
+    WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP: ClassVar[Mapping[str, Tuple[str, ...]]] = MappingProxyType({})
 
     def metered_exchanges(self) -> Tuple[MeteredExchange, ...]:
         """What this component publishes as the exchange of a carrier at the system boundary; empty for most.

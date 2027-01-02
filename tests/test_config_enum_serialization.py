@@ -30,7 +30,7 @@ import pytest
 import hisim.components
 from hisim.components import advanced_fuel_cell, generic_boiler, generic_pv_system, heat_distribution_system, simple_heat_source, simple_water_storage, weather
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLibConfig
 from hisim.config import ConfigBase, SizingContext
 from hisim.loadtypes import HeatDistributionSystemType
 
@@ -73,8 +73,6 @@ class ConfigEnumSerializationCases:
     STRING_NAMED_ENUMS: Tuple[Type[enum.Enum], ...] = (
         weather.WeatherDataSourceEnum,
         HeatDistributionSystemType,
-        PositionHotWaterStorageInSystemSetup,
-        simple_water_storage.PositionHotWaterStorageInSystemSetup,
         simple_water_storage.HotWaterStorageSizingEnum,
         simple_heat_source.SimpleHeatSourceType,
         generic_pv_system.PVLibModuleAndInverterEnum,

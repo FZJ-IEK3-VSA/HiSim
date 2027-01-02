@@ -4,7 +4,7 @@ The compressor's laws answer an outlet temperature with a thermal capacity, a CO
 at water's specific heat of 4180 J/(kg K). The storage at the other end of the circuit integrates that flow at
 the same return, so the heat pump books the heat the flow carries at HiSim's water ``c``
 (:data:`hisim.hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K`), from the return temperature it read, and its
-electricity at the step's COP. Every arrangement runs the pump at its nominal flow and books by the same rule.
+electricity at the step's COP. The machine runs the pump at its nominal flow and books by the same rule.
 
 The unit tests step the component once in each mode; the run tests simulate every heat-pump energy-system file for a
 winter day, and check every step.
@@ -24,12 +24,7 @@ from hisim import component as cp, hydronics, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.backup_rod import BackupHeatingRod, RodAssistedHeating, RodHeatingCircuit
 from hisim.components.more_advanced_heat_pump.carnot_cop import CompressorResult
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    MoreAdvancedHeatPumpHPLibState,
-    PositionHotWaterStorageInSystemSetup,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, MoreAdvancedHeatPumpHPLibState
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions, OperatingTrack
 from hisim.config import ComponentID
 from hisim.contracts.compressor_running_time import HeatPumpMode
@@ -310,7 +305,6 @@ class SingleStep:
 
     @staticmethod
     def heat_pump(
-        position: PositionHotWaterStorageInSystemSetup,
         seconds_per_timestep: int = 60,
         cycling_mode: bool = False,
         heating_rod_rated_electrical_power_in_watt: float = 9000.0,
@@ -320,7 +314,6 @@ class SingleStep:
         """A 10 kW generic air/water heat pump with hot-water preparation, running for ten minutes already.
 
         Args:
-            position: Where its storage sits, ``PARALLEL`` or ``SERIES``; both heat the nominal flow of 0.333 kg/s.
             seconds_per_timestep: The step length of its simulation, in s; above 600 s it runs part-load ratios.
             cycling_mode: Whether it keeps a minimum running and idle time, 3600 s each; off by default, so a step
                 runs the mode the inputs command. 3600 s rather than the preset's 600 s, so that the times outlast a
@@ -343,7 +336,6 @@ class SingleStep:
         config.minimum_thermal_output_power_in_watt = 1500.0
         config.massflow_nominal_secondary_side_in_kg_per_s = 0.333
         config.with_domestic_hot_water_preparation = True
-        config.position_hot_water_storage_in_system = position
         heat_pump = MoreAdvancedHeatPumpHPLib(
             config=config, my_simulation_parameters=SimulationParameters.one_day_only(2021, seconds_per_timestep)
         )
@@ -519,7 +511,7 @@ def test_active_cooling_without_a_positive_eer_is_refused(eer: float) -> None:
 
 
 @pytest.mark.base
-def test_the_parallel_mode_books_the_heat_of_the_nominal_flow_at_an_unrounded_return() -> None:
+def test_space_heating_books_the_heat_of_the_nominal_flow_at_an_unrounded_return() -> None:
     """A return of 47.04 °C held at 49.04 °C: the nominal flow books ``m c (T_out - T_in)`` of its own outputs.
 
     Catches a booking that takes the compressor's capacity or a return rounded to a grid instead of the heat the
@@ -527,7 +519,7 @@ def test_the_parallel_mode_books_the_heat_of_the_nominal_flow_at_an_unrounded_re
     control asks for, and draws that heat over its COP.
     """
     outputs = SingleStep.step(
-        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+        SingleStep.heat_pump(),
         {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: -7.0,
@@ -556,7 +548,7 @@ def test_the_parallel_mode_books_the_heat_of_the_nominal_flow_at_an_unrounded_re
 @pytest.mark.base
 def test_the_capacity_law_is_continuous_in_the_outlet_without_a_grid() -> None:
     """The closed-form law changes smoothly between two outlets: no 0.1 K grid, interpolation or result cache."""
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    heat_pump = SingleStep.heat_pump()
     conditions = HeatPumpStepConditions(
         source_temperature_in_celsius=-7.0,
         ambient_temperature_in_celsius=-7.0,
@@ -597,8 +589,8 @@ def test_the_capacity_law_is_continuous_in_the_outlet_without_a_grid() -> None:
         ({MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW: 2}, "hot water"),
     ],
 )
-def test_the_series_mode_books_the_heat_of_the_nominal_flow(switches: Dict[str, float], circuit: str) -> None:
-    """A series storage: the pump runs at 0.333 kg/s, the power sets the outlet and the flow books the heat.
+def test_both_circuits_book_the_heat_of_the_nominal_flow(switches: Dict[str, float], circuit: str) -> None:
+    """The pump runs at 0.333 kg/s, the power sets the outlet and the flow books the heat.
 
     Space heating holds a set point 5 K above its 30.04 °C return, hot water its 5 K lift above 45.03 °C, so both ask
     for 6959.7 W and deliver the started-up share of it after ten minutes of running.
@@ -611,7 +603,7 @@ def test_the_series_mode_books_the_heat_of_the_nominal_flow(switches: Dict[str, 
         MoreAdvancedHeatPumpHPLib.SetHeatingTemperatureSH: 35.04,
         **switches,
     }
-    outputs = SingleStep.step(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.SERIES), values)
+    outputs = SingleStep.step(SingleStep.heat_pump(), values)
     mass_flow, t_out, t_in, thermal, electrical = HeatPumpTwins.CIRCUITS[circuit]
     assert outputs[mass_flow] == 0.333
     booked_power_in_watt = outputs[thermal]
@@ -690,17 +682,9 @@ def test_the_aimed_power_is_the_nominal_flow_over_the_lift_and_at_least_the_mini
 
 
 @pytest.mark.base
-@pytest.mark.parametrize(
-    "position", [PositionHotWaterStorageInSystemSetup.SERIES, PositionHotWaterStorageInSystemSetup.PARALLEL]
-)
 @pytest.mark.parametrize("mass_flow_in_kg_per_s", [-0.333, 0.0, float("nan")])
-def test_a_nominal_mass_flow_that_is_not_positive_is_refused_when_the_heat_pump_is_built(
-    position: PositionHotWaterStorageInSystemSetup, mass_flow_in_kg_per_s: float
-) -> None:
-    """Catches a flow of 0 that leaves the machine without a circuit, or a negative one that fails only in a step.
-
-    Every arrangement heats the nominal flow, so the parallel one refuses it as the series one does.
-    """
+def test_a_nominal_mass_flow_that_is_not_positive_is_refused_when_the_heat_pump_is_built(mass_flow_in_kg_per_s: float) -> None:
+    """Catches a flow of 0 that leaves the machine without a circuit, or a negative one that fails only in a step."""
     config = MoreAdvancedHeatPumpHPLibConfig.preset_air_water("HeatPump")
     config.set_thermal_output_power_in_watt = 10000.0
     config.heating_rod_rated_electrical_power_in_watt = 9000.0
@@ -709,7 +693,6 @@ def test_a_nominal_mass_flow_that_is_not_positive_is_refused_when_the_heat_pump_
     config.heating_reference_temperature_in_celsius = -7.0
     config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.massflow_nominal_secondary_side_in_kg_per_s = mass_flow_in_kg_per_s
-    config.position_hot_water_storage_in_system = position
     with pytest.raises(
         ValueError,
         match=rf"massflow_nominal_secondary_side_in_kg_per_s must be a finite mass flow above 0 kg/s, "
@@ -741,7 +724,7 @@ def test_a_minimum_time_that_is_missing_negative_or_not_finite_is_refused_when_t
 @pytest.mark.base
 def test_a_machine_that_does_not_cycle_needs_no_minimum_times() -> None:
     """Without cycling both times may be missing; a cycling mode that is neither true nor false is refused."""
-    config = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, cycling_mode=False).config
+    config = SingleStep.heat_pump(cycling_mode=False).config
     assert isinstance(config, MoreAdvancedHeatPumpHPLibConfig)
     config.minimum_running_time_in_seconds = config.minimum_idle_time_in_seconds = None
     parameters = SimulationParameters.one_day_only(2021, 60)
@@ -755,7 +738,7 @@ def test_a_machine_that_does_not_cycle_needs_no_minimum_times() -> None:
 def test_active_cooling_books_the_heat_its_flow_draws_and_that_heat_over_the_eer() -> None:
     """Cooling at 30 °C outside from a 22.04 °C return, past the start: a negative flow heat, electricity at the Carnot EER."""
     outputs = SingleStep.step(
-        SingleStep.after_running(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), -1),
+        SingleStep.after_running(SingleStep.heat_pump(), -1),
         {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: -1,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 30.0,
@@ -785,7 +768,7 @@ def test_the_run_check_holds_on_an_active_cooling_step() -> None:
     the heat drawn over its EER. The check also fails when that electricity is off, so it checks something.
     """
     outputs = SingleStep.step(
-        SingleStep.after_running(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), -1),
+        SingleStep.after_running(SingleStep.heat_pump(), -1),
         {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: -1,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 30.0,
@@ -812,7 +795,7 @@ def test_a_hot_water_outlet_above_the_maximal_supply_temperature_is_throttled() 
     The flow stays nominal, so the circuit carries ``m c (75 - 72.04)`` and the electricity is that heat over the COP.
     """
     outputs = SingleStep.step(
-        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+        SingleStep.heat_pump(),
         {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW: 2,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 10.0,
@@ -846,7 +829,7 @@ def test_a_hot_water_outlet_above_the_controllers_set_temperature_stops_at_it() 
     The flow stays nominal, so the circuit carries ``m c (60 - 58)`` and the electricity is that heat over the COP.
     """
     outputs = SingleStep.step(
-        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+        SingleStep.heat_pump(),
         {
             MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW: 2,
             MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 10.0,

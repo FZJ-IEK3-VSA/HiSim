@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions, OperatingTrack
 from hisim.contracts.compressor_running_time import HeatPumpMode
 from hisim.simulationparameters import SimulationParameters
@@ -98,11 +98,8 @@ class MinimumRecordingHeatPump(MoreAdvancedHeatPumpHPLib):
         )
 
 
-def heat_pump_with_hot_water(position: PositionHotWaterStorageInSystemSetup) -> MinimumRecordingHeatPump:
+def heat_pump_with_hot_water() -> MinimumRecordingHeatPump:
     """Build an 8 kW air-water heat pump with hot-water preparation and a 1800 W minimum, at 60 s steps.
-
-    Args:
-        position: Where its space-heating buffer sits.
 
     Returns:
         The heat pump, recording the minimum of every circuit step.
@@ -116,7 +113,6 @@ def heat_pump_with_hot_water(position: PositionHotWaterStorageInSystemSetup) -> 
     config.maximal_space_heating_supply_temperature_in_celsius = 75.0
     config.with_domestic_hot_water_preparation = True
     config.minimum_thermal_output_power_in_watt = 1800.0
-    config.position_hot_water_storage_in_system = position
     return MinimumRecordingHeatPump(
         my_simulation_parameters=SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60), config=config
     )
@@ -145,16 +141,13 @@ def running_for_an_hour() -> OperatingTrack:
     return OperatingTrack(HeatPumpMode.SPACE_HEATING, 3600)
 
 
-@pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
-def test_every_circuit_uses_the_machine_s_one_minimum(
-    position: PositionHotWaterStorageInSystemSetup,
-) -> None:
+def test_every_circuit_uses_the_machine_s_one_minimum() -> None:
     """Catches a circuit with a minimum of its own, or a hot-water step that changes the minimum of the steps after it.
 
     A space-heating step asks twice: for the compressor's outlet with the minimum, and with 0 W for the outlet the set
     point needs, which bounds the backup rod.
     """
-    heat_pump = heat_pump_with_hot_water(position)
+    heat_pump = heat_pump_with_hot_water()
     conditions = mild_day_conditions()
 
     heat_pump.hot_water(conditions, running_for_an_hour(), part_load_ratio=1.0)
@@ -166,15 +159,14 @@ def test_every_circuit_uses_the_machine_s_one_minimum(
     assert set(recorded["heating_dhw"]) == {1800.0}
 
 
-@pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
-def test_space_heating_after_hot_water_delivers_the_configured_minimum(position: PositionHotWaterStorageInSystemSetup) -> None:
+def test_space_heating_after_hot_water_delivers_the_configured_minimum() -> None:
     """Catches space heating that modulates below its minimum once the machine has heated hot water.
 
     The space-heating power is the heat the nominal flow carries up to the set point, at least the minimum; the 0.5 K
     lift carries about 700 W, so a machine that has run for an hour, long past its start, delivers the 1800 W minimum
     before and after a hot-water step alike.
     """
-    heat_pump = heat_pump_with_hot_water(position)
+    heat_pump = heat_pump_with_hot_water()
     conditions = mild_day_conditions()
 
     before_hot_water = heat_pump.space_heating(conditions, running_for_an_hour(), part_load_ratio=1.0)

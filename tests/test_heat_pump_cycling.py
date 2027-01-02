@@ -17,7 +17,7 @@ import pytest
 
 from hisim.components.more_advanced_heat_pump.carnot_cop import CarnotCopHeatPump, CarnotEfficiencyCop, HeatSourceType
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, PartLoadRating, StartUpLossEnergyByMode
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopApplication, ScopCalibration, StandardizedSeasonalCop
 from hisim.contracts.compressor_running_time import HeatPumpMode
@@ -103,7 +103,7 @@ class TestTheSteppedEnergyTotals:
         self, loss: StartUpLossEnergyByMode, expected_space_heating_in_watt_hour: float, expected_hot_water_in_watt_hour: float
     ) -> None:
         """2,000 W of the step and 900 kJ (250 Wh) of start-up excess over 900 s give 750 Wh in the total."""
-        state = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL).state
+        state = SingleStep.heat_pump().state
         state = dataclasses.replace(
             state,
             cumulative_electrical_energy_tot_in_watt_hour=100.0,
@@ -123,7 +123,7 @@ class TestTheSteppedEnergyTotals:
 
     def test_without_a_loss_the_total_is_the_steps_electricity(self) -> None:
         """No start-up excess in the step: the electrical total is the 2,000 W of the step alone, 500 Wh over 900 s."""
-        state = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL).state
+        state = SingleStep.heat_pump().state
         totals = MoreAdvancedHeatPumpHPLib.stepped_energy_totals(
             operation=self.operation(), state=state, seconds_per_timestep=900, start_up_loss=StartUpLossEnergyByMode()
         )

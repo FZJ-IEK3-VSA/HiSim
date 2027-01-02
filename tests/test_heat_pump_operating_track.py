@@ -6,7 +6,7 @@ from typing import ClassVar, Dict, List, Tuple
 import pytest
 
 from hisim.component_trace.snapshot import StateSnapshot
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib as HeatPump, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib as HeatPump
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.contracts.compressor_running_time import HeatPumpMode
 from tests.test_heat_pump_flow_booking import SingleStep
@@ -69,7 +69,7 @@ class TestTheHeatPump:
     @staticmethod
     def heat_pump(seconds_per_timestep: int, before: OperatingTrack) -> HeatPump:
         """Return a heat pump that runs for 600 s and pauses for 900 s at least, with both tracks at ``before``."""
-        heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep, cycling_mode=True)
+        heat_pump = SingleStep.heat_pump(seconds_per_timestep, cycling_mode=True)
         heat_pump.minimum_running_time_in_seconds, heat_pump.minimum_idle_time_in_seconds = 600, 900
         heat_pump.state.control = heat_pump.state.published = before
         return heat_pump

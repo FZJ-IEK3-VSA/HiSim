@@ -5488,13 +5488,6 @@
                       }
                     ]
                   },
-                  "position_hot_water_storage_in_system": {
-                    "enum": [
-                      "PARALLEL",
-                      "SERIES",
-                      "NO_STORAGE"
-                    ]
-                  },
                   "with_domestic_hot_water_preparation": {
                     "type": "boolean"
                   },
@@ -6033,12 +6026,6 @@
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
                     "type": "number"
                   },
-                  "position_hot_water_storage_in_system": {
-                    "enum": [
-                      "PARALLEL_TO_HEAT_SOURCE",
-                      "SERIES_TO_HEAT_SOURCE"
-                    ]
-                  },
                   "sizing_option": {
                     "enum": [
                       "SIZE_ACCORDING_TO_HEAT_PUMP",
@@ -6321,12 +6308,6 @@
                 "properties": {
                   "heat_transfer_coefficient_in_watt_per_m2_per_kelvin": {
                     "type": "number"
-                  },
-                  "position_hot_water_storage_in_system": {
-                    "enum": [
-                      "PARALLEL_TO_HEAT_SOURCE",
-                      "SERIES_TO_HEAT_SOURCE"
-                    ]
                   },
                   "sizing_option": {
                     "enum": [

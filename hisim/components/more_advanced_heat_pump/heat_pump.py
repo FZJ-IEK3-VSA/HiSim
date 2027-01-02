@@ -9,20 +9,18 @@ and an electric backup heating rod inside the machine adds the lift above the co
 space-heating controller releases it, the heat the compressor's capacity falls short of
 (:mod:`hisim.components.more_advanced_heat_pump.backup_rod`).
 
-This module holds :class:`MoreAdvancedHeatPumpHPLib`, its configuration :class:`MoreAdvancedHeatPumpHPLibConfig`, the
-state it keeps between steps (:class:`MoreAdvancedHeatPumpHPLibState`) and the position of the hot-water storage in
-the system (:class:`PositionHotWaterStorageInSystemSetup`).
+This module holds :class:`MoreAdvancedHeatPumpHPLib`, its configuration :class:`MoreAdvancedHeatPumpHPLibConfig` and
+the state it keeps between steps (:class:`MoreAdvancedHeatPumpHPLibState`).
 """
 
 import math
 from dataclasses import dataclass, field
-from enum import Enum, unique
 from functools import partial
 from typing import ClassVar, Dict, List, Optional, Tuple, assert_never
 
 import numpy as np
 import pandas as pd
-from dataclasses_json import dataclass_json
+from dataclasses_json import Undefined, dataclass_json
 
 from hisim import hydronics
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
@@ -68,31 +66,7 @@ from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pumps import ConstantFlowPump, PumpedWater, PumpOperatingPoint
 
 
-@unique
-class PositionHotWaterStorageInSystemSetup(str, Enum):
-    """Set Postion of Hot Water Storage in system setup.
-
-    Every member carries its own name as its value so that a serialized
-    configuration spells the storage position out instead of encoding it as an
-    integer. Only member identity is meaningful; no ordinal is used anywhere.
-
-    PARALLEL:
-    Hot Water Storage is parallel to heatpump and hds, massflow of heatpump and heat distribution system are independent of each other.
-    Heatpump massflow is calculated in hp model, hds massflow is calculated in hds model.
-
-    SERIES:
-    Hot Water Storage in series to hp/hds, massflow of hds is an input and connected to hp, hot water storage is between output of hds and input of hp
-
-    NO_STORAGE:
-    No Hot Water Storage in system setup for space heating
-    """
-
-    PARALLEL = "PARALLEL"
-    SERIES = "SERIES"
-    NO_STORAGE = "NO_STORAGE"
-
-
-@dataclass_json
+@dataclass_json(undefined=Undefined.RAISE)
 @dataclass
 class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
     """Configuration of the MoreAdvancedHeatPumpHPLib class.
@@ -324,11 +298,6 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
             "owner decision of 2026-11-26; 1.0 for an on/off machine, which has no modulation range"
         ),
     )
-    #: Where the space-heating buffer vessel sits relative to the machine, which decides
-    #: whether the secondary massflow is the machine's own or the distribution system's.
-    position_hot_water_storage_in_system: PositionHotWaterStorageInSystemSetup = (
-        PositionHotWaterStorageInSystemSetup.PARALLEL
-    )
     #: Whether the machine also heats domestic hot water, in which case it prioritises that
     #: demand over space heating.
     with_domestic_hot_water_preparation: bool = False
@@ -471,7 +440,7 @@ class MoreAdvancedHeatPumpHPLibConfig(ConfigBase):
 
         The field defaults are that machine: the pooled air/water unit
         (``model="Generic"``, ``group_id=1``), cycling with ten minutes of minimum running and
-        idle time each, flowing at 52 °C into a buffer vessel parallel to it, and heating space
+        idle time each, flowing at 52 °C, and heating space
         only. What the preset does not fix is how large the machine is and what design condition
         it is rated at: ``set_thermal_output_power_in_watt`` and
         ``heating_reference_temperature_in_celsius`` stay ``AUTO`` so that the reference
@@ -816,8 +785,6 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
 
         # An unset brine pump power means the machine has no brine pump of its own, so it draws nothing.
         self.electrical_input_power_brine_pump_in_watt: float = config.electrical_input_power_brine_pump_in_watt or 0.0
-
-        self.position_hot_water_storage_in_system = config.position_hot_water_storage_in_system
 
         self.m_dot_ref = float(concrete(config.massflow_nominal_secondary_side_in_kg_per_s))
 
@@ -1680,9 +1647,8 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.add_default_connections(self.get_default_connections_from_heat_pump_controller_space_heating())
         self.add_default_connections(self.get_default_connections_from_weather())
 
-        if self.position_hot_water_storage_in_system == PositionHotWaterStorageInSystemSetup.PARALLEL:
-            self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
-            self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage())
+        self.add_default_connections(self.get_default_connections_from_simple_hot_water_storage("StratifiedHotWaterStorage"))
 
         if self.with_domestic_hot_water_preparation:
             self.add_default_connections(self.get_default_connections_from_heat_pump_controller_dhw())

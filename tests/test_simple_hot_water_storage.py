@@ -104,11 +104,9 @@ def test_the_buffer_law_reads_the_sizing_option_beside_it() -> None:
 
 @pytest.mark.base
 def test_the_buffer_preset_pins_the_vessel_and_leaves_the_volume_open() -> None:
-    """Test that the buffer preset fixes the vessel's physics and wiring and nothing else.
+    """Test that the buffer preset fixes the vessel's physics and nothing else.
 
-    What the preset states is the heat loss coefficient, that the vessel stands parallel to the heat
-    source, which is what gives the component its four heat-generator inputs, and that the
-    generator is of no particular kind. What it does not state is how large the vessel is.
+    What the preset states is the heat loss coefficient and that the generator is of no particular kind. What it does not state is how large the vessel is.
     """
     config = simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer(
         "SimpleHotWaterStorage"
@@ -116,10 +114,6 @@ def test_the_buffer_preset_pins_the_vessel_and_leaves_the_volume_open() -> None:
 
     assert config.component_id == ComponentID(name="SimpleHotWaterStorage")
     assert config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin == 2.0
-    assert (
-        config.position_hot_water_storage_in_system
-        == simple_water_storage.PositionHotWaterStorageInSystemSetup.PARALLEL_TO_HEAT_SOURCE
-    )
     assert (
         config.sizing_option
         == simple_water_storage.HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM

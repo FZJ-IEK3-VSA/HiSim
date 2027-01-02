@@ -9,12 +9,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    MoreAdvancedHeatPumpHPLibState,
-    PositionHotWaterStorageInSystemSetup,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, MoreAdvancedHeatPumpHPLibState
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.config import ComponentID
 from hisim.contracts.compressor_running_time import HeatPumpMode
@@ -89,7 +84,6 @@ def test_heat_pump_new() -> None:
         minimum_running_time_in_seconds=600,
         compressor_control=CompressorControl.INVERTER,
         minimum_thermal_output_power_in_watt=1500,
-        position_hot_water_storage_in_system=PositionHotWaterStorageInSystemSetup.PARALLEL,
         with_domestic_hot_water_preparation=with_domestic_hot_water_preparation,
         passive_cooling_with_brine=False,
         electrical_input_power_brine_pump_in_watt=None,

@@ -2,7 +2,7 @@
 
 import pytest
 
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.contracts.compressor_running_time import HeatPumpMode
 from tests.test_heat_pump_defrost import SteadyAir
@@ -37,7 +37,7 @@ def test_the_brine_pump_runs_as_long_as_the_compressor(
 
 def test_a_hot_water_charge_runs_the_brine_pump_for_its_share_of_the_step() -> None:
     """At 900 s a hot-water charge at a ratio of 0.4 runs at the full output for 0.4 of the step: 40 W of 100 W."""
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900)
+    heat_pump = SingleStep.heat_pump(seconds_per_timestep=900)
     heat_pump.electrical_input_power_brine_pump_in_watt = 100.0  # the rig's machine is an air/water one
     outputs = SingleStep.step(
         heat_pump,

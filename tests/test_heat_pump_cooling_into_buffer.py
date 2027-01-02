@@ -33,7 +33,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, OperatingTrack
 from hisim.config import ComponentID, SizingContext
 from hisim.contracts.compressor_running_time import HeatPumpMode
@@ -392,7 +392,7 @@ def test_a_wide_hysteresis_band_cools_only_to_the_floor_and_not_below_it() -> No
 @pytest.mark.base
 def test_the_heat_pump_reads_the_floor_from_its_space_heating_controller_by_default() -> None:
     """Catches a floor that reaches physics as an import of the heating curve instead of an L1 signal."""
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    heat_pump = SingleStep.heat_pump()
     connections = heat_pump.get_default_connections_from_heat_pump_controller_space_heating()
     assert (
         MoreAdvancedHeatPumpHPLib.CoolingSupplyTemperatureFloorInCelsius,
@@ -426,12 +426,12 @@ def test_active_cooling_at_the_floor_books_the_heat_its_flow_draws_and_its_elect
     """A 21 °C return with a 19 °C floor is supplied at 19 °C, not hplib's 16 °C, and books less electricity."""
     hp = MoreAdvancedHeatPumpHPLib
     guarded = cooling_step(
-        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+        SingleStep.heat_pump(),
         return_in_celsius=21.0,
         floor_in_celsius=Expected.FLOOR_IN_CELSIUS,
     )
     unguarded = cooling_step(
-        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+        SingleStep.heat_pump(),
         return_in_celsius=21.0,
         floor_in_celsius=0.0,  # a floor below every water temperature: hplib's own outlet
     )
@@ -451,12 +451,12 @@ def test_a_cooling_step_runs_the_requested_ratio_of_its_flow_heat_and_electricit
     """Catches a cooling charge that keeps running whole steps against its controller's lowering ratio."""
     hp = MoreAdvancedHeatPumpHPLib
     whole = cooling_step(
-        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+        SingleStep.heat_pump(),
         return_in_celsius=21.0,
         floor_in_celsius=Expected.FLOOR_IN_CELSIUS,
     )
     part = cooling_step(
-        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL),
+        SingleStep.heat_pump(),
         return_in_celsius=21.0,
         floor_in_celsius=Expected.FLOOR_IN_CELSIUS,
         part_load_ratio=0.4,
@@ -553,7 +553,7 @@ def test_the_controller_cools_to_and_forwards_the_floor_it_reads() -> None:
 @pytest.mark.base
 def test_a_heat_pump_without_its_cooling_floor_wired_is_refused() -> None:
     """Catches a floor input that may stay open and read 0 °C, which would switch the dew-point guard off unseen."""
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    heat_pump = SingleStep.heat_pump()
     floor_input = next(
         component_input
         for component_input in heat_pump.inputs
@@ -573,7 +573,7 @@ def test_a_cooling_step_at_ratio_0_is_published_idle(passive: bool) -> None:
     as a heating step at ratio 0 does.
     """
     hp = MoreAdvancedHeatPumpHPLib
-    heat_pump = passive_cooling_heat_pump() if passive else SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    heat_pump = passive_cooling_heat_pump() if passive else SingleStep.heat_pump()
     outputs = cooling_step(heat_pump, return_in_celsius=21.0, floor_in_celsius=Expected.FLOOR_IN_CELSIUS, part_load_ratio=0.0)
     assert outputs[hp.ActualPartLoadRatioSh] == 0.0
     assert outputs[hp.HeatPumpOnOffState] == 0
@@ -594,7 +594,7 @@ def test_a_cooling_step_held_by_the_minimum_running_time_runs_the_whole_step() -
     nothing while it publishes cooling.
     """
     hp = MoreAdvancedHeatPumpHPLib
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900, cycling_mode=True)
+    heat_pump = SingleStep.heat_pump(seconds_per_timestep=900, cycling_mode=True)
     cooling_track = OperatingTrack(HeatPumpMode.COOLING, 900)
     heat_pump.state.control = cooling_track
     heat_pump.state.published = cooling_track
@@ -810,7 +810,7 @@ class HotWaterAndCooling:
         heat_pump = (
             passive_cooling_heat_pump(seconds_per_timestep=seconds_per_timestep, with_domestic_hot_water_preparation=True)
             if passive
-            else SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=seconds_per_timestep)
+            else SingleStep.heat_pump(seconds_per_timestep=seconds_per_timestep)
         )
         return SingleStep.step(SingleStep.after_running(heat_pump, on_off_before), {**HotWaterAndCooling.INPUTS, **inputs})
 
@@ -872,7 +872,7 @@ def test_the_running_totals_of_a_step_with_hot_water_and_cooling_add_the_size_of
 @pytest.mark.base
 def test_a_step_with_hot_water_and_cooling_keeps_the_running_share_of_the_hot_water() -> None:
     """The compressor's share of heating is the hot-water charge's, from which the defrost and the ice follow."""
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=3600)
+    heat_pump = SingleStep.heat_pump(seconds_per_timestep=3600)
     operations = []
     operation_in_mode = heat_pump.operation_in_mode
 

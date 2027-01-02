@@ -7,7 +7,8 @@ reads it until it is back at the start (:class:`hisim.fluid_loops.FluidLoopWalk`
 (``BuiltSystem``) and need no value of the run, so the build refuses a wiring that is no loop before the first step.
 ``FL-01`` checks that every loop a component tags has all four channels; every other rule of the family, and every
 energy-port rule, groups the channels into port sets and so requires it. ``FL-02`` to ``FL-05`` judge each port set's
-wiring, ``FL-06`` to ``FL-08`` each closed loop the walk finds. A port set with none of its four channels connected is
+wiring, ``FL-06`` to ``FL-08`` each closed loop the walk finds, and ``FL-09`` that a controller reading a storage's
+end-temperature-without-circuit output reads a loop that is connected. A port set with none of its four channels connected is
 idle and breaks no rule, like the hot-water side of a boiler in a house without a tank.
 
 Every rule but ``FL-01`` follows the wiring and requires the connection rules ``CB-04`` to ``CB-06``
@@ -451,4 +452,64 @@ class OnePumpOwner(FluidLoopRule):
             pump_owner_fault = walk.pump_owner_fault(members)
             if pump_owner_fault is not None:
                 faults.append(self.fault(pump_owner_fault, component=members[0].component_name))
+        return faults
+
+
+class WithoutCircuitLoopConnected(FluidLoopRule):
+    """What it checks: any input reading a storage's end-temperature-without-circuit output reads a loop that is connected.
+
+    A storage declares ``WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP`` mapping each fluid-loop name to the counterfactual
+    end-temperature outputs that remove that loop's heat. A component that reads such an output when the named loop
+    is idle fails this rule.
+
+    Why: above the part-load threshold a controller computes its fractional step from ``T_end`` and ``T_end`` without
+    its own circuit. When a generator is wired to a buffer's secondary loop while its controller still uses the
+    default primary ``WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius``, the idle primary loop returns
+    ``T_end``, so the controller silently loses part-load modulation and fires whole steps only.
+
+    Example of a fault: ``BoilerController.WaterTemperatureAtEndOfStepWithoutBoilerFromWaterStorageInCelsius reads
+    Buffer.WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius, whose fluid loop Buffer.generator is not
+    connected; connect it to one of ['WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius']``.
+
+    How to fix: wire the controller's end-temperature-without input to the storage's counterfactual output for the
+    loop the controlled generator or distribution circuit is actually connected to.
+    """
+
+    CODE = "FL-09"
+    NAME = "without-circuit-loop-connected"
+    STAGE = RuleStage.BUILD
+    ENFORCED = True
+    REQUIRES = frozenset({"FL-01", "FL-04", "FL-05"}) | ConnectionRules.CODES
+
+    def check(self, subject: BuiltSystem) -> Sequence[Fault]:
+        """Return one fault per input reading a counterfactual output whose storage fluid loop is not connected."""
+        walk = self.walk_of(subject)
+        connected_by_label = {port_set.label: walk.is_connected(port_set) for port_set in walk.port_sets}
+        faults: List[Fault] = []
+        for component in subject.components:
+            mapping = component.WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP
+            if not mapping:
+                continue
+            alternatives = [
+                output_name
+                for loop_name, output_names in mapping.items()
+                if connected_by_label.get(f"{component.component_name}.{loop_name}", False)
+                for output_name in output_names
+            ]
+            hint = f"; connect it to one of {alternatives}" if alternatives else ""
+            for loop_name, output_names in mapping.items():
+                target_label = f"{component.component_name}.{loop_name}"
+                if connected_by_label.get(target_label, False):
+                    continue
+                for output_name in output_names:
+                    for reader_name, reader_input, _ in walk.readers.get((component.component_name, output_name), []):
+                        faults.append(
+                            self.fault(
+                                f"{reader_name}.{reader_input} reads "
+                                f"{component.component_name}.{output_name}, whose fluid loop {target_label} is not connected"
+                                f"{hint}",
+                                component=reader_name,
+                                port=reader_input,
+                            )
+                        )
         return faults

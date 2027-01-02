@@ -6,7 +6,7 @@ from typing import ClassVar, Dict, List, Tuple
 import pytest
 
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl, StartUpProfile
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.contracts.compressor_running_time import HeatPumpMode
 from tests.test_heat_pump_flow_booking import SingleStep
@@ -249,7 +249,7 @@ class TestTheStartOfTheHeatPump:
         *, on_off_before: int = 0, seconds_per_timestep: int = 60, control: CompressorControl = CompressorControl.INVERTER
     ) -> MoreAdvancedHeatPumpHPLib:
         """Return the heat pump after a day in one mode, standstill by default."""
-        heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep, compressor_control=control)
+        heat_pump = SingleStep.heat_pump(seconds_per_timestep, compressor_control=control)
         return SingleStep.after_running(heat_pump, on_off_before)
 
     @staticmethod

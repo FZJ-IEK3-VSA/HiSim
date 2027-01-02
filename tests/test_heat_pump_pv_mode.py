@@ -19,7 +19,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
 from hisim.loadtypes import HeatDistributionSystemType
@@ -68,13 +68,13 @@ def test_a_negative_load_is_refused(full_electrical_in_watt: float, minimum_ther
 
 
 def power_range_in_watt(start_temperature_in_celsius: float, return_temperature_in_celsius: float) -> Dict[str, float]:
-    """Step a fresh 10 kW parallel-buffer heat pump once and return its full-load and minimum-load electricity, in W.
+    """Step a fresh 10 kW heat pump once and return its full-load and minimum-load electricity, in W.
 
     Args:
         start_temperature_in_celsius: The buffer's start-of-step temperature, in °C.
         return_temperature_in_celsius: The return temperature the heat pump reads in this pass, in °C.
     """
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    heat_pump = SingleStep.heat_pump()
     outputs = SingleStep.step(
         heat_pump,
         {
@@ -118,7 +118,7 @@ def test_the_full_load_is_the_compressor_s_draw_at_its_capacity_without_the_rod(
     temperature, but at an outlet of at most the compressor's 60 °C supply limit. So the full load of a buffer that warms
     up to the limit and past it neither falls to 0 W nor jumps, and the rod is no part of it.
     """
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    heat_pump = SingleStep.heat_pump()
     outputs = SingleStep.step(
         heat_pump,
         {
@@ -169,7 +169,7 @@ def test_the_heat_pump_computes_its_power_range_once_per_step() -> None:
 
     A second pass at the same temperatures returns the memo the first pass stored.
     """
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    heat_pump = SingleStep.heat_pump()
     values = {
         MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 2.0,
         MoreAdvancedHeatPumpHPLib.TemperatureAmbient: 2.0,
@@ -508,7 +508,7 @@ class TestTheUnraisedSetPoints:
         A buffer starting at the configured 60 °C limit publishes a positive full-load and minimum-load reference
         even though the step itself cannot heat above the limit; the controller then turns the target into a ratio.
         """
-        heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+        heat_pump = SingleStep.heat_pump()
         outputs = SingleStep.step(
             heat_pump,
             {

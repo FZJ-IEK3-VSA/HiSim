@@ -20,6 +20,7 @@ target(
         "hisim/components/advanced_battery_bslib",
         "hisim/components/air_conditioner",
         "hisim/components/building",
+        "hisim/components/controller_l2_energy_management_system",
         "hisim/components/generic_boiler",
         "hisim/components/generic_car",
         "hisim/components/generic_chp",

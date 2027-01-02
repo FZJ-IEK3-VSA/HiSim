@@ -4,8 +4,8 @@ The package's module:
 
 - ``energy_manager.py`` -- the L2 controller, its configuration and the state it keeps between steps.
 
-This ``__init__`` resolves the three names on first access (PEP 562), so importing a part of this folder does not load
-:mod:`hisim.component`. ``hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem`` is the
+This ``__init__`` resolves the three names on first access (PEP 562), as those of the other component folders do.
+``hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem`` is the
 path an energy-system file records.
 """
 

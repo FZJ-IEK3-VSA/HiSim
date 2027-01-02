@@ -12,7 +12,7 @@ from typing import Any, ClassVar, List, Tuple
 import pytest
 
 from hisim.components.building.preparation import SolarGainsStep
-from hisim.components.car_driving import CarDrivingStep
+from hisim.components.generic_car.driving import CarDrivingStep
 from hisim.components.weather.calculation import WeatherDataSourceEnum
 from hisim.components.weather.preparation import WeatherSeriesStep
 

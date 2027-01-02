@@ -246,7 +246,7 @@ def test_the_library_check_lets_the_instance_index_feed_only_a_whole_number_with
 @pytest.mark.assemblies
 def test_each_electric_car_of_an_import_carries_its_position_as_the_weight_of_its_components() -> None:
     """Catches two cars of one import sharing a weight, a count from 0 or by name, or a first car whose default is written out."""
-    driving = "Driving: {class: hisim.components.car_driving.CarDriving, config: {occupancy_name: Household, household_position: 1, car_name: any}}"
+    driving = "Driving: {class: hisim.components.generic_car.CarDriving, config: {occupancy_name: Household, household_position: 1, car_name: any}}"
     imports = (
         "car: {assembly: mobility/electric_car, instances: {zeta: {}, alpha: {}}, bind: {driving: Driving}}\n"
         "van: {assembly: mobility/electric_car, bind: {driving: Driving}}\n"

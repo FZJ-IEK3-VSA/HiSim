@@ -13,7 +13,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
-from hisim.components.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode, collector_operating_point
+from hisim.components.solar_thermal_system.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode, collector_operating_point
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Sizable, Size, concrete, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid
@@ -747,7 +747,7 @@ class SolarThermalSystem(PhysicsComponent):
         """Return this collector's operating point (flow in kg/s, supply in °C) for an inlet and air in °C.
 
         The irradiance is the plane-of-array irradiance of the step last calculated, in W/m²; the law is
-        :func:`hisim.components.solar_collector_node.collector_operating_point`.
+        :func:`hisim.components.solar_thermal_system.solar_collector_node.collector_operating_point`.
         """
         return collector_operating_point(
             pump=self.pump,

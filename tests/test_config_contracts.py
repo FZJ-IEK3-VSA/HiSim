@@ -689,8 +689,6 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     from hisim.components.advanced_fuel_cell import CHPConfig as FuelCellCHPConfig
     from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerControllerConfig
     from hisim.components.building import BuildingConfig
-    from hisim.components.car_driving import CarDrivingConfig
-    from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerControllerConfig
     from hisim.components.controller_l1_example_controller import SimpleControllerConfig
     from hisim.components.controller_l1_fuel_cell import FuelCellControllerConfig
     from hisim.components.controller_l1_generic_ev_charge import ChargingStationConfig
@@ -706,13 +704,13 @@ def test_the_preset_and_fact_names_are_the_stored_wire_format():
     from hisim.components.fuel_meter import FuelMeterConfig
     from hisim.components.gas_meter import GasMeterConfig
     from hisim.components.generic_boiler import GenericBoilerConfig, GenericBoilerControllerConfig
-    from hisim.components.generic_car import CarConfig
+    from hisim.components.generic_car import CarConfig, CarDrivingConfig
     from hisim.components.generic_chp.chp import CHPConfig as GenericCHPConfig
     from hisim.components.generic_chp.controller import L1CHPControllerConfig
     from hisim.components.generic_district_heating import DistrictHeatingConfig, DistrictHeatingControllerConfig
     from hisim.components.generic_electric_heating import ElectricHeatingConfig, ElectricHeatingControllerConfig
     from hisim.components.generic_electrolyzer_and_h2_storage import ElectrolyzerWithHydrogenStorageConfig, ElectrolyzerWithStorageConfig
-    from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig
+    from hisim.components.generic_electrolyzer_h2 import ElectrolyzerConfig, ElectrolyzerControllerConfig
     from hisim.components.generic_fuel_cell import FuelCellConfig
     from hisim.components.generic_heat_pump import GenericHeatPumpConfig, GenericHeatPumpControllerConfig
     from hisim.components.generic_pv_system import PVSystemConfig

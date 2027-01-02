@@ -8,7 +8,8 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint, TypicalSplitUnits
+from hisim.components.air_conditioner import AirConditionerConfig, AirConditionerRatingPoint
+from hisim.components.air_conditioner.rating import TypicalSplitUnits
 from hisim.loadtypes import AirConditionerType
 from hisim.renovisor.inventory import InventoryPaths
 from hisim.renovisor.request_bounds import BoundsTable, as_float, is_number

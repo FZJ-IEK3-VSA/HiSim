@@ -17,11 +17,14 @@ Two checks hold this rule:
 * a dynamic one, which imports every subcomponent module in a fresh interpreter and checks that none of the layers
   above was loaded, which also catches an import through ``importlib``.
 
-Two more checks hold the place of a subcomponent: every module of the package has users in two component modules, and
-a subcomponent in a file of its own beside its component imports no component and none of the layers above.
+Three more checks hold the place of a subcomponent: every module of the package has users in two components (with files
+of one component folder counted as one component), no non-component file or folder (other than ``shared``) lies loose
+directly in ``hisim/components/``, and a subcomponent in a file of its own beside its component imports no component
+and none of the layers above.
 """
 
 import ast
+import importlib
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -75,6 +78,9 @@ class SubcomponentLayering:
     #: The repository root and the package whose modules are checked.
     ROOT: ClassVar[Path] = Path(__file__).resolve().parents[1]
     PACKAGE: ClassVar[str] = "hisim.subcomponents"
+
+    #: The folder of the components: each file or folder in it is one component.
+    COMPONENTS: ClassVar[Path] = Path("hisim/components")
 
     #: The HiSim modules a subcomponent may import, each with every module below it.
     ALLOWED_HISIM_PACKAGES: ClassVar[Tuple[str, ...]] = (
@@ -272,18 +278,55 @@ class SubcomponentUse:
             pending.extend(followed)
         return sorted(users)
 
+    @staticmethod
+    def component_owner(module: str) -> str:
+        """Return the owning component (folder or single-file module) of a component module.
+
+        A folder under ``hisim.components`` is one component, so ``hisim.components.generic_boiler.boiler`` and
+        ``hisim.components.generic_boiler.burner`` both map to ``hisim.components.generic_boiler``, while a
+        single-file component such as ``hisim.components.heating_curve`` stays as is.
+        """
+        parts = module.split(".")
+        if len(parts) >= 3 and parts[0] == "hisim" and parts[1] == "components":
+            return ".".join(parts[:3])
+        return module
+
+    def component_users_of(self, module: str) -> List[str]:
+        """Return the distinct components (folders or single-file modules) that use a module, sorted."""
+        return sorted({self.component_owner(user) for user in self.users_of(module)})
+
+    #: Non-component packages directly under ``hisim/components/`` that are explicitly permitted.
+    ALLOWED_NON_COMPONENT_PACKAGES: ClassVar[FrozenSet[str]] = frozenset({"hisim.components.shared"})
+
+    def loose_parts(self, root: Path = SubcomponentLayering.ROOT) -> List[str]:
+        """Return top-level files or folders directly in ``hisim/components/`` that define no component class, sorted."""
+        components_dir = root / SubcomponentLayering.COMPONENTS
+        component_owners = {self.component_owner(module) for module in self.component_modules}
+        loose: List[str] = []
+        for path in sorted(components_dir.iterdir()):
+            if path.is_file() and path.suffix == ".py" and path.name != "__init__.py":
+                module = SubcomponentLayering.module_name(path.relative_to(root))
+                if module not in self.component_modules:
+                    loose.append(module)
+            elif path.is_dir() and path.name != "__pycache__" and any(path.rglob("*.py")):
+                package = SubcomponentLayering.module_name(path.relative_to(root))
+                if package not in component_owners and package not in self.ALLOWED_NON_COMPONENT_PACKAGES:
+                    loose.append(package)
+        return sorted(loose)
+
     def forbidden_imports_of(self, part: str) -> List[str]:
         """Return the imports a file of parts beside its component may not have, sorted.
 
-        These are the modules that define a component, and the layers above the subcomponents. Other files of
-        ``hisim.components`` are allowed: a part may use another part.
+        These are the modules that define a component, the package facades of component folders, and the layers
+        above the subcomponents. Other files of ``hisim.components`` are allowed: a part may use another part.
 
         Args:
-            part: The dotted name of the file, such as ``hisim.components.pipe_water_node``.
+            part: The dotted name of the file, such as ``hisim.components.heat_distribution_system.pipe_water_node``.
         """
         layers = [layer for layer in SubcomponentLayering.LAYERS_ABOVE if layer != "hisim.components"]
+        component_targets = self.component_modules | {self.component_owner(module) for module in self.component_modules}
         imported = {item.imported for item in self.statements if item.importer == part}
-        return sorted(module for module in imported if module in self.component_modules or self.is_in(module, layers))
+        return sorted(module for module in imported if module in component_targets or self.is_in(module, layers))
 
 
 class TestSubcomponentsImportOnlyTheirLayer:
@@ -377,15 +420,23 @@ class TestTheUsersOfTheSubcomponents:
     def test_every_module_of_the_package_has_two_users(self, use: SubcomponentUse) -> None:
         """Catches a part of one device kept among the shared ones, away from the component that uses it."""
         modules = [SubcomponentLayering.module_name(path.relative_to(SubcomponentLayering.ROOT)) for path in SubcomponentLayering.source_files()]
-        users = {module: use.users_of(module) for module in modules if module not in (SubcomponentLayering.PACKAGE, Subcomponent.__module__)}
+        users = {module: use.component_users_of(module) for module in modules if module not in (SubcomponentLayering.PACKAGE, Subcomponent.__module__)}
         assert users, "the scan found no subcomponent module"
         lonely = {module: found for module, found in users.items() if len(found) < 2}
-        assert not lonely, f"Move each of these next to the component that uses it (component_design_principles.md, section C): {lonely}"
+        assert not lonely, f"Move each of these into the folder of the component that uses it (component_design_principles.md, section C): {lonely}"
+
+    def test_no_loose_part_lies_directly_in_hisim_components(self, use: SubcomponentUse) -> None:
+        """Catches a non-component module left loose directly in ``hisim/components/`` regardless of user count."""
+        loose = use.loose_parts()
+        assert not loose, (
+            "Move each loose part into its component's folder or into hisim/subcomponents/ "
+            f"(component_design_principles.md, section C): {loose}"
+        )
 
     def test_no_part_beside_its_component_imports_a_component(self, use: SubcomponentUse) -> None:
         """Catches a part in a file of its own that depends on a component, so that no second component could use it."""
         parts = {found.__module__ for found in ComponentSweep.classes_defined_in_components(Subcomponent)} - use.component_modules
-        assert "hisim.components.pipe_water_node" in parts, "the scan did not find the parts beside their components"
+        assert "hisim.components.heat_distribution_system.pipe_water_node" in parts, "the scan did not find the parts beside their components"
         forbidden = {part: imported for part in sorted(parts) if (imported := use.forbidden_imports_of(part))}
         assert not forbidden, f"Pass these parts plain values instead of importing a component: {forbidden}"
 
@@ -452,6 +503,109 @@ class TestTheUsersOfTheSubcomponents:
     def test_the_forbidden_imports_of_a_part(self, statement: str, forbidden: List[str]) -> None:
         """Catches a forbidden import of a part that is let through, and an allowed one that is refused."""
         assert self.made_up_use({self.PARTS: statement}).forbidden_imports_of(self.PARTS) == forbidden
+
+    def test_part_importing_component_through_folder_facade_is_forbidden(self) -> None:
+        """Catches a part beside its component bypassing the guard by importing the folder facade."""
+        known = frozenset(
+            {
+                "hisim.components.hds",
+                "hisim.components.hds.hds",
+                "hisim.components.hds.pipe",
+                "hisim.components.hds.helper",
+            }
+        )
+        facade_statements = ImportCollector.collect(
+            "from hisim.components.hds import HeatDistribution\n",
+            "hisim.components.hds.pipe",
+            False,
+            known,
+        )
+        sibling_statements = ImportCollector.collect(
+            "from .helper import Helper\n",
+            "hisim.components.hds.pipe",
+            False,
+            known,
+        )
+        component_modules = frozenset({"hisim.components.hds.hds"})
+        assert SubcomponentUse(tuple(facade_statements), component_modules).forbidden_imports_of("hisim.components.hds.pipe") == ["hisim.components.hds"]
+        assert SubcomponentUse(tuple(sibling_statements), component_modules).forbidden_imports_of("hisim.components.hds.pipe") == []
+
+    def test_two_files_in_one_component_folder_count_as_one_user(self) -> None:
+        """Catches folder-level user grouping regressing to per-file counting."""
+        sources = {
+            "hisim.components.boiler.boiler": "from hisim.subcomponents.pumps import Pump",
+            "hisim.components.boiler.controller": "from hisim.subcomponents.pumps import Pump",
+            "hisim.components.heater": "from hisim.subcomponents.pumps import Pump",
+        }
+        known = frozenset({self.PUMPS, *sources})
+        statements = [item for module, source in sources.items() for item in ImportCollector.collect(source, module, False, known)]
+        use = SubcomponentUse(tuple(statements), frozenset(sources))
+        assert use.component_users_of(self.PUMPS) == ["hisim.components.boiler", "hisim.components.heater"]
+        single_folder = SubcomponentUse(
+            tuple(item for item in statements if item.importer.startswith("hisim.components.boiler.")),
+            frozenset({"hisim.components.boiler.boiler", "hisim.components.boiler.controller"}),
+        )
+        assert single_folder.component_users_of(self.PUMPS) == ["hisim.components.boiler"]
+
+    def test_loose_parts_finds_non_component_files_and_accepts_component_modules(self, tmp_path: Path) -> None:
+        """Positive control: loose_parts flags loose files and non-component folders while accepting components and shared."""
+        components_dir = tmp_path / SubcomponentLayering.COMPONENTS
+        components_dir.mkdir(parents=True)
+        (components_dir / "__init__.py").write_text("", encoding="utf-8")
+        (components_dir / "custom_boiler.py").write_text("class CustomBoiler(GenericBoiler): pass\n", encoding="utf-8")
+        (components_dir / "shared_helper.py").write_text("def helper(): return 1\n", encoding="utf-8")
+        (components_dir / "shared").mkdir()
+        (components_dir / "shared" / "__init__.py").write_text("", encoding="utf-8")
+        (components_dir / "helpers").mkdir()
+        (components_dir / "helpers" / "util.py").write_text("def util(): return 2\n", encoding="utf-8")
+        (components_dir / "my_boiler").mkdir()
+        (components_dir / "my_boiler" / "boiler.py").write_text("class MyBoiler: pass\n", encoding="utf-8")
+        use = SubcomponentUse((), frozenset({"hisim.components.custom_boiler", "hisim.components.my_boiler.boiler"}))
+        assert use.loose_parts(root=tmp_path) == ["hisim.components.helpers", "hisim.components.shared_helper"]
+
+
+@pytest.mark.parametrize(
+    "leaf_module",
+    [
+        "hisim.components.advanced_battery_bslib.parameters",
+        "hisim.components.air_conditioner.rating",
+        "hisim.components.air_conditioner.refrigerant_cycle",
+        "hisim.components.heat_distribution_system.pipe_water_node",
+        "hisim.components.solar_thermal_system.solar_collector_node",
+    ],
+)
+def test_importing_leaf_part_in_component_folder_does_not_load_component_layer(leaf_module: str) -> None:
+    """Importing a leaf part of a component folder keeps ``hisim.component`` unloaded thanks to lazy facades."""
+    program = f"import importlib, sys\nimportlib.import_module({leaf_module!r})\nprint('\\n'.join(sorted(sys.modules)))"
+    finished = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, check=False, cwd=SubcomponentLayering.ROOT)
+    assert finished.returncode == 0, f"importing {leaf_module} failed: {finished.stderr}"
+    loaded = finished.stdout.split()
+    assert leaf_module in loaded
+    assert "hisim.component" not in loaded, f"importing {leaf_module} loaded hisim.component"
+
+
+@pytest.mark.parametrize(
+    "package_name",
+    [
+        "hisim.components.advanced_battery_bslib",
+        "hisim.components.air_conditioner",
+        "hisim.components.generic_car",
+        "hisim.components.heat_distribution_system",
+        "hisim.components.solar_thermal_system",
+    ],
+)
+def test_lazy_component_package_resolves_its_exports_and_refuses_unknown_names(package_name: str) -> None:
+    """Each listed lazy component package resolves every ``__all__`` name, refuses unknown names, and keeps typing out of ``dir()``."""
+    package = importlib.import_module(package_name)
+    published = getattr(package, "_MODULE_PER_NAME")  # noqa: B009  # inspect package export map without W0212
+    assert set(package.__all__) == set(published)
+    assert {"Any", "Dict", "List"}.isdisjoint(dir(package))
+    for name, module_name in published.items():
+        resolved = getattr(package, name)
+        assert resolved is getattr(importlib.import_module(module_name), name), f"{package_name}.{name}"
+    unknown = "no_such_exported_symbol"
+    with pytest.raises(AttributeError, match=unknown):
+        getattr(package, unknown)
 
 
 def test_importing_every_subcomponent_loads_no_layer_above() -> None:

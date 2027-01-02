@@ -16,7 +16,7 @@ components:
         Guid:
           StrVal: f90fece2-901a-4419-8a6b-a0ed4ed6ceff
   CarDriving_1:
-    class: hisim.components.car_driving.CarDriving
+    class: hisim.components.generic_car.CarDriving
     constructor:
       for_car:
         car_name: Car 1, 22kW Charging Power, avg. Speed 30 km/h
@@ -45,7 +45,7 @@ components:
       - Car_1
       - CarBattery_1
   CarDriving_2:
-    class: hisim.components.car_driving.CarDriving
+    class: hisim.components.generic_car.CarDriving
     constructor:
       for_car:
         car_name: Car 2, 22kW Charging Power, avg. Speed 30 km/h

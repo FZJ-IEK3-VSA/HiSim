@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from hisim.components.air_conditioner_rating import TypicalSplitUnits
+from hisim.components.air_conditioner.rating import TypicalSplitUnits
 from hisim.components.lpg_household import LpgDataAcquisitionMode
 from hisim.components.solar_thermal_system import SolarThermalSystem
 from hisim.components.stratified_dhw_storage import StratifiedDHWStorage

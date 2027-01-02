@@ -76,10 +76,15 @@ class ComponentClassScan:
         for info in pkgutil.walk_packages(package.__path__, package.__name__ + "."):
             try:
                 module = importlib.import_module(info.name)
+                names = dir(module)
             except Exception:  # pylint: disable=broad-except  # a partial installation still exports
                 continue
-            for _name, candidate in inspect.getmembers(module, inspect.isclass):
-                if not issubclass(candidate, Component) or candidate.__module__ != module.__name__:
+            for attribute_name in names:
+                try:
+                    candidate = getattr(module, attribute_name)
+                except Exception:  # pylint: disable=broad-except  # a broken lazy attribute skips only that name
+                    continue
+                if not (inspect.isclass(candidate) and issubclass(candidate, Component) and candidate.__module__ == module.__name__):
                     continue
                 config_class = cls.config_class_of(candidate)
                 if config_class is None:

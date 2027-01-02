@@ -18,12 +18,12 @@ from hisim.component import Component, ComponentInput, ComponentOutput, PhysicsC
 from hisim.component_record import ComponentProbes, ComponentRecord, ComponentRecordError, ConfigurationTable, Markdown, StateTable
 from hisim.components.advanced_battery_bslib import Battery, BatteryConfig
 from hisim.components.air_conditioner import AirConditioner
-from hisim.components.car_driving import CarDriving
 from hisim.components.controller_l1_battery import BatteryController
 from hisim.components.controller_l2_ptx_energy_management_system import PTXController
 from hisim.components.csvloader import CSVLoader
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig, GenericBoilerController
+from hisim.components.generic_car import CarDriving
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.random_numbers import RandomNumbers
 from hisim.components.simple_water_storage import SimpleWaterStorage
@@ -833,7 +833,7 @@ def test_the_record_stands_beside_the_module() -> None:
 def test_the_committed_records_are_current() -> None:
     """The committed records are non-empty, match CriteriaCheck discovery and ci_changes template path, and are current."""
     paths = ComponentRecord.record_paths()
-    assert ComponentRecord.REPOSITORY / "hisim" / "components" / "RECORD_Battery.md" in paths
+    assert ComponentRecord.path_of(Battery) in paths
     criteria_paths = [record.path for record in CriteriaCheck._load_records(ComponentRecord.REPOSITORY, [])]  # pylint: disable=protected-access
     assert paths == criteria_paths
     assert GateSelection.COMPONENT_RECORD_TEMPLATE == ComponentRecord.TEMPLATE.relative_to(ComponentRecord.REPOSITORY).as_posix()

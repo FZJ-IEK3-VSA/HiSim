@@ -9,7 +9,7 @@ import pandas as pd
 from dataclasses_json import dataclass_json
 
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
-from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
+from hisim.components.advanced_battery_bslib.parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, Many, Min, Self, Sizable, Size, SizingLaw, Sum, concrete, preset, sized_field
 from hisim.contracts.cost_facts import ComponentCostFacts, CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, StatisticTag

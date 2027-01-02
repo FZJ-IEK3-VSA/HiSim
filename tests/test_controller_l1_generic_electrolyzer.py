@@ -10,7 +10,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt
 from hisim.component_trace.snapshot import StateSnapshot
-from hisim.components.controller_l1_electrolyzer_h2 import (
+from hisim.components.generic_electrolyzer_h2.controller import (
     ElectrolyzerController,
     ElectrolyzerControllerConfig,
     ElectrolyzerControllerState as State,

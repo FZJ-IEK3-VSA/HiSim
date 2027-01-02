@@ -9,7 +9,7 @@ from dataclasses_json import dataclass_json
 
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, PhysicsComponent, SingleTimeStepValues
 from hisim.components.advanced_battery_bslib import Battery
-from hisim.components.advanced_battery_bslib_parameters import BslibChargingParameters
+from hisim.components.advanced_battery_bslib.parameters import BslibChargingParameters
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, preset
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, StatisticTag

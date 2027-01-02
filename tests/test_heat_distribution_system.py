@@ -11,6 +11,7 @@ from scipy.optimize import brentq
 
 from hisim import component as cp, loadtypes as lt
 from hisim.components import building, heat_distribution_system, heating_curve
+from hisim.components.heat_distribution_system.heat_distribution_system import EmitterLaw, EmitterLawDidNotConvergeError
 from hisim.components.heating_curve import HeatingCurveController
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete
 from hisim.hydronics import Water
@@ -29,10 +30,8 @@ def test_hds() -> None:
     for valve_state, opening in valve_commands:
         for water_input_temperature in water_input_temperatures_in_celsius:
             hds, water_output_temperature, delivered_in_watt = simulate_hds_for_valve_command(
-                valve_state=valve_state,
-                valve_opening=opening,
-                water_input_temperature_in_celsius=water_input_temperature,
-                residence_temperature_in_celsius=residence_temperature_in_celsius,
+                valve_state=valve_state, valve_opening=opening,
+                water_input_temperature_in_celsius=water_input_temperature, residence_temperature_in_celsius=residence_temperature_in_celsius,
             )
             if valve_state == 0 or opening <= 0.0:
                 # Independent closed-form standing pipe-water free convection from 21 °C towards 19 °C over 60 s.
@@ -60,7 +59,7 @@ def test_hds() -> None:
                 if is_heating
                 else residence_temperature_in_celsius - water_input_temperature
             )
-            capacity = heat_distribution_system.EmitterLaw.heat_in_watt(
+            capacity = EmitterLaw.heat_in_watt(
                 excess_temperature_in_kelvin=excess,
                 heat_capacity_flow_in_watt_per_kelvin=heat_capacity_flow,
                 coefficient_in_watt_per_kelvin_to_the_exponent=hds.emitter_law.coefficient_in_watt_per_kelvin_to_the_exponent,
@@ -256,9 +255,9 @@ class TestEmitterLaw:
     }
 
     @staticmethod
-    def law_of(emitter: lt.HeatDistributionSystemType) -> heat_distribution_system.EmitterLaw:
+    def law_of(emitter: lt.HeatDistributionSystemType) -> EmitterLaw:
         """Return the law of an emitter type at its test rating."""
-        return heat_distribution_system.EmitterLaw(
+        return EmitterLaw(
             emitter_design_load_in_watt=TestEmitterLaw.RATINGS_IN_WATT[emitter],
             emitter_design=EmitterDesign.for_type_and_class(
                 heat_distribution_system_type=emitter, design_supply_class=lt.DesignSupplyClass.CONVENTIONAL
@@ -266,7 +265,7 @@ class TestEmitterLaw:
         )
 
     @staticmethod
-    def design_flow_of(law: heat_distribution_system.EmitterLaw) -> float:
+    def design_flow_of(law: EmitterLaw) -> float:
         """Return the flow that carries the law's rating at its design spread, in kg/s: the design flow in a 20 °C room."""
         return heat_distribution_system.HeatDistributionControllerInformation.water_mass_flow_rate_for(
             heating_load_in_watt=law.emitter_design_load_in_watt, emitter_design=law.emitter_design
@@ -274,7 +273,7 @@ class TestEmitterLaw:
 
     @staticmethod
     def reference_heat_in_watt(
-        law: heat_distribution_system.EmitterLaw, excess_in_kelvin: float, heat_capacity_flow_in_watt_per_kelvin: float
+        law: EmitterLaw, excess_in_kelvin: float, heat_capacity_flow_in_watt_per_kelvin: float
     ) -> float:
         """Return the law's heat by a bracketed root finder on the number of transfer units, in W."""
 
@@ -290,9 +289,9 @@ class TestEmitterLaw:
         return heat_capacity_flow_in_watt_per_kelvin * excess_in_kelvin * -math.expm1(-transfer_units)
 
     @staticmethod
-    def heat_in_watt(law: heat_distribution_system.EmitterLaw, excess_in_kelvin: float, mass_flow_in_kg_per_second: float) -> float:
+    def heat_in_watt(law: EmitterLaw, excess_in_kelvin: float, mass_flow_in_kg_per_second: float) -> float:
         """Return the law's heat at an excess and a mass flow, in W, by the solve under test."""
-        return heat_distribution_system.EmitterLaw.heat_in_watt(
+        return EmitterLaw.heat_in_watt(
             excess_temperature_in_kelvin=excess_in_kelvin,
             heat_capacity_flow_in_watt_per_kelvin=mass_flow_in_kg_per_second * 4180.0,
             coefficient_in_watt_per_kelvin_to_the_exponent=law.coefficient_in_watt_per_kelvin_to_the_exponent,
@@ -342,9 +341,9 @@ class TestEmitterLaw:
     @pytest.mark.base
     def test_a_solve_that_does_not_converge_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Catches a solve that returns an unconverged heat instead of failing, which would hide a wrong result."""
-        monkeypatch.setattr(heat_distribution_system.EmitterLaw, "MAXIMAL_NEWTON_ITERATIONS", 1)
+        monkeypatch.setattr(EmitterLaw, "MAXIMAL_NEWTON_ITERATIONS", 1)
         law = self.law_of(lt.HeatDistributionSystemType.RADIATOR)
-        with pytest.raises(heat_distribution_system.EmitterLawDidNotConvergeError, match="no root"):
+        with pytest.raises(EmitterLawDidNotConvergeError, match="no root"):
             self.heat_in_watt(law, 30.0, self.design_flow_of(law))
 
     @pytest.mark.base
@@ -352,7 +351,7 @@ class TestEmitterLaw:
     def test_a_rating_not_above_zero_is_refused(self, rating_in_watt: float) -> None:
         """Catches an emitter without a rating that would give the room no heat, or NaN, from its first step."""
         with pytest.raises(ValueError, match="above 0 W"):
-            heat_distribution_system.EmitterLaw(
+            EmitterLaw(
                 emitter_design_load_in_watt=rating_in_watt,
                 emitter_design=EmitterDesign.for_type_and_class(
                     heat_distribution_system_type=lt.HeatDistributionSystemType.RADIATOR,
@@ -365,7 +364,7 @@ class TestEmitterLaw:
     def test_an_inconsistent_design_point_is_refused(self, supply_in_celsius: float, return_in_celsius: float) -> None:
         """Catches a design return at or below the room or not below the supply, whose log-mean excess is undefined."""
         with pytest.raises(ValueError, match="design return"):
-            heat_distribution_system.EmitterLaw(
+            EmitterLaw(
                 emitter_design_load_in_watt=5000.0,
                 emitter_design=EmitterDesign(
                     maximal_supply_temperature_in_celsius=supply_in_celsius,
@@ -716,7 +715,7 @@ class TestEmitterSizing:
             heat_distribution_system_type=config.heating_system, design_supply_class=lt.DesignSupplyClass.CONVENTIONAL
         )
         set_point_in_celsius = concrete(config.set_heating_temperature_for_building_in_celsius)
-        law = heat_distribution_system.EmitterLaw(
+        law = EmitterLaw(
             emitter_design_load_in_watt=concrete(config.emitter_design_load_in_watt), emitter_design=emitter_design
         )
         supply_in_celsius = HeatingCurveController.design_day_supply_temperature_in_celsius(
@@ -728,7 +727,7 @@ class TestEmitterSizing:
         flow_in_kg_per_second = heat_distribution_system.HeatDistributionControllerInformation(
             config=config
         ).water_mass_flow_rate_in_kg_per_second
-        return heat_distribution_system.EmitterLaw.heat_in_watt(
+        return EmitterLaw.heat_in_watt(
             excess_temperature_in_kelvin=supply_in_celsius - set_point_in_celsius,
             heat_capacity_flow_in_watt_per_kelvin=flow_in_kg_per_second * 4180.0,
             coefficient_in_watt_per_kelvin_to_the_exponent=law.coefficient_in_watt_per_kelvin_to_the_exponent,

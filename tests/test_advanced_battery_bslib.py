@@ -8,6 +8,7 @@ import pytest
 
 from hisim import component as cp, loadtypes as lt, log
 from hisim.components import advanced_battery_bslib
+from hisim.components.advanced_battery_bslib.parameters import BslibChargingParameters, BslibDischargingParameters, BslibMeasuredIdleLosses
 from hisim.config import ComponentID
 from hisim.contracts.kpi_names import BatteryKpiNames
 from hisim.contracts.kpi_structure import KpiHelperClass, KpiTagEnumClass
@@ -85,7 +86,7 @@ class TestTheChargingLimits:
     """The battery publishes, from its state at the step's start, the largest and smallest power it charges with."""
 
     #: A generic bslib battery of 11.1 kWh with an inverter of 11.1 kW, whose minimum is the 30 W idle loss.
-    PARAMETERS = advanced_battery_bslib.BslibChargingParameters(
+    PARAMETERS = BslibChargingParameters(
         capacity_in_watt_hour=11100.0,
         rated_charging_power_in_watt=11100.0,
         minimum_charging_power_in_watt=30.0,
@@ -594,7 +595,7 @@ class TestMeasuredIdleLosses:
 
         bslib multiplies the coefficient by the rating in kW, so 30 W needs 6 W per kW at 5 kW and 3 W per kW at 10 kW.
         """
-        battery = advanced_battery_bslib.BslibMeasuredIdleLosses.ac_battery(
+        battery = BslibMeasuredIdleLosses.ac_battery(
             system_id="SG1", inverter_power_in_watt=inverter_power_in_watt, capacity_in_kilowatt_hour=10.0
         )
         # pylint: disable=protected-access  # the adapter's whole job is these private bslib attributes
@@ -611,14 +612,14 @@ class TestMeasuredIdleLosses:
         """Catches a zero or negative generic inverter rating causing ZeroDivisionError or inverted scaling."""
         for bad_power in (0.0, -500.0, float("nan")):
             with pytest.raises(ValueError, match="inverter_power_in_watt"):
-                advanced_battery_bslib.BslibMeasuredIdleLosses.ac_battery(
+                BslibMeasuredIdleLosses.ac_battery(
                     system_id="SG1", inverter_power_in_watt=bad_power, capacity_in_kilowatt_hour=10.0
                 )
 
     @pytest.mark.base
     def test_a_tested_system_keeps_its_own_lab_parameters(self) -> None:
         """Catches the generic idle loss and standby written over a lab-measured system such as S2 (Siemens Junelight)."""
-        battery = advanced_battery_bslib.BslibMeasuredIdleLosses.ac_battery(
+        battery = BslibMeasuredIdleLosses.ac_battery(
             system_id="S2", inverter_power_in_watt=5000.0, capacity_in_kilowatt_hour=10.0
         )
         # pylint: disable=protected-access  # the adapter's whole job is these private bslib attributes
@@ -798,7 +799,7 @@ class TestTheDischargeStopsAtEmpty:
     """The battery caps a discharge at what its cells hold, so it never goes below empty (bead 4g9.82)."""
 
     #: SG1 with 10 kWh and 5 kW and the 30 W idle loss, as the adapter reads it.
-    PARAMETERS = advanced_battery_bslib.BslibDischargingParameters(
+    PARAMETERS = BslibDischargingParameters(
         capacity_in_watt_hour=10_000.0,
         quadratic_loss_coefficient_per_watt=37.57 * 5 / 5000.0**2,
         linear_loss_coefficient=-3.56 * 5 / 5000.0,

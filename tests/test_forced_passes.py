@@ -21,13 +21,12 @@ from dataclasses_json import dataclass_json
 from scipy.interpolate import interp1d
 
 from hisim import component as cp, loadtypes as lt
-from hisim.components.controller_l1_electrolyzer_h2 import ElectrolyzerController, ElectrolyzerControllerConfig
 from hisim.components.controller_l1_example_controller import SimpleController, SimpleControllerConfig
 from hisim.components.controller_l1_fuel_cell import FuelCellController, FuelCellControllerConfig
 from hisim.components.controller_l2_ptx_energy_management_system import PTXController, PTXControllerConfig, PtxOperationMode
 from hisim.components.controller_l2_xtp_fuel_cell_ems import XTPController, XTPControllerConfig, XtpOperationMode
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
-from hisim.components.generic_electrolyzer_h2 import Electrolyzer, ElectrolyzerConfig
+from hisim.components.generic_electrolyzer_h2 import Electrolyzer, ElectrolyzerConfig, ElectrolyzerController, ElectrolyzerControllerConfig
 from hisim.components.generic_fuel_cell import FuelCell, FuelCellConfig
 from hisim.config import ComponentID, ConfigBase, DisplayConfig
 from hisim.contracts.energy_ports import FluidLoop

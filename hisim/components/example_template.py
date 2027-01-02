@@ -3,6 +3,7 @@
 It serves as a template for creating new component modules.
 It shows with a simplified example which steps are necessary to create a new component.
 Additionally it contains examples for doc strings according to the sphinx format.
+A component is one file like this one, or a folder with all its files, such as ``generic_boiler/``.
 
 Steps to build a component, in the order they appear below:
 
@@ -137,7 +138,7 @@ class ComponentNameConfig(ConfigBase):
     #:   ``SizingContext`` that carries them, live in ``hisim/config/context.py``. Laws
     #:   can be scaled, rounded (``.rounded(2)``), clamped (``.at_least(...)``), read a
     #:   sibling field (``Self("other_field")``) or be a plain function of the context.
-    #:   Real ones: ``heat_distribution_system.py`` rounds a fact
+    #:   Real ones: ``heat_distribution_system/`` rounds a fact
     #:   (``Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)``) and ``generic_boiler/boiler.py``
     #:   scales a sibling (``Self("maximal_thermal_power_in_watt") * (1 / 12)``); no component
     #:   clamps today, so ``.at_least(...)`` is shown by ``tests/test_sizing.py`` only.

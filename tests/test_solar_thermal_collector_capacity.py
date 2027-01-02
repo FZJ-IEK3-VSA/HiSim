@@ -8,7 +8,7 @@ import pytest
 
 from hisim import hydronics, loadtypes as lt, simulator as sim
 from hisim.components import solar_thermal_system, weather
-from hisim.components.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode
+from hisim.components.solar_thermal_system.solar_collector_node import FlatPlateCollectorCurve, SolarCollectorThermalNode
 from hisim.config import ComponentID, SizingContext
 from hisim.contracts.energy_ports import EnergyPort
 from tests import functions_for_testing as fft

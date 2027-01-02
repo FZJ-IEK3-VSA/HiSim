@@ -71,6 +71,10 @@ class ClassBinder:
             "Write 'class: hisim.components.lpg_household.LpgHousehold', and 'data_acquisition_mode: USE_COMPUTED_PROFILE' where the entry "
             "says USE_LOCAL_LPG."
         ),
+        "hisim.components.car_driving.CarDriving": "Write 'class: hisim.components.generic_car.CarDriving'.",
+        "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController": (
+            "Write 'class: hisim.components.generic_electrolyzer_h2.ElectrolyzerController'."
+        ),
     }
 
     def __init__(self, model: EnergySystemFile) -> None:
@@ -206,6 +210,7 @@ class ClassBinder:
         module_path, class_name = class_path.rsplit(".", 1)
         try:
             module = importlib.import_module(module_path)
+            imported = getattr(module, class_name, None)
         except ImportError as error:
             return CatalogueRefusal(
                 EnergySystemErrorId.CLASS_NOT_IMPORTABLE,
@@ -213,7 +218,6 @@ class ClassBinder:
                 f"the module '{module_path}' of '{name}' cannot be imported: {error}.",
                 cause=error,
             )
-        imported = getattr(module, class_name, None)
         if imported is None:
             return CatalogueRefusal(
                 EnergySystemErrorId.CLASS_NOT_IMPORTABLE,
@@ -237,10 +241,11 @@ class ClassBinder:
 
     @classmethod
     def _component_classes_of(cls, module: Any) -> Tuple[str, ...]:
-        """Lists the component classes a module defines, for a "did you mean" message.
+        """Lists the component classes a module or a component's folder defines, for a "did you mean" message.
 
-        Only classes the module defines itself are listed: a component module imports plenty
-        of others, and offering those as alternatives would send the author to the wrong file.
+        Only classes defined there are listed: a component module imports plenty of others, and
+        offering those as alternatives would send the author to the wrong file. For example,
+        ``hisim.components.generic_boiler`` gives the boiler and its controller, which its ``boiler.py`` defines.
 
         Args:
             module: The imported module.
@@ -248,15 +253,19 @@ class ClassBinder:
         Returns:
             The names of the component classes defined in it, sorted.
         """
-        return tuple(
-            sorted(
-                attribute_name
-                for attribute_name, attribute in vars(module).items()
-                if isinstance(attribute, type)
+        found: List[str] = []
+        for attribute_name in dir(module):
+            try:
+                attribute = getattr(module, attribute_name)
+            except Exception:  # pylint: disable=broad-except  # a broken lazy attribute must not hide EF-10
+                continue
+            if (
+                isinstance(attribute, type)
                 and issubclass(attribute, Component)
-                and attribute.__module__ == module.__name__
-            )
-        )
+                and f"{attribute.__module__}.".startswith(f"{module.__name__}.")
+            ):
+                found.append(attribute_name)
+        return tuple(sorted(found))
 
     @classmethod
     def _config_class_of(cls, component_class: type, location: str, name: str) -> Union[type, CatalogueRefusal]:

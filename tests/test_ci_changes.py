@@ -83,7 +83,7 @@ class TestGateSelection:
         assert not template_gates.run_renovisor
         assert not template_gates.run_docs
 
-        record_gates = ci_changes.classify_paths(["hisim/components/RECORD_Battery.md"])
+        record_gates = ci_changes.classify_paths(["hisim/components/advanced_battery_bslib/RECORD_Battery.md"])
         assert record_gates == ci_changes.GateSelection(
             run_tests=True,
             run_goldens=False,
@@ -113,7 +113,7 @@ class TestGateSelection:
 
     def test_component_change_enables_tests_goldens_renovisor_docs_and_quality(self) -> None:
         """Any edit under ``hisim/`` keeps every physics, RenoVisor, docs, and quality gate active."""
-        gates = ci_changes.classify_paths(["hisim/components/advanced_battery_bslib.py"])
+        gates = ci_changes.classify_paths(["hisim/components/advanced_battery_bslib/battery.py"])
         assert gates.run_tests
         assert gates.run_goldens
         assert gates.run_renovisor

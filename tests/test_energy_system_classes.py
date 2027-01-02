@@ -18,6 +18,7 @@ Each test states the failure mode it catches.
 """
 
 import importlib
+import re
 from typing import ClassVar, Dict, Mapping
 
 import pytest
@@ -204,7 +205,8 @@ def test_a_class_path_naming_a_configuration_class_is_refused_with_the_component
     """Catches an entry naming the config class instead of the component it configures.
 
     The two live in the same module and their names differ by one suffix, so the mistake is
-    easy to make and worth a message that lists the component classes of that very module.
+    easy to make and worth a message that lists the component classes of that very module, also when a
+    folder holds them, as the boiler's does.
     """
     with pytest.raises(EnergySystemBindingError) as raised:
         validate_classes(
@@ -216,8 +218,10 @@ def test_a_class_path_naming_a_configuration_class_is_refused_with_the_component
             )
         )
 
+    message = str(raised.value)
     assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
-    assert "GenericBoiler" in str(raised.value)
+    assert re.search(r"\bGenericBoiler\b", message)
+    assert re.search(r"\bGenericBoilerController\b", message)
 
 
 @pytest.mark.base
@@ -449,6 +453,85 @@ def test_every_renamed_class_is_gone_and_its_remedy_names_one_that_exists() -> N
             importlib.import_module(old_path.rpartition(".")[0])
         new_module, _, new_class = remedy.split("'class: ")[1].split("'")[0].rpartition(".")
         assert hasattr(importlib.import_module(new_module), new_class), remedy
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("old_path", "new_path"),
+    [
+        (
+            "hisim.components.loadprofilegenerator_utsp_connector.UtspLpgConnector",
+            "hisim.components.lpg_household.LpgHousehold",
+        ),
+        (
+            "hisim.components.car_driving.CarDriving",
+            "hisim.components.generic_car.CarDriving",
+        ),
+        (
+            "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController",
+            "hisim.components.generic_electrolyzer_h2.ElectrolyzerController",
+        ),
+    ],
+)
+def test_every_renamed_class_path_is_refused_with_its_remedy(old_path: str, new_path: str) -> None:
+    """Catches a removed RENAMED_CLASSES entry leaving a renamed class with only a generic import error."""
+    document = f"""  renamed:
+    class: {old_path}
+    preset: standard
+"""
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(Systems.of(document))
+    message = str(raised.value)
+    assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
+    assert "was renamed" in message
+    assert new_path in message
+
+
+@pytest.mark.base
+def test_broken_lazy_facade_import_error_becomes_ef10_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Catches a lazy facade's ImportError escaping ClassBinder instead of producing EF-10."""
+    import types  # pylint: disable=import-outside-toplevel
+
+    class FailingLazyModule(types.ModuleType):
+        """Stand-in lazy package whose __getattr__ fails with ImportError."""
+
+        def __getattr__(self, name: str) -> object:
+            raise ImportError(f"optional dependency missing for {name}")
+
+    fake = FailingLazyModule("hisim.components.fake_lazy_pkg")
+    monkeypatch.setattr(importlib, "import_module", lambda module_path: fake if module_path == "hisim.components.fake_lazy_pkg" else None)
+    document = """  battery:
+    class: hisim.components.fake_lazy_pkg.Battery
+    preset: standard
+"""
+    with pytest.raises(EnergySystemBindingError) as raised:
+        validate_classes(Systems.of(document))
+    assert raised.value.error_id is EnergySystemErrorId.CLASS_NOT_IMPORTABLE
+    assert "optional dependency missing for Battery" in str(raised.value)
+
+
+@pytest.mark.base
+def test_component_classes_of_skips_broken_lazy_attributes() -> None:
+    """Catches a failing lazy attribute replacing an EF-10 refusal with an unhandled ImportError."""
+    import types  # pylint: disable=import-outside-toplevel
+
+    from hisim.components.generic_boiler import GenericBoiler  # pylint: disable=import-outside-toplevel
+
+    class BrokenLazyModule(types.ModuleType):
+        """Stand-in module whose __getattr__ fails on one name while resolving another."""
+
+        def __dir__(self) -> list[str]:
+            return ["Broken", "Good"]
+
+        def __getattr__(self, name: str) -> object:
+            if name == "Broken":
+                raise ImportError("optional dependency missing")
+            if name == "Good":
+                return GenericBoiler
+            raise AttributeError(name)
+
+    fake = BrokenLazyModule("hisim.components.generic_boiler")
+    assert ClassBinder._component_classes_of(fake) == ("Good",)  # pylint: disable=protected-access
 
 
 @pytest.mark.base

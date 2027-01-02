@@ -147,16 +147,17 @@
         "class": {
           "enum": [
             "hisim.components.advanced_battery_bslib.Battery",
+            "hisim.components.advanced_battery_bslib.battery.Battery",
             "hisim.components.advanced_ev_battery_bslib.CarBattery",
             "hisim.components.advanced_fuel_cell.CHP",
             "hisim.components.air_conditioner.AirConditioner",
+            "hisim.components.air_conditioner.air_conditioner.AirConditioner",
             "hisim.components.air_conditioner.AirConditionerController",
+            "hisim.components.air_conditioner.air_conditioner.AirConditionerController",
             "hisim.components.building.Building",
             "hisim.components.building.building.Building",
-            "hisim.components.car_driving.CarDriving",
             "hisim.components.controller_l1_battery.BatteryController",
             "hisim.components.controller_l1_chp.CHPController",
-            "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController",
             "hisim.components.controller_l1_example_controller.SimpleController",
             "hisim.components.controller_l1_fuel_cell.FuelCellController",
             "hisim.components.controller_l1_generic_ev_charge.L1Controller",
@@ -176,6 +177,9 @@
             "hisim.components.generic_boiler.GenericBoilerController",
             "hisim.components.generic_boiler.boiler.GenericBoilerController",
             "hisim.components.generic_car.Car",
+            "hisim.components.generic_car.car.Car",
+            "hisim.components.generic_car.CarDriving",
+            "hisim.components.generic_car.driving.CarDriving",
             "hisim.components.generic_chp.L1CHPController",
             "hisim.components.generic_chp.SimpleCHP",
             "hisim.components.generic_district_heating.DistrictHeating",
@@ -185,12 +189,17 @@
             "hisim.components.generic_electrolyzer_and_h2_storage.AdvancedElectrolyzer",
             "hisim.components.generic_electrolyzer_and_h2_storage.HydrogenStorage",
             "hisim.components.generic_electrolyzer_h2.Electrolyzer",
+            "hisim.components.generic_electrolyzer_h2.electrolyzer.Electrolyzer",
+            "hisim.components.generic_electrolyzer_h2.ElectrolyzerController",
+            "hisim.components.generic_electrolyzer_h2.controller.ElectrolyzerController",
             "hisim.components.generic_fuel_cell.FuelCell",
             "hisim.components.generic_heat_pump.GenericHeatPump",
             "hisim.components.generic_heat_pump.GenericHeatPumpController",
             "hisim.components.generic_pv_system.PVSystem",
             "hisim.components.heat_distribution_system.HeatDistribution",
+            "hisim.components.heat_distribution_system.heat_distribution_system.HeatDistribution",
             "hisim.components.heat_distribution_system.HeatDistributionController",
+            "hisim.components.heat_distribution_system.heat_distribution_system.HeatDistributionController",
             "hisim.components.heating_curve.HeatingCurveController",
             "hisim.components.heating_meter.HeatingMeter",
             "hisim.components.idealized_electric_heater.IdealizedElectricHeater",
@@ -208,7 +217,9 @@
             "hisim.components.simple_water_storage.SimpleDHWStorage",
             "hisim.components.simple_water_storage.SimpleHotWaterStorage",
             "hisim.components.solar_thermal_system.SolarThermalSystem",
+            "hisim.components.solar_thermal_system.solar_thermal_system.SolarThermalSystem",
             "hisim.components.solar_thermal_system.SolarThermalSystemController",
+            "hisim.components.solar_thermal_system.solar_thermal_system.SolarThermalSystemController",
             "hisim.components.stratified_dhw_storage.StratifiedDHWStorage",
             "hisim.components.stratified_dhw_storage.storage.StratifiedDHWStorage",
             "hisim.components.stratified_hot_water_storage.StratifiedHotWaterStorage",
@@ -292,7 +303,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.advanced_battery_bslib.Battery"
+                  "hisim.components.advanced_battery_bslib.Battery",
+                  "hisim.components.advanced_battery_bslib.battery.Battery"
                 ]
               }
             },
@@ -528,7 +540,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.air_conditioner.AirConditioner"
+                  "hisim.components.air_conditioner.AirConditioner",
+                  "hisim.components.air_conditioner.air_conditioner.AirConditioner"
                 ]
               }
             },
@@ -734,7 +747,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.air_conditioner.AirConditionerController"
+                  "hisim.components.air_conditioner.AirConditionerController",
+                  "hisim.components.air_conditioner.air_conditioner.AirConditionerController"
                 ]
               }
             },
@@ -1602,90 +1616,6 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.car_driving.CarDriving"
-                ]
-              }
-            },
-            "required": [
-              "class"
-            ]
-          },
-          "then": {
-            "properties": {
-              "preset": false,
-              "constructor": {
-                "type": "object",
-                "minProperties": 1,
-                "maxProperties": 1,
-                "propertyNames": {
-                  "enum": [
-                    "for_car"
-                  ]
-                },
-                "properties": {
-                  "for_car": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "car_name"
-                    ],
-                    "properties": {
-                      "car_name": {
-                        "type": "string"
-                      },
-                      "occupancy_name": {
-                        "anyOf": [
-                          {
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "household_position": {
-                        "type": "integer"
-                      }
-                    }
-                  }
-                }
-              },
-              "config": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "car_name": {
-                    "type": "string"
-                  },
-                  "occupancy_name": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "household_position": {
-                    "type": "integer"
-                  }
-                }
-              },
-              "sizing_sources": {
-                "$ref": "#/$defs/sizing_sources",
-                "propertyNames": {
-                  "enum": []
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "class": {
-                "enum": [
                   "hisim.components.controller_l1_battery.BatteryController"
                 ]
               }
@@ -1741,89 +1671,6 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {}
-              },
-              "sizing_sources": {
-                "$ref": "#/$defs/sizing_sources",
-                "propertyNames": {
-                  "enum": []
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "class": {
-                "enum": [
-                  "hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController"
-                ]
-              }
-            },
-            "required": [
-              "class"
-            ]
-          },
-          "then": {
-            "properties": {
-              "preset": {
-                "enum": [
-                  "standard"
-                ]
-              },
-              "constructor": {
-                "type": "object",
-                "minProperties": 1,
-                "maxProperties": 1,
-                "propertyNames": {
-                  "enum": [
-                    "for_device"
-                  ]
-                },
-                "properties": {
-                  "for_device": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "electrolyzer_name"
-                    ],
-                    "properties": {
-                      "electrolyzer_name": {
-                        "type": "string"
-                      }
-                    }
-                  }
-                }
-              },
-              "config": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "nom_load": {
-                    "type": "number",
-                    "exclusiveMinimum": 0.0
-                  },
-                  "min_load": {
-                    "type": "number",
-                    "exclusiveMinimum": 0.0
-                  },
-                  "max_load": {
-                    "type": "number",
-                    "exclusiveMinimum": 0.0
-                  },
-                  "standby_load": {
-                    "type": "number",
-                    "exclusiveMinimum": 0.0
-                  },
-                  "warm_start_time": {
-                    "type": "number",
-                    "minimum": 0.0
-                  },
-                  "cold_start_time": {
-                    "type": "number",
-                    "minimum": 0.0
-                  }
-                }
               },
               "sizing_sources": {
                 "$ref": "#/$defs/sizing_sources",
@@ -3428,7 +3275,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.generic_car.Car"
+                  "hisim.components.generic_car.Car",
+                  "hisim.components.generic_car.car.Car"
                 ]
               }
             },
@@ -3461,6 +3309,91 @@
                   "consumption_per_km": {
                     "type": "number",
                     "exclusiveMinimum": 0.0
+                  }
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.generic_car.CarDriving",
+                  "hisim.components.generic_car.driving.CarDriving"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": false,
+              "constructor": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "propertyNames": {
+                  "enum": [
+                    "for_car"
+                  ]
+                },
+                "properties": {
+                  "for_car": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "car_name"
+                    ],
+                    "properties": {
+                      "car_name": {
+                        "type": "string"
+                      },
+                      "occupancy_name": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "household_position": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              },
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "car_name": {
+                    "type": "string"
+                  },
+                  "occupancy_name": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "household_position": {
+                    "type": "integer"
                   }
                 }
               },
@@ -3984,7 +3917,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.generic_electrolyzer_h2.Electrolyzer"
+                  "hisim.components.generic_electrolyzer_h2.Electrolyzer",
+                  "hisim.components.generic_electrolyzer_h2.electrolyzer.Electrolyzer"
                 ]
               }
             },
@@ -4050,6 +3984,90 @@
                   },
                   "ramp_down_rate": {
                     "type": "number"
+                  }
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.generic_electrolyzer_h2.ElectrolyzerController",
+                  "hisim.components.generic_electrolyzer_h2.controller.ElectrolyzerController"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "standard"
+                ]
+              },
+              "constructor": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "propertyNames": {
+                  "enum": [
+                    "for_device"
+                  ]
+                },
+                "properties": {
+                  "for_device": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "electrolyzer_name"
+                    ],
+                    "properties": {
+                      "electrolyzer_name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "nom_load": {
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
+                  },
+                  "min_load": {
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
+                  },
+                  "max_load": {
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
+                  },
+                  "standby_load": {
+                    "type": "number",
+                    "exclusiveMinimum": 0.0
+                  },
+                  "warm_start_time": {
+                    "type": "number",
+                    "minimum": 0.0
+                  },
+                  "cold_start_time": {
+                    "type": "number",
+                    "minimum": 0.0
                   }
                 }
               },
@@ -4362,7 +4380,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.heat_distribution_system.HeatDistribution"
+                  "hisim.components.heat_distribution_system.HeatDistribution",
+                  "hisim.components.heat_distribution_system.heat_distribution_system.HeatDistribution"
                 ]
               }
             },
@@ -4483,7 +4502,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.heat_distribution_system.HeatDistributionController"
+                  "hisim.components.heat_distribution_system.HeatDistributionController",
+                  "hisim.components.heat_distribution_system.heat_distribution_system.HeatDistributionController"
                 ]
               }
             },
@@ -6100,7 +6120,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.solar_thermal_system.SolarThermalSystem"
+                  "hisim.components.solar_thermal_system.SolarThermalSystem",
+                  "hisim.components.solar_thermal_system.solar_thermal_system.SolarThermalSystem"
                 ]
               }
             },
@@ -6181,7 +6202,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.solar_thermal_system.SolarThermalSystemController"
+                  "hisim.components.solar_thermal_system.SolarThermalSystemController",
+                  "hisim.components.solar_thermal_system.solar_thermal_system.SolarThermalSystemController"
                 ]
               }
             },

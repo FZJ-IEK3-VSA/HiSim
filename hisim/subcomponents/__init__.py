@@ -6,8 +6,8 @@ the simulator never sees it. Every subcomponent class inherits the marker :class
 The hierarchy is assembly -> component -> subcomponent.
 
 This package holds the subcomponents that two or more components use. A subcomponent with a single user stays in
-its component's module, or in a file of its own beside it, and moves here when a second user appears. The definition
-and its rules are in ``system_docs/component_design_principles.md``, section C.
+its component's module, or in a file of its own in the component's folder, and moves here when a second component uses
+it. The definition and its rules are in ``system_docs/component_design_principles.md``, section C.
 
 A module in this package imports only the standard library, numpy, ``hisim.config``, ``hisim.hydronics``,
 ``hisim.loadtypes``, ``hisim.units`` and other modules of this package; ``tests/test_subcomponent_import_lint.py``

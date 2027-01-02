@@ -16,7 +16,7 @@ from dataclasses_json import dataclass_json
 from pylpg.lpgdata import Households
 
 from hisim.components.building import BuildingConfig
-from hisim.components.car_driving import CarDrivingConfig
+from hisim.components.generic_car import CarDrivingConfig
 from hisim.components.generic_pv_system import PVSystemConfig
 from hisim.components.lpg_household import LpgDataAcquisitionMode, LpgHouseholdConfig
 from hisim.components.weather import WeatherConfig

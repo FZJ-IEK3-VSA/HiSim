@@ -13,7 +13,7 @@ from hisim import component, hydronics, log, simulator as sim
 from hisim.components import generic_boiler, generic_district_heating, generic_electric_heating, solar_thermal_system, weather
 from hisim.components.controller_l2_energy_management_system import EMSConfig
 from hisim.components.more_advanced_heat_pump.controller_dhw import MoreAdvancedHeatPumpHPLibControllerDHWConfig
-from hisim.components.solar_collector_node import FlatPlateCollectorCurve, flat_plate_collector_heat_w_m2
+from hisim.components.solar_thermal_system.solar_collector_node import FlatPlateCollectorCurve, collector_operating_point, flat_plate_collector_heat_w_m2
 from hisim.config import AUTO, ComponentID, SizingContext
 from hisim.loadtypes import LoadTypes, Units
 from hisim.subcomponents.pumps import FixedLiftPump, PumpOperatingPoint
@@ -141,7 +141,7 @@ def test_the_collector_reads_the_sun_the_weather_publishes() -> None:
     assert outputs[solar_thermal_system.SolarThermalSystem.SolarPowerOnCollector] == pytest.approx(
         area_in_m2
         * float(
-            solar_thermal_system.plane_of_array_irradiance_w_m2(
+            solar_thermal_system.solar_thermal_system.plane_of_array_irradiance_w_m2(
                 surface_tilt=30.0,
                 surface_azimuth=180.0,
                 apparent_zenith=30.0,
@@ -336,7 +336,7 @@ def test_the_fast_collector_equals_the_series_path(
     """The scalar collector calculation gives the old Series result bit for bit, edge cases included."""
     config = solar_thermal_system.SolarThermalSystemConfig.preset_flat_plate("SolarThermalSystem")
 
-    poa = solar_thermal_system.plane_of_array_irradiance_w_m2(
+    poa = solar_thermal_system.solar_thermal_system.plane_of_array_irradiance_w_m2(
         config.tilt, config.azimuth, apparent_zenith, solar_azimuth, ghi, dhi
     )
     fast = flat_plate_collector_heat_w_m2(
@@ -562,7 +562,7 @@ class CollectorPhysics:
         Returns:
             The operating point (:func:`collector_operating_point`).
         """
-        return solar_thermal_system.collector_operating_point(
+        return collector_operating_point(
             pump=cls.pump_for(area_m2) if pump is None else pump,
             curve=cls.CURVE,
             inlet_temperature_in_celsius=inlet_temperature_in_celsius,

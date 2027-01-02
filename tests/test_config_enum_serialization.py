@@ -273,11 +273,27 @@ def test_no_config_field_is_annotated_with_an_int_valued_enum() -> None:
     # Import every component module first, so that the ConfigBase subclass registry
     # below covers the whole component library and not just this module's imports.
     # Modules whose optional third-party dependencies are absent are skipped.
-    for module_info in pkgutil.iter_modules(hisim.components.__path__):
+    walk_errors: List[str] = []
+    imported_modules: set[str] = set()
+    for module_info in pkgutil.walk_packages(
+        hisim.components.__path__,
+        hisim.components.__name__ + ".",
+        onerror=walk_errors.append,
+    ):
         try:
-            importlib.import_module("hisim.components." + module_info.name)
+            importlib.import_module(module_info.name)
+            imported_modules.add(module_info.name)
         except ImportError:
             continue
+    assert not walk_errors, f"component subpackages failed to import during config sweep: {walk_errors}"
+    assert {
+        "hisim.components.advanced_battery_bslib.battery",
+        "hisim.components.air_conditioner.air_conditioner",
+        "hisim.components.generic_car.car",
+        "hisim.components.generic_car.driving",
+        "hisim.components.heat_distribution_system.heat_distribution_system",
+        "hisim.components.solar_thermal_system.solar_thermal_system",
+    } <= imported_modules, "lazy package submodules were skipped by the config sweep"
 
     offenders: List[str] = []
     seen: List[Type[ConfigBase]] = []
@@ -289,6 +305,8 @@ def test_no_config_field_is_annotated_with_an_int_valued_enum() -> None:
                 collect(subclass)
 
     collect(ConfigBase)
+    seen_names = {config_class.__name__ for config_class in seen}
+    assert {"CarConfig", "CarDrivingConfig"} <= seen_names, "config subclasses were not collected"
 
     def enums_in(annotation: Any) -> List[Type[enum.Enum]]:
         origin = typing.get_origin(annotation)

@@ -33,7 +33,7 @@ Today the emitters have no size and the heating curve ignores how big they are.
   node at the set point (ISO 13790 C.4, `hisim/components/building/building.py`). `HeatDistribution.i_simulate`
   delivers exactly that demand as long as the water is warmer than the room
   (`determine_water_temperature_output_after_heat_exchange_with_building_and_effective_thermal_power`,
-  `hisim/components/heat_distribution_system.py`). At the sizer twins' 0.27 kg/s, water 5 K above the room delivers
+  `hisim/components/heat_distribution_system/heat_distribution_system.py`). At the sizer twins' 0.27 kg/s, water 5 K above the room delivers
   5.6 kW; a real radiator 5 K above the room delivers a few per cent of its rating. So a house is never underheated by
   its emitters, the supply never has to rise because the radiators are too small, and the room sits at 20.00 °C
   (bead hisim-s9h7).
@@ -814,7 +814,7 @@ that resolves a `HeatDistributionControllerConfig` alone seeds the fact in its `
 
 #### 4.8.2 The controller's sized field and the facts it hands on
 
-`HeatDistributionControllerConfig` (`hisim/components/heat_distribution_system.py`) gets
+`HeatDistributionControllerConfig` (`hisim/components/heat_distribution_system/heat_distribution_system.py`) gets
 
 ```python
 #: Which column of the design point table the emitters are designed for, the generator's design-supply class

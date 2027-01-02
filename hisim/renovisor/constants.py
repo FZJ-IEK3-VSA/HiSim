@@ -265,7 +265,7 @@ class BuildingDefaults:
 class BatteryLaw:
     """How a battery's two pinned numbers follow from the one the request states."""
 
-    # Source: hisim/components/advanced_battery_bslib.py — the class's own C-rate of 0.5 means
+    # Source: hisim/components/advanced_battery_bslib/battery.py — the class's own C-rate of 0.5 means
     # an inverter of 500 W per kilowatt hour of capacity (the inverter law follows the rounded
     # capacity, owner decision 2026-12-19). Pinning both keeps them consistent when the request
     # pins the capacity; it is a HiSim law, not an estimate. The translator leaves the class's

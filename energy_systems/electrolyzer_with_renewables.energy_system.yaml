@@ -27,7 +27,7 @@ components:
       output_description: Values from CSV
       time_column: 0
   L1ElectrolyzerController:
-    class: hisim.components.controller_l1_electrolyzer_h2.ElectrolyzerController
+    class: hisim.components.generic_electrolyzer_h2.ElectrolyzerController
     config:
       nom_load: 987.0
       min_load: 205.462

@@ -158,7 +158,7 @@ household (its LPG results and its run series), the weather (`WEATHER_SERIES`, t
 `hisim/components/weather/preparation.py`), the PV system (`PV_POWER_RATIO_SERIES`, reading the weather,
 `hisim/components/generic_pv_system/preparation.py`: ratios to the peak power, so arrays that differ only in size share
 one result), the building (`BUILDING_SOLAR_GAIN_SERIES`, reading the weather, the gains through its windows,
-`hisim/components/building/preparation.py`) and each car's driving (`CAR_DRIVING_SERIES`, `hisim/components/car_driving.py`,
+`hisim/components/building/preparation.py`) and each car's driving (`CAR_DRIVING_SERIES`, `hisim/components/generic_car/driving.py`,
 reading the LPG result of the occupancy, household position and car it names). A step reads another component's results
 only where it is unambiguous whose: the one component that provides them, or the one it names by its name or path
 (`PreparationStep.provider_name_of`); anything else is refused. A step may number its requests over the
@@ -285,7 +285,8 @@ the session fixtures `verification_report`, `capability_document` or `translatio
 ## Adding a new component
 
 1. Create `hisim/components/my_component.py`, using `hisim/components/example_template.py` as a
-   template — it teaches the current shape, including the parts below.
+   template — it teaches the current shape, including the parts below. A component of several files is a folder
+   that holds all of them (`system_docs/component_design_principles.md`, section C, "Location").
 2. Define a `@dataclass MyComponentConfig(ConfigBase)` that declares `MAIN_CLASS` (the dotted path of
    its component; `ConfigBase.__init_subclass__` refuses a class that declares neither it nor its own
    `get_main_classname`, which is the exception a test double with no real component states) and at

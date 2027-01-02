@@ -162,6 +162,7 @@
             "hisim.components.controller_l1_fuel_cell.FuelCellController",
             "hisim.components.controller_l1_generic_ev_charge.L1Controller",
             "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem",
+            "hisim.components.controller_l2_energy_management_system.energy_manager.L2GenericEnergyManagementSystem",
             "hisim.components.controller_l2_ptx_energy_management_system.PTXController",
             "hisim.components.controller_l2_xtp_fuel_cell_ems.XTPController",
             "hisim.components.csvloader.CSVLoader",
@@ -1914,7 +1915,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem"
+                  "hisim.components.controller_l2_energy_management_system.L2GenericEnergyManagementSystem",
+                  "hisim.components.controller_l2_energy_management_system.energy_manager.L2GenericEnergyManagementSystem"
                 ]
               }
             },

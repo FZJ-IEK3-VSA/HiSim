@@ -115,15 +115,13 @@ partners:
 
   HeatDistributionSystemWithoutStorage:
     # The other end of a space_heating circuit a generator feeds directly, without a buffer (district heating): the
-    # distribution of household_district_heating_building_sizer, whose is_behind_buffer line the site states. The
+    # distribution of household_district_heating_building_sizer. The
     # generator's controller reads its water temperature.
     serves: [{circuit: space_heating, other_end: [DistrictHeating]}, {partner: HeatDistribution}]
     requires: [Building, HeatDistributionController]
     component:
       class: hisim.components.heat_distribution_system.HeatDistribution
       preset: building_derived
-      config:
-        is_behind_buffer: false
       inputs: [Building, HeatDistributionController, {$port: space_heating}]
       ports:
         space_heating: {circuit: space_heating}

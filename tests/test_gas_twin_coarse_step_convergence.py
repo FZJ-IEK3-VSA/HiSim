@@ -4,15 +4,16 @@ Above 600 s the space-heating buffer is a start-of-step store, and the distribut
 fraction of the step the circuit runs so that the buffer does not fall below the room temperature, its floor. These
 tests cover
 
-* the ratio the circuit runs when its power changes, mostly because its room valve moves, while the buffer is held at that floor
-  (:meth:`hisim.part_load.PartLoadCommand.requested_ratio_for_draw`): the rule alone, the rule iterated with a buffer,
-  and the heat distribution system that applies it;
+* the allowed draw and the running fraction the circuit uses when its draw changes, mostly because its room valve moves,
+  while the buffer is held at that floor (:meth:`hisim.part_load.PartLoadCommand.draw_budget_in_watt` and
+  :meth:`hisim.components.pipe_water_node.PipeWaterNode.running_fraction_for_draw`): the rule alone, the rule iterated
+  with a buffer, and the heat distribution system that applies it;
 * the number of steps the simulator has to force in ``household_gas_building_sizer`` at 3600 s over the year and at 900 s
   over a winter fortnight, with a closing energy balance and the same heat at both step lengths.
 """
 
 from pathlib import Path
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar, Dict, List, Optional
 
 import pytest
 
@@ -26,10 +27,18 @@ from tests.test_heat_distribution_standing_convection import run_twin_over_windo
 
 
 class CircuitAtTheFloor:
-    """The part-load command of a heat distribution system on fake inputs, and the buffer it draws from."""
+    """The part-load command and the pipe water of a heat distribution system on fake inputs, and the buffer it draws from.
+
+    :meth:`ratio` defaults the pipe water's start temperature to the emitters' return so linear hand arithmetic holds,
+    and also accepts an explicit ``pipe_start_in_celsius`` to exercise nonzero pipe-water storage. :meth:`run_pass` runs
+    the heat distribution system starting from its default 21 °C pipe water, so it stores heat in the pipes as well.
+    """
 
     #: The relative tolerance of hand arithmetic: the rounding of a few products of 64-bit floats.
     ROUNDING: ClassVar[float] = 1e-12
+
+    #: The supply temperature, in °C.
+    SUPPLY_IN_CELSIUS: ClassVar[float] = 35.0
 
     #: The buffer's end temperature without the circuit and its floor, in °C, and its fall per watt drawn, in K/W.
     END_WITHOUT_CIRCUIT_IN_CELSIUS: ClassVar[float] = 22.0
@@ -38,31 +47,57 @@ class CircuitAtTheFloor:
 
     def __init__(self) -> None:
         """Build the heat distribution system behind a buffer."""
-        self.rig: HdsRig = HdsRig(is_behind_buffer=True)
-        self.command: PartLoadCommand = self.rig.hds.part_load_command
+        self.rig: HdsRig = HdsRig()
+        self.hds: HeatDistribution = self.rig.hds
+        self.command: PartLoadCommand = self.hds.part_load_command
         self.stsv: SingleTimeStepValues = self.rig.stsv
         self.request: ComponentOutput = self.rig.fakes[HeatDistribution.RequestedPartLoadRatio]
+
+    def budget_in_watt(
+        self,
+        requested_ratio: float,
+        *,
+        previous_draw_in_watt: float = 3200.0,
+        previous_actual_ratio: float = 0.8,
+        inlet_temperature_in_celsius: float = SUPPLY_IN_CELSIUS,
+        force_convergence: bool = False,
+    ) -> Optional[float]:
+        """Return the draw allowed after a pass that drew 3200 W in 0.8 of the step from 35 °C."""
+        return self.command.draw_budget_in_watt(
+            requested_ratio=requested_ratio,
+            previous_draw_in_watt=previous_draw_in_watt,
+            previous_actual_ratio=previous_actual_ratio,
+            inlet_temperature_in_celsius=inlet_temperature_in_celsius,
+            previous_inlet_temperature_in_celsius=self.SUPPLY_IN_CELSIUS,
+            force_convergence=force_convergence,
+        )
 
     def ratio(
         self,
         requested_ratio: float,
         *,
         whole_step_power_in_watt: float = 5000.0,
-        previous_power_in_watt: float = 3200.0,
-        previous_actual_ratio: float = 0.8,
-        inlet_temperature_in_celsius: float = 35.0,
-        force_convergence: bool = False,
+        pipe_start_in_celsius: Optional[float] = None,
+        **changes: Any,
     ) -> float:
-        """Return the ratio run after a pass of 3200 W at 0.8 of the step from 35 °C, with a valve now open for 5000 W."""
-        self.stsv.set_output_value(self.request, requested_ratio)
-        return self.command.requested_ratio_for_draw(
-            self.stsv,
-            whole_step_power_in_watt=whole_step_power_in_watt,
-            previous_power_in_watt=previous_power_in_watt,
-            previous_actual_ratio=previous_actual_ratio,
-            inlet_temperature_in_celsius=inlet_temperature_in_celsius,
-            previous_inlet_temperature_in_celsius=35.0,
-            force_convergence=force_convergence,
+        """Return the ratio run after that pass with a valve now open for 5000 W in a whole step."""
+        budget = self.budget_in_watt(requested_ratio, **changes)
+        if budget is None:
+            return requested_ratio
+        flow = HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND
+        t0_c = (
+            self.SUPPLY_IN_CELSIUS - whole_step_power_in_watt / (flow * Water.SPECIFIC_HEAT_J_PER_KG_K)
+            if pipe_start_in_celsius is None
+            else pipe_start_in_celsius
+        )
+        return self.hds.pipe_water_node.running_fraction_for_draw(
+            draw_w=budget,
+            requested_fraction=requested_ratio,
+            t0_c=t0_c,
+            t_in_c=self.SUPPLY_IN_CELSIUS,
+            mass_flow_kg_per_s=flow,
+            heat_delivered_w=whole_step_power_in_watt,
+            dt_s=self.hds.my_simulation_parameters.seconds_per_timestep,
         )
 
     def run_pass(
@@ -96,7 +131,7 @@ class CircuitAtTheFloor:
                 floor_temperature_in_celsius=self.FLOOR_IN_CELSIUS,
             )
             ratio = self.ratio(
-                request, whole_step_power_in_watt=whole_step_power, previous_power_in_watt=power, previous_actual_ratio=ratio
+                request, whole_step_power_in_watt=whole_step_power, previous_draw_in_watt=power, previous_actual_ratio=ratio
             )
             power = ratio * whole_step_power
             end_temperatures.append(self.END_WITHOUT_CIRCUIT_IN_CELSIUS - power * self.FALL_IN_KELVIN_PER_WATT)
@@ -109,7 +144,7 @@ class CircuitAtTheFloor:
     [(5000.0, 0.6), (4000.0, 0.75), (2000.0, 1.0)],
     ids=["valve opened", "valve unchanged", "valve closed below the allowed power"],
 )
-def test_a_moved_valve_draws_the_power_the_controller_allows(whole_step_power_in_watt: float, expected_ratio: float) -> None:
+def test_a_moved_valve_draws_the_heat_the_controller_allows(whole_step_power_in_watt: float, expected_ratio: float) -> None:
     """Catches a circuit that draws more or less than the 3000 W (0.75 of the previous 4000 W) when its valve moves."""
     ratio = CircuitAtTheFloor().ratio(0.75, whole_step_power_in_watt=whole_step_power_in_watt)
     assert ratio == pytest.approx(expected_ratio, rel=CircuitAtTheFloor.ROUNDING)
@@ -124,16 +159,84 @@ def test_a_moved_valve_draws_the_power_the_controller_allows(whole_step_power_in
         (0.75, {"force_convergence": True}),
         (0.75, {"inlet_temperature_in_celsius": 35.0 + 2 * SingleTimeStepValues.CONVERGENCE_THRESHOLD}),
         (0.75, {"inlet_temperature_in_celsius": 35.0 - 2 * SingleTimeStepValues.CONVERGENCE_THRESHOLD}),
-        (0.75, {"whole_step_power_in_watt": 0.0}),
-        (0.75, {"whole_step_power_in_watt": -5000.0}),
-        (0.75, {"previous_power_in_watt": 0.0}),
-        (0.75, {"previous_power_in_watt": -3200.0}),
+        (0.75, {"previous_draw_in_watt": 0.0}),
+        (0.75, {"previous_draw_in_watt": -3200.0}),
         (0.75, {"previous_actual_ratio": 0.0}),
     ],
 )
-def test_the_requested_ratio_holds_where_it_says_no_power(requested_ratio: float, changes: Dict[str, Any]) -> None:
-    """Catches a division by zero after a shut valve, a negative ratio after cooling, and a ratio from another supply or in a forced pass."""
-    assert CircuitAtTheFloor().ratio(requested_ratio, **changes) == requested_ratio
+def test_no_draw_is_allowed_where_the_requested_ratio_holds(requested_ratio: float, changes: Dict[str, Any]) -> None:
+    """Catches a division by zero after a shut valve, and a ratio taken from another supply or against a forced pass."""
+    assert CircuitAtTheFloor().budget_in_watt(requested_ratio, **changes) is None
+
+
+@pytest.mark.base
+@pytest.mark.parametrize(
+    ("pipe_start_in_celsius", "relation"),
+    [(20.0, "below"), (32.0, "above")],
+    ids=["cold pipe water", "warm pipe water"],
+)
+def test_a_moved_valve_with_pipe_water_storage_solves_the_nonlinear_draw(pipe_start_in_celsius: float, relation: str) -> None:
+    """Catches a solver that ignores pipe-water warming or cooling when meeting the 3000 W budget."""
+    circuit = CircuitAtTheFloor()
+    ratio = circuit.ratio(0.75, whole_step_power_in_watt=5000.0, pipe_start_in_celsius=pipe_start_in_celsius)
+    linear_ratio = 3000.0 / 5000.0
+    assert (ratio < linear_ratio) if relation == "below" else (ratio > linear_ratio)
+    dt_s = circuit.hds.my_simulation_parameters.seconds_per_timestep
+    step = circuit.hds.pipe_water_node.advance_part_of_a_step(
+        running_fraction=ratio,
+        t0_c=pipe_start_in_celsius,
+        t_in_c=CircuitAtTheFloor.SUPPLY_IN_CELSIUS,
+        mass_flow_kg_per_s=HdsRig.DESIGN_MASS_FLOW_IN_KG_PER_SECOND,
+        heat_delivered_w=5000.0,
+        room_temperature_c=20.0,
+        dt_s=dt_s,
+    )
+    assert step.heat_in_j / dt_s == pytest.approx(3000.0, rel=1e-9)
+
+
+@pytest.mark.base
+def test_a_circuit_that_would_draw_nothing_runs_the_whole_step() -> None:
+    """Catches a division by zero where the whole heating step takes no heat from the buffer at all."""
+    assert CircuitAtTheFloor().ratio(0.75, whole_step_power_in_watt=0.0) == 1.0
+
+
+@pytest.mark.base
+def test_a_cooling_pass_after_a_heating_pass_keeps_its_requested_ratio() -> None:
+    """Catches a cooling pass applying the previous heating pass's draw budget and overriding its requested ratio to 1."""
+    rig = HdsRig(cooling_enabled=True)
+    heating_values = {
+        HeatDistribution.State: 1.0,
+        HeatDistribution.ValveOpening: 1.0,
+        HeatDistribution.WaterTemperatureInput: 22.0,
+        HeatDistribution.ResidenceTemperatureIndoorAir: 20.0,
+        HeatDistribution.RequestedPartLoadRatio: 0.8,
+    }
+    rig.hds.i_restore_state()
+    heated = AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, heating_values)
+    assert heated[HeatDistribution.ActualPartLoadRatio] == pytest.approx(0.8)
+    cooling_values = {
+        HeatDistribution.State: -1.0,
+        HeatDistribution.ValveOpening: 1.0,
+        HeatDistribution.WaterTemperatureInput: 22.0,
+        HeatDistribution.ResidenceTemperatureIndoorAir: 24.0,
+        HeatDistribution.RequestedPartLoadRatio: 0.4,
+    }
+    rig.hds.i_restore_state()
+    cooled = AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, cooling_values)
+    assert cooled[HeatDistribution.ActualPartLoadRatio] == pytest.approx(0.4)
+    assert cooled[HeatDistribution.ThermalPowerDelivered] < 0.0
+
+    # Cooling pass whose emitter exchange is zero (supply >= room, returning -0.0) must also keep its requested ratio.
+    rig.hds.i_restore_state()
+    AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, heating_values)
+    zero_exchange_cooling = {
+        **cooling_values,
+        HeatDistribution.WaterTemperatureInput: 22.0,
+        HeatDistribution.ResidenceTemperatureIndoorAir: 20.0,
+    }
+    rig.hds.i_restore_state()
+    cooled_zero = AllInputsRig.step(rig.hds, rig.stsv, rig.fakes, zero_exchange_cooling)
+    assert cooled_zero[HeatDistribution.ActualPartLoadRatio] == pytest.approx(0.4)
 
 
 @pytest.mark.base
@@ -145,15 +248,22 @@ def test_an_inlet_that_counts_as_converged_counts_as_unchanged() -> None:
 
 
 @pytest.mark.base
-def test_a_ratio_out_of_range_and_a_power_that_is_no_number_are_refused() -> None:
-    """Catches a wrong request, or a NaN power, that would run on as a whole step."""
+def test_a_ratio_out_of_range_and_a_draw_that_is_no_number_are_refused() -> None:
+    """Catches a wrong request, invalid previous ratio, or non-finite draw/inlet that would run on silently."""
     circuit = CircuitAtTheFloor()
     with pytest.raises(ValueError, match="a fraction from 0 to 1, not 1.2"):
-        circuit.ratio(1.2)
-    not_a_number = float("nan")
-    for ratio in (circuit.ratio(0.75, whole_step_power_in_watt=not_a_number), circuit.ratio(0.75, previous_power_in_watt=not_a_number)):
-        with pytest.raises(ValueError, match="a fraction from 0 to 1, not nan"):
-            circuit.command.publish_actual_ratio(circuit.stsv, ratio)
+        circuit.budget_in_watt(1.2)
+    for bad_prev_ratio in (-0.1, 1.5, float("nan")):
+        with pytest.raises(ValueError, match="a fraction from 0 to 1"):
+            circuit.budget_in_watt(0.75, previous_actual_ratio=bad_prev_ratio)
+    for bad_draw in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="previous_draw_in_watt must be finite"):
+            circuit.budget_in_watt(0.75, previous_draw_in_watt=bad_draw)
+    for bad_inlet in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="inlet temperatures must be finite"):
+            circuit.budget_in_watt(0.75, inlet_temperature_in_celsius=bad_inlet)
+    with pytest.raises(ValueError, match="heat_delivered_w must be finite and >= 0 W"):
+        circuit.ratio(0.75, whole_step_power_in_watt=float("nan"))
 
 
 @pytest.mark.base
@@ -169,14 +279,15 @@ def test_the_buffer_is_back_at_its_floor_one_pass_after_a_whole_step() -> None:
 
 
 @pytest.mark.base
-def test_the_heat_distribution_system_keeps_the_allowed_heat_when_its_valve_opens() -> None:
+def test_the_heat_distribution_system_keeps_the_allowed_draw_when_its_valve_opens() -> None:
     """Catches the circuit reading its outputs of the previous pass after it has set them, and a stop after a shut valve."""
     circuit = CircuitAtTheFloor()
     half_open = circuit.run_pass(valve_opening=0.5)
     opened = circuit.run_pass(requested_ratio=0.5)
-    heat, ratio = HeatDistribution.ThermalPowerDelivered, HeatDistribution.ActualPartLoadRatio
+    ratio = HeatDistribution.ActualPartLoadRatio
     assert 0.0 < opened[ratio] < 0.5
-    assert opened[heat] == pytest.approx(0.5 * half_open[heat], rel=CircuitAtTheFloor.ROUNDING)
+    half_open_draw_in_watt, opened_draw_in_watt = (circuit.heat_drawn_from_the_buffer_in_watt(outputs) for outputs in (half_open, opened))
+    assert opened_draw_in_watt == pytest.approx(0.5 * half_open_draw_in_watt, rel=1e-9)
     settled = circuit.run_pass(requested_ratio=opened[ratio])
     assert settled[ratio] == pytest.approx(opened[ratio], rel=CircuitAtTheFloor.ROUNDING)
     assert circuit.run_pass(valve_opening=0.0)[ratio] == 0.0
@@ -185,14 +296,16 @@ def test_the_heat_distribution_system_keeps_the_allowed_heat_when_its_valve_open
 
 @pytest.mark.base
 @pytest.mark.parametrize("force_convergence", [False, True], ids=["free pass", "forced pass"])
-def test_the_circuit_delivers_what_it_draws_and_a_forced_pass_runs_the_requested_ratio(force_convergence: bool) -> None:
-    """Catches a forced pass that still changes the controller's ratio, and heat that differs between buffer and building."""
+def test_the_circuit_delivers_or_stores_what_it_draws_and_a_forced_pass_runs_the_requested_ratio(force_convergence: bool) -> None:
+    """Catches a forced pass that still changes the controller's ratio, and heat that gets lost between buffer, pipe water and building."""
     circuit = CircuitAtTheFloor()
     circuit.run_pass(valve_opening=0.5)
     opened = circuit.run_pass(requested_ratio=0.5, force_convergence=force_convergence)
     assert (opened[HeatDistribution.ActualPartLoadRatio] == 0.5) is force_convergence
     drawn_in_watt = circuit.heat_drawn_from_the_buffer_in_watt(opened)
-    assert drawn_in_watt == pytest.approx(opened[HeatDistribution.ThermalPowerDelivered], rel=1e-9)
+    stored_in_watt = opened[HeatDistribution.ThermalEnergyIncreaseInPipeWater] * 3600.0 / circuit.hds.my_simulation_parameters.seconds_per_timestep
+    assert stored_in_watt != 0.0
+    assert drawn_in_watt == pytest.approx(opened[HeatDistribution.ThermalPowerDelivered] + stored_in_watt, rel=1e-9)
 
 
 @pytest.mark.base
@@ -229,7 +342,7 @@ class GasTwin:  # pylint: disable=too-few-public-methods
 def test_the_gas_twin_settles_in_long_steps(tmp_path: Path, seconds_per_timestep: int, end_date: str, most_forced_steps: int) -> None:
     """Catches a circuit, valve or boiler that no longer settles with the others in a step, or a step that loses energy.
 
-    At 3600 s 28 of the 8760 steps are forced, and 221 if the circuit runs the requested ratio when its valve has moved;
+    At 3600 s 28 of the 8760 steps are forced, and 219 if the circuit runs the requested ratio when its valve has moved;
     47 were forced before the circuits ran fractions of a step. At 900 s the ratio changes nothing in this fortnight, none
     of whose 1344 steps is forced: there the test covers the valve and the boiler.
     """
@@ -240,8 +353,8 @@ def test_the_gas_twin_settles_in_long_steps(tmp_path: Path, seconds_per_timestep
 def test_a_january_fortnight_gets_the_same_heat_at_3600_s_as_at_900_s(tmp_path: Path) -> None:
     """Catches a ratio that settles and closes its balance but gives the building another heat.
 
-    The building gets 963.1 kWh at 3600 s and 982.6 kWh at 900 s, 2.0 % less; hourly steps lose that much with the requested
-    ratio too. No step of the fortnight is forced at 3600 s; with the requested ratio 23 are.
+    The building gets 963.2 kWh at 3600 s and 982.6 kWh at 900 s, 2.0 % less; hourly steps lose that much with the requested
+    ratio too. No step of the fortnight is forced at 3600 s; with the requested ratio 21 are.
     """
     hourly, quarter_hourly = (GasTwin.run(tmp_path, seconds, "2021-01-15T00:00:00") for seconds in (3600, 900))
     assert hourly["forced_steps"] == 0

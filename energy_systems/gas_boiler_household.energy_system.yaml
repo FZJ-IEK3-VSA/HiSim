@@ -45,8 +45,6 @@ components:
   hds:
     class: hisim.components.heat_distribution_system.HeatDistribution
     preset: building_derived
-    config:
-      is_behind_buffer: false
     inputs:
       - building
       - hds_controller

@@ -75,8 +75,6 @@ components:
     order: 7
     class: hisim.components.heat_distribution_system.HeatDistribution
     preset: building_derived
-    config:
-      is_behind_buffer: false                               # the heating feeds the circuit directly
     inputs:
       - HeatDistributionController
       - Building

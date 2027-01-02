@@ -700,21 +700,25 @@ class HeatingOnlyLoopNeverCools(FluidLoopMemberRule):
     """What it checks: no supplier of a fluid loop that may not cool removes heat from the loop's fluid beyond the convergence noise.
 
     A loop may cool only if every member's ``FluidLoop`` declares ``may_cool=True``: a boiler, a district-heating
-    substation, a hot-water tank and a distribution system without ``cooling_enabled`` declare ``False``. The heat of a
-    loop is read from its supplier's columns, ``m c (T_sup - T_ret)``; a negative heat of at most 1 W is convergence
+    substation and a hot-water tank declare ``False``. A buffer and a distribution system declare ``True``: they hold
+    water that can be warmer than the supply, and the distribution system cools the rooms only where
+    ``cooling_enabled`` allows it (refusing a cooling command otherwise). Because every member of a buffer-to-circuit
+    or cooling-capable heat-pump-to-circuit loop declares ``may_cool=True``, this check skips those loops and does not
+    detect backflow on them; it still catches backflow into any member that declares ``may_cool=False``. The heat of
+    a loop is read from its supplier's columns, ``m c (T_sup - T_ret)``; a negative heat of at most 1 W is convergence
     noise, which the balance books on the loop's heating carrier, never as cooling
     (``DeclaredPorts.COOLING_NOISE_IN_WATT``). Any step beyond 1 W of cooling on a heating-only loop is a fault.
 
-    Why: the step books cooling the loop cannot deliver. A hot-water tank does not cool its heat pump, and a
-    distribution system that cannot cool does not remove heat from the building to the generator; the run's heat and
-    cooling flows, and every Sankey and KPI built on them, would be wrong.
+    Why: the step books cooling the loop cannot deliver. A hot-water tank does not cool its heat pump, and the water of
+    a heating circuit does not cool a boiler; the run's heat and cooling flows, and every Sankey and KPI built on
+    them, would be wrong.
 
     Example of a fault: ``the loop HeatPump.dhw heats only (DHWStorage.generator says may_cool=False), and its supplier
     HeatPump removed heat from the fluid in 3 steps, first 120 W in step 1234 (2021-01-13T20:30:00), up to 209 W``.
 
     How to fix: find why the supplier sends fluid colder than what returns while it runs, such as a supply temperature
-    computed from a stale return or a generator in cooling mode wired to an emitter that cannot cool (enable cooling on
-    the emitter or disable cooling on the generator). A loop meant to cool declares ``may_cool=True`` on every member.
+    computed from a stale return or a generator in cooling mode on a loop with a member declaring ``may_cool=False``. A
+    loop meant to cool declares ``may_cool=True`` on every member.
     """
 
     CODE = "AR-11"

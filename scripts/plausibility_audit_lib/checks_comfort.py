@@ -15,6 +15,7 @@ from hisim.components.more_advanced_heat_pump import HeatPumpRefrigerant, MoreAd
 from hisim.components.more_advanced_heat_pump.refrigerant import SpaceHeatingSupplyLimit
 from hisim.components.room_thermostat import RoomThermostat
 from hisim.contracts.compressor_running_time import CompressorRunningTime, HeatingRuns
+from hisim.hydronics import Water
 from hisim.loadtypes import HeatDistributionSystemType
 from scripts.plausibility_audit_lib.catalogue import AuditLog, Check, Checks, Evidence
 from scripts.plausibility_audit_lib.run_data import RunData
@@ -164,18 +165,47 @@ class EmitterChecks:
 
     @classmethod
     def _judge_difference(cls, run: RunData, log: AuditLog) -> None:
-        """Judge the largest temperature difference between supply and return in the steps that heat."""
+        """Judge the largest emitter supply-to-return temperature difference in the steps that heat."""
         emitters = [name for name in run.publishers(HeatDistribution.WaterTemperatureDifference) if run.config(name).get("heating_system")]
         if not emitters:
             log.skip(Checks.EMITTER_DIFFERENCE, f"no heat distribution system with a result column {HeatDistribution.WaterTemperatureDifference}")
         for name in emitters:
             kind = run.config(name)["heating_system"]
             limit = cls.LARGEST_DIFFERENCE_IN_KELVIN[kind]
-            is_heating = run.series(name, HeatDistribution.HeatDeliveredInWatt) > 0.0
-            difference = run.series(name, HeatDistribution.WaterTemperatureDifference)[is_heating]
-            if difference.empty:
+            heat_w = run.series(name, HeatDistribution.HeatDeliveredInWatt)
+            is_heating = heat_w > 0.0
+            if not is_heating.any():
                 log.skip(Checks.EMITTER_DIFFERENCE, "the emitters deliver no heat", name)
                 continue
+            has_flow_col = (name, HeatDistribution.WaterMassFlowHDS) in run.columns
+            if has_flow_col:
+                flow = run.series(name, HeatDistribution.WaterMassFlowHDS)
+                is_flowing = is_heating & (flow > 0.0)
+                if not is_flowing.any():
+                    log.skip(Checks.EMITTER_DIFFERENCE, "the circuit has no flowing heating steps", name)
+                    continue
+                if (name, HeatDistribution.ThermalEnergyIncreaseInPipeWater) in run.columns:
+                    # On whole flowing steps Q_delivered / (m * c) equals T_in - T_ret_emitters without pipe-water
+                    # warm-up or partial-step standing heat; subtracting (T_in - T_eff) removes mixing-valve dilution.
+                    if (name, HeatDistribution.ActualPartLoadRatio) in run.columns:
+                        is_flowing = is_flowing & (run.series(name, HeatDistribution.ActualPartLoadRatio) >= 1.0 - 1e-9)
+                    if not is_flowing.any():
+                        log.skip(Checks.EMITTER_DIFFERENCE, "the circuit has no full-step flowing heating steps", name)
+                        continue
+                    difference = heat_w[is_flowing] / (flow[is_flowing] * Water.SPECIFIC_HEAT_J_PER_KG_K)
+                    if (
+                        (name, HeatDistribution.WaterTemperatureInlet) in run.columns
+                        and (name, HeatDistribution.EffectiveSupplyTemperatureInCelsius) in run.columns
+                    ):
+                        mixing_drop = (
+                            run.series(name, HeatDistribution.WaterTemperatureInlet)[is_flowing]
+                            - run.series(name, HeatDistribution.EffectiveSupplyTemperatureInCelsius)[is_flowing]
+                        )
+                        difference = difference - mixing_drop
+                else:
+                    difference = run.series(name, HeatDistribution.WaterTemperatureDifference)[is_flowing]
+            else:
+                difference = run.series(name, HeatDistribution.WaterTemperatureDifference)[is_heating]
             log.judge(
                 Checks.EMITTER_DIFFERENCE, difference.max() <= limit,
                 Evidence(

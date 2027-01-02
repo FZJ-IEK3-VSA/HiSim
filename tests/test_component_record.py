@@ -24,7 +24,6 @@ from hisim.components.controller_l2_ptx_energy_management_system import PTXContr
 from hisim.components.csvloader import CSVLoader
 from hisim.components.electricity_meter import ElectricityMeter
 from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig, GenericBoilerController
-from hisim.components.heat_distribution_system import HeatDistribution
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.random_numbers import RandomNumbers
 from hisim.components.simple_water_storage import SimpleWaterStorage
@@ -250,7 +249,6 @@ class Tables:
     #: Configurations that need several fields at once, required fields on preset-less classes, or a shipped input file.
     FURTHER: ClassVar[Dict[Type[Component], List[str]]] = {
         CarDriving: ["{car_name: SweepCar}"],
-        HeatDistribution: ["{is_behind_buffer: false, pumps_the_distribution_loop: false}"],
         PTXController: ["{nom_load: 100.0, min_load: 10.0, max_load: 100.0, standby_load: 5.0, operation_mode: NOMINAL_LOAD}"],
         RandomNumbers: ["{minimum: 0.0, maximum: 1.0, seed: 1}"],
         CSVLoader: [

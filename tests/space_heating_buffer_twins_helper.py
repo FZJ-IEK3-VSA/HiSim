@@ -267,26 +267,30 @@ def check_file(
     assert np.any(booked_in_watt > 0.0), "the generator never charged the buffer in the window"
 
     delivered_in_watt = BufferTwins.column(results, f"{distribution} - {HeatDistribution.ThermalPowerDelivered}")
+    # the circuit's end: what the rooms get and what its pipe water stores, which the buffer has given in the same step
+    stored_in_pipe_water_in_watt = (
+        BufferTwins.column(results, f"{distribution} - {HeatDistribution.ThermalEnergyIncreaseInPipeWater}") / hours_per_step
+    )
+    taken_in_watt = delivered_in_watt + stored_in_pipe_water_in_watt
     given_in_watt = BufferTwins.column(
         results, f"{buffer} - {SimpleHotWaterStorage.ThermalPowerConsumptionHeatDistribution}"
     )
-    distribution_tolerance_in_watt = BufferTwins.circuit_tolerance_in_watt(
-        BufferTwins.column(results, f"{distribution} - {HeatDistribution.WaterMassFlowHDS}")
-    )
-    assert np.all(np.abs(delivered_in_watt - given_in_watt) <= distribution_tolerance_in_watt), float(
-        np.max(np.abs(delivered_in_watt - given_in_watt))
+    distribution_mass_flow_in_kg_per_second = BufferTwins.column(results, f"{distribution} - {HeatDistribution.WaterMassFlowHDS}")
+    distribution_tolerance_in_watt = BufferTwins.circuit_tolerance_in_watt(distribution_mass_flow_in_kg_per_second)
+    assert np.all(np.abs(taken_in_watt - given_in_watt) <= distribution_tolerance_in_watt), float(
+        np.max(np.abs(taken_in_watt - given_in_watt))
     )
     assert np.any(delivered_in_watt > 0.0), "the distribution never heated in the window"
 
     if not start_of_step_buffer:
         return
     # above the part-load threshold the distribution circuit runs only the fraction that keeps the buffer at or above
-    # the room's start-of-step temperature, so a step it heats in never ends the buffer below the room
+    # the room's start-of-step temperature, so a step it pumps and heats in never ends the buffer below the room
     end_in_celsius = BufferTwins.column(
         results, f"{buffer} - {SimpleHotWaterStorage.WaterTemperatureAtEndOfStepInCelsius}"
     )
     room_in_celsius = BufferTwins.column(results, f"{building} - {Building.TemperatureIndoorAirAtStartOfStepInCelsius}")
-    heating = delivered_in_watt > 0.0
+    heating = (delivered_in_watt > 0.0) & (distribution_mass_flow_in_kg_per_second > 0.0)
     assert np.all(end_in_celsius[heating] >= room_in_celsius[heating] - BufferTwins.FLOOR_TOLERANCE_IN_KELVIN), float(
         np.min(end_in_celsius[heating] - room_in_celsius[heating])
     )

@@ -128,8 +128,10 @@ Owner, 2026-10-15, after stage D made the space-heating buffer a start-of-step s
 21. **The part-load mode for start-of-step stores, above 600 s, for the boiler and district-heating chain.** The
     space-heating buffer publishes its end temperature and, per circuit, its end temperature without that circuit
     (`WaterTemperatureAtEndOfStepWithout{HeatGenerator,SecondaryHeatGenerator,HeatDistribution}InCelsius`). The end
-    temperature of a start-of-step store is exactly linear in each circuit's ratio, so the rules of
-    `part_load.StartOfStepPartLoadRule` are exact given the other circuits' ratios: each lands in one pass once the
+    temperature of a start-of-step store is linear in each circuit's heat draw (and thus in its ratio for circuits
+    without a pipe-water store, while `HeatDistribution`'s pipe-water draw is curved in `r` and mapped from the allowed
+    draw via `PartLoadCommand.draw_budget_in_watt` and `PipeWaterNode.running_fraction_for_draw`), so the rules of
+    `part_load.StartOfStepPartLoadRule` are exact given the other circuits' draws: each lands in one pass once the
     others stand, and together they settle within a few passes, where the rule of decision 11 alternates under a draw
     (hisim-hydronics-fxix.17). The boiler's controller raises the buffer to the heating curve's supply temperature, also from a
     buffer at that temperature that its draw would empty (a steady charge at full power: the controller asks for a 0.1 K
@@ -193,13 +195,13 @@ length nobody runs.
 - **Requested ratio**: the PLR the controller commands its device to run in a pass, published on the controller's
   `RequestedPartLoadRatio*` output. Under `force_convergence` that output carries the actual ratio instead (§4.1).
 - **Actual ratio** (`r_actual`): the PLR the device reports it ran with in a pass, on its `ActualPartLoadRatio*` output:
-  the requested ratio while it follows its controller; in a pass in which the distribution circuit's power changed, mostly
-  because its valve moved, while the buffer is held at its floor, the ratio that draws the power the controller allows
-  (`PartLoadCommand.requested_ratio_for_draw`; in a settled step and in a forced pass the requested ratio. Agreed by the
-  owner on 2026-12-27 for the `HeatDistribution` alone, as an exception to the rule that a device runs what its controller
-  requests. It needs a supply that does not move with the draw, so behind a layered buffer it seldom applies); 1 for a whole step the device
-  runs on its own against its controller (a minimum running time kept inside the
-  device, as the parked heat pump's and the boiler's); 0 while it does not run.
+  the requested ratio while it follows its controller; in a pass in which the distribution circuit's draw changed, mostly
+  because its valve moved, while the buffer is held at its floor, the ratio that draws the heat the controller allows
+  (`PartLoadCommand.draw_budget_in_watt`, the heat for the rooms and for the water in the pipes; in a settled step and in a
+  forced pass the requested ratio. Agreed by the owner on 2026-12-27 for the `HeatDistribution` alone, as an exception to
+  the rule that a device runs what its controller requests. It needs a supply that does not move with the draw, so behind a
+  layered buffer it seldom applies); 1 for a whole step the device runs on its own against its controller (a minimum running
+  time kept inside the device, as the parked heat pump's and the boiler's); 0 while it does not run.
 - **Full load**: what the device does when it runs: its flow `m_full` at its supply temperature `T_sup`, its heat and
   its fuel or electricity by its own law.
 - **Target**: the store temperature at which the controller ends the charge; the controller publishes it.

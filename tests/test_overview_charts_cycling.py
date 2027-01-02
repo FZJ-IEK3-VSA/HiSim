@@ -146,7 +146,7 @@ def test_the_three_panels_say_what_they_show() -> None:
     axes = _panels(House.draw(House.results(), {"design_supply_temp_in_celsius": 40.0}))
     assert [ax.get_title() for ax in axes] == [
         "How long the heat pump runs",
-        "Emitters: return 7.0 K cooler, mean of the steps with flow",
+        "Emitters: circuit return 7.0 K cooler, mean of the steps with flow",
         "Battery: the charge moves by 56 % of the capacity a day on average",
     ]
     assert [_legend(ax) for ax in axes] == [
@@ -216,6 +216,7 @@ def test_the_emitters_show_only_flowing_water() -> None:
     assert flows[np.isfinite(flows)].tolist() == pytest.approx([0.25])
     assert (ax.get_xlim(), ax.get_ylim()) == ((27.0, 29.5), (34.0, 36.5))
     assert [text.get_text() for text in ax.texts] == ["5 K"]
+    assert "return" in ax.get_xlabel().lower() and "°C" in ax.get_xlabel()
     assert _legend(ax) == [], "without a design supply temperature in the run none is drawn"
 
 
@@ -231,7 +232,7 @@ def test_the_cells_hold_every_temperature_and_the_mean_flow() -> None:
     cells = panel.mean_flow_by_cell(np.array([25.0, 25.5, 26.0]), np.array([30.0, 30.5, 31.0, 31.5]))
     np.testing.assert_allclose(cells, [[0.2, np.nan], [np.nan, np.nan], [np.nan, 0.4]])
     cooling = replace(panel, inlet_in_celsius=np.array([20.0, 20.0, 20.0]), return_in_celsius=np.array([24.0, 25.0, 26.0]))
-    assert cooling.title == "Emitters: return 5.0 K warmer, mean of the steps with flow"
+    assert cooling.title == "Emitters: circuit return 5.0 K warmer, mean of the steps with flow"
 
 
 def test_the_battery_moves_by_the_range_of_each_day() -> None:

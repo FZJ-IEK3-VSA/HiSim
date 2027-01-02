@@ -59,7 +59,7 @@ components:
     class: hisim.components.random_numbers.RandomNumbers
     config:
       minimum: 0.0
-      maximum: 1.1
+      maximum: 110.0
       seed: 1
   ExampleController:
     class: hisim.components.controller_l1_example_controller.SimpleController

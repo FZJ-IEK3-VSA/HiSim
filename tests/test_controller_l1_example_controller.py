@@ -89,10 +89,10 @@ def test_the_heater_switches_at_the_two_levels_and_stays_in_between() -> None:
     )
     stsv, fakes = AllInputsRig.build(controller)
     published = []
-    for timestep, fill_level in enumerate((0.5, 0.39, 0.5, 0.98, 1.0, 0.5)):
+    for timestep, fill_level_in_percent in enumerate((50.0, 39.0, 50.0, 98.0, 100.0, 50.0)):
         controller.i_save_state()
         controller.i_restore_state()
-        outputs = AllInputsRig.step(controller, stsv, fakes, {SimpleController.StorageFillLevel: fill_level}, timestep=timestep)
+        outputs = AllInputsRig.step(controller, stsv, fakes, {SimpleController.StorageFillLevel: fill_level_in_percent}, timestep=timestep)
         published.append(outputs[SimpleController.GasHeaterPowerLevel])
 
     assert published == [0.0, 1.0, 1.0, 1.0, 0.0, 0.0]

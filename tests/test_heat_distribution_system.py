@@ -99,7 +99,6 @@ def simulate_hds_for_valve_command(
         emitter_design_load_in_watt=my_hds_controller_information.emitter_design_load_in_watt,
         emitter_design_supply_temperature_in_celsius=my_hds_controller_information.emitter_design_supply_temperature_in_celsius,
         emitter_design_return_temperature_in_celsius=my_hds_controller_information.emitter_design_return_temperature_in_celsius,
-        position_hot_water_storage_in_system=heat_distribution_system.PositionHotWaterStorageInSystemSetup.PARALLEL,
         absolute_conditioned_floor_area_in_m2=my_building_model_parameters.scaled_conditioned_floor_area_in_m2,
         heating_system=my_hds_controller_information.hds_controller_config.heating_system,
         cooling_enabled=True,

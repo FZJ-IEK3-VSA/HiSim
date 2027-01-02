@@ -6,11 +6,9 @@
 # directly, so it is the `space_heating` circuit end, owns the loop's pump and publishes MassFlowSpaceHeating. Its
 # sibling with the buffer inside is heating/air_source_heat_pump; there is no `with_buffer` parameter.
 #
-# † Who pumps the space-heating loop is today the enum position_hot_water_storage_in_system, set twice: on the heat
-# pump (NO_STORAGE, below) and on the SITE's HeatDistribution (NO_STORAGE_MASS_FLOW_FROM_HEAT_GENERATOR, which grows
-# its WaterMassFlowInput, heat_distribution_system.py:230-243). An import never patches a site field, so this
-# assembly cannot run beside the site's PARALLEL HeatDistribution yet: from hydronic stage D the HDS derives its
-# position from what the other end of its circuit publishes (D25), and the enum goes. Until then this file is design.
+# † Who pumps the space-heating loop is stated twice: on the heat pump (position_hot_water_storage_in_system NO_STORAGE,
+# below) and on the SITE's HeatDistribution (pumps_the_distribution_loop: false). An import never patches a site field,
+# so this assembly needs a site that states it. Until then this file is design.
 # † With NO_STORAGE the heat pump also needs SetHeatingTemperatureSH (more_advanced_heat_pump_hplib.py:932-948), and
 # ControllerSH has no buffer temperature to read; neither class declares default connections from
 # HeatDistributionController / HeatDistribution for these inputs yet. Beside it the heat pump needs the mandatory

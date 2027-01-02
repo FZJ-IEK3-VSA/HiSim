@@ -179,8 +179,7 @@ The union of components across the ten `*_building_sizer.py` setups adds ≈13 m
 `controller_l1_generic_ev_charge`, `gas_meter`, `fuel_meter`.
 
 Even the five buildable heating systems can only be built **without** PV, battery, EMS, buffer
-storage or DHW storage: the reference file runs with `position_hot_water_storage_in_system:
-NO_STORAGE_MASS_FLOW_FIX` and no DHW branch at all.
+storage or DHW storage: the reference file runs with `is_behind_buffer: false` and no DHW branch at all.
 
 ## 7. Endpoint surface
 

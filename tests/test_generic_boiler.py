@@ -294,7 +294,7 @@ class BoilerStep:
         config.pumps_space_heating_loop = not space_heating_flow_is_wired
         boiler = generic_boiler.GenericBoiler(parameters, config)
         channels = [
-            (boiler.control_signal_channel, lt.LoadTypes.ANY, lt.Units.PERCENT),
+            (boiler.control_signal_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             (boiler.operating_mode_channel, lt.LoadTypes.ANY, lt.Units.ANY),
             (boiler.temperature_delta_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
             (boiler.water_input_temperature_sh_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
@@ -302,7 +302,7 @@ class BoilerStep:
             (boiler.supply_temperature_set_for_dhw_in_celsius_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
             (boiler.dhw_part_load_command.requested_ratio_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             (boiler.space_heating_part_load_command.requested_ratio_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
-            (boiler.control_signal_for_space_heating_remainder_channel, lt.LoadTypes.ANY, lt.Units.PERCENT),
+            (boiler.control_signal_for_space_heating_remainder_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             (boiler.temperature_delta_for_space_heating_remainder_channel, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN),
             (boiler.is_modulating_channel, lt.LoadTypes.ANY, lt.Units.BINARY),
             (boiler.supply_temperature_set_for_sh_in_celsius_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
@@ -1029,7 +1029,7 @@ class BurnerSequence:
         parameters = SimulationParameters.one_day_only(2021, seconds_per_timestep)
         boiler = generic_boiler.GenericBoiler(parameters, config)
         channels = [
-            (boiler.control_signal_channel, lt.LoadTypes.ANY, lt.Units.PERCENT),
+            (boiler.control_signal_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             (boiler.operating_mode_channel, lt.LoadTypes.ANY, lt.Units.ANY),
             (boiler.temperature_delta_channel, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN),
             (boiler.water_input_temperature_sh_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
@@ -1037,7 +1037,7 @@ class BurnerSequence:
             (boiler.supply_temperature_set_for_dhw_in_celsius_channel, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS),
             (boiler.dhw_part_load_command.requested_ratio_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             (boiler.space_heating_part_load_command.requested_ratio_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
-            (boiler.control_signal_for_space_heating_remainder_channel, lt.LoadTypes.ANY, lt.Units.PERCENT),
+            (boiler.control_signal_for_space_heating_remainder_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             (boiler.temperature_delta_for_space_heating_remainder_channel, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN),
             (boiler.is_modulating_channel, lt.LoadTypes.ANY, lt.Units.BINARY),
         ]

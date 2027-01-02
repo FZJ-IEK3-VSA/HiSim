@@ -76,7 +76,7 @@ class SimpleController(ExplicitStateController[SimpleControllerState], L1Control
     cost_relevance = CostRelevance.FREE_OF_COST
 
     StorageFillLevel: str = "FillLevelPercent"
-    GasHeaterPowerPercent: str = "GasHeaterPowerLevel"
+    GasHeaterPowerLevel: str = "GasHeaterPowerLevel"
 
     FILL_LEVEL_LOW_THRESHOLD: float = 0.4
     FILL_LEVEL_HIGH_THRESHOLD: float = 0.99
@@ -116,10 +116,10 @@ class SimpleController(ExplicitStateController[SimpleControllerState], L1Control
         )
         self.gas_heater_power_channel: ComponentOutput = self.add_output(
             self.component_name,
-            SimpleController.GasHeaterPowerPercent,
+            SimpleController.GasHeaterPowerLevel,
             lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
-            output_description="Requested gas heater power level in percent (0 = off, 100 = full power).",
+            lt.Units.FRACTION,
+            output_description="The share of its greatest power the gas heater is to run at, from 0 (off) to 1.",
         )
 
     def i_prepare_simulation(self) -> None:

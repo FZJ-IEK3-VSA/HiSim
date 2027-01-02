@@ -561,7 +561,7 @@ class AirConditioner(cp.PhysicsComponent):
             self.component_name, self.TemperatureIndoorAir, LoadTypes.TEMPERATURE, Units.CELSIUS, True
         )
         self.modulating_power_signal_channel = self.add_input(
-            self.component_name, self.ModulatingPowerSignal, LoadTypes.ANY, Units.PERCENT, True
+            self.component_name, self.ModulatingPowerSignal, LoadTypes.ANY, Units.FRACTION, True
         )
 
         self.thermal_power_generation_channel = self.add_output(
@@ -996,7 +996,7 @@ class AirConditionerController(ExplicitStateController[AirConditionerControllerS
             self.component_name, self.HeatingSeason, LoadTypes.ANY, Units.BINARY, True
         )
         self.operation_modulating_signal_channel = self.add_output(
-            self.component_name, self.ModulatingPowerSignal, LoadTypes.ANY, Units.PERCENT,
+            self.component_name, self.ModulatingPowerSignal, LoadTypes.ANY, Units.FRACTION,
             output_description=(
                 "The share of its greatest power the air conditioner runs at, from -1 to 1: positive while it heats, negative "
                 "while it cools, 0 when off."

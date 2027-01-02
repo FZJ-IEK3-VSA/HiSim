@@ -287,7 +287,7 @@ class DistrictHeating(PhysicsComponent):
             self.component_name,
             DistrictHeating.DeltaTemperatureNeededForDHW,
             LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
+            Units.KELVIN,
             True,
         )
         self.supply_temperature_set_for_sh_channel: ComponentInput = self.add_input(
@@ -641,7 +641,7 @@ class DistrictHeating(PhysicsComponent):
     def _calculate_space_heating_outputs(
         self,
         water_mass_flow_rate_in_kg_per_s: float,
-        delta_temperature_needed_in_celsius: float,
+        delta_temperature_needed_in_kelvin: float,
         water_input_temperature_deg_c: float,
         available_load_in_w: float,
     ) -> "SpaceHeatingCircuit":
@@ -659,7 +659,7 @@ class DistrictHeating(PhysicsComponent):
         specific_heat_in_joule_per_kg_per_kelvin = hydronics.Water.SPECIFIC_HEAT_J_PER_KG_K
         thermal_power_delivered_in_w = hydronics.circuit_power_w(
             mass_flow_kg_per_s=water_mass_flow_rate_in_kg_per_s,
-            t_supply_c=water_input_temperature_deg_c + delta_temperature_needed_in_celsius,
+            t_supply_c=water_input_temperature_deg_c + delta_temperature_needed_in_kelvin,
             t_return_c=water_input_temperature_deg_c,
         )
         if thermal_power_delivered_in_w > available_load_in_w:
@@ -674,7 +674,7 @@ class DistrictHeating(PhysicsComponent):
                 t_return_c=water_input_temperature_deg_c,
             )
         else:
-            water_output_temperature_deg_c = water_input_temperature_deg_c + delta_temperature_needed_in_celsius
+            water_output_temperature_deg_c = water_input_temperature_deg_c + delta_temperature_needed_in_kelvin
 
         thermal_energy_delivered_in_watt_hour = (
             thermal_power_delivered_in_w
@@ -928,8 +928,8 @@ class DistrictHeatingController(L1ControllerComponent):
             self.component_name,
             self.DeltaTemperatureNeededForDHW,
             LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            output_description=f"here a description for {self.DeltaTemperatureNeededForDHW} will follow.",
+            Units.KELVIN,
+            output_description="The lift the hot water still needs to reach its set temperature, a temperature difference in K; 0 while no hot water is charged.",
         )
         self.supply_temperature_set_for_sh_in_celsius_channel: ComponentOutput = self.add_output(
             self.component_name, self.SupplyTemperatureSetForSHInCelsius, LoadTypes.TEMPERATURE, Units.CELSIUS,
@@ -1082,20 +1082,20 @@ class DistrictHeatingController(L1ControllerComponent):
             )
 
         # Determine which operating mode to use in dual-circuit system
-        delta_temperature_for_dhw_in_celsius = self.determine_operating_mode(
+        delta_temperature_for_dhw_in_kelvin = self.determine_operating_mode(
             stsv.get_input_value(self.heating_season_channel) > 0.5,
             water_temperature_input_from_heat_distibution_in_celsius,
             heating_flow_temperature_from_heat_distribution_in_celsius,
             water_temperature_input_from_warm_water_storage_in_celsius,
         )
-        stsv.set_output_value(self.delta_temperature_for_dhw_to_district_heating_channel, delta_temperature_for_dhw_in_celsius)
+        stsv.set_output_value(self.delta_temperature_for_dhw_to_district_heating_channel, delta_temperature_for_dhw_in_kelvin)
         stsv.set_output_value(
             self.supply_temperature_set_for_sh_in_celsius_channel, heating_flow_temperature_from_heat_distribution_in_celsius
         )
         if water_temperature_input_from_warm_water_storage_in_celsius is not None:
             stsv.set_output_value(
                 self.supply_temperature_set_for_dhw_in_celsius_channel,
-                water_temperature_input_from_warm_water_storage_in_celsius + delta_temperature_for_dhw_in_celsius,
+                water_temperature_input_from_warm_water_storage_in_celsius + delta_temperature_for_dhw_in_kelvin,
             )
         stsv.set_output_value(self.heating_mode_output_channel, self.controller_mode.value)
 

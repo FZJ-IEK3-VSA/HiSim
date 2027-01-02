@@ -238,7 +238,7 @@ class ElectricHeating(PhysicsComponent):
             self.component_name, ElectricHeating.HeatingMode, LoadTypes.ANY, Units.ANY, True
         )
         self.delta_temperature_for_dhw_channel: ComponentInput = self.add_input(
-            self.component_name, ElectricHeating.DeltaTemperatureNeededForDHW, LoadTypes.TEMPERATURE, Units.CELSIUS, True
+            self.component_name, ElectricHeating.DeltaTemperatureNeededForDHW, LoadTypes.TEMPERATURE, Units.KELVIN, True
         )
         self.space_heating_power_share_channel: ComponentInput = self.add_input(
             self.component_name, self.SpaceHeatingPowerShare, LoadTypes.ANY, Units.FRACTION, True
@@ -864,8 +864,8 @@ class ElectricHeatingController(ExplicitStateController[ElectricHeatingControlle
             self.component_name,
             self.DeltaTemperatureNeededForDHW,
             LoadTypes.TEMPERATURE,
-            Units.CELSIUS,
-            output_description=f"here a description for {self.DeltaTemperatureNeededForDHW} will follow.",
+            Units.KELVIN,
+            output_description="The lift the hot water still needs to reach its set temperature, a temperature difference in K; 0 while no hot water is charged.",
         )
         self.supply_temperature_set_for_dhw_in_celsius_channel: ComponentOutput = self.add_output(
             self.component_name,

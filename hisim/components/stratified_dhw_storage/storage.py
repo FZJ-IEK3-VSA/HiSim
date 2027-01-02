@@ -456,7 +456,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             self.component_name,
             self.StandbyTemperatureLoss,
             lt.LoadTypes.TEMPERATURE,
-            lt.Units.CELSIUS,
+            lt.Units.KELVIN,
             output_description="The standby heat loss of the step divided by the tank's total heat capacity, in kelvin.",
         )
         self.thermal_energy_in_storage_channel: ComponentOutput = self.add_output(

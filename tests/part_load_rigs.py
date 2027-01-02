@@ -184,7 +184,7 @@ class BoilerRig:
         parameters = Parameters.one_day(seconds_per_timestep, **extra)
         boiler = generic_boiler.GenericBoiler(my_simulation_parameters=parameters, config=config)
         names = {
-            "signal": (boiler.control_signal_channel, lt.LoadTypes.ANY, lt.Units.PERCENT),
+            "signal": (boiler.control_signal_channel, lt.LoadTypes.ANY, lt.Units.FRACTION),
             "is_modulating": (boiler.is_modulating_channel, lt.LoadTypes.ANY, lt.Units.BINARY),
             "mode": (boiler.operating_mode_channel, lt.LoadTypes.ANY, lt.Units.ANY),
             "lift_k": (boiler.temperature_delta_channel, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN),

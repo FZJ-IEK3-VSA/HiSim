@@ -122,7 +122,7 @@ class InputSampler:
         elif unit == lt.Units.BINARY:
             sampled = float(rng.choice([0, 1]))
         elif unit == lt.Units.PERCENT:
-            sampled = rng.uniform(20.0, 95.0) if "humidity" in field_lower else rng.uniform(0.0, 1.0)
+            sampled = rng.uniform(20.0, 95.0)
         elif unit == lt.Units.CELSIUS:
             if "average" in field_lower:
                 sampled = rng.uniform(-5.0, 18.0)

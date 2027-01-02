@@ -1979,7 +1979,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
             output_description="The tank's end-of-step temperature with the secondary charging circuit at 0 flow, °C; the end temperature itself without part load.",
         )
         self.temperature_loss_channel: ComponentOutput = self.add_output(
-            self.component_name, self.StandbyTemperatureLoss, lt.LoadTypes.TEMPERATURE, lt.Units.CELSIUS,
+            self.component_name, self.StandbyTemperatureLoss, lt.LoadTypes.TEMPERATURE, lt.Units.KELVIN,
             output_description="The standby heat loss of the step divided by the tank's heat capacity, in kelvin.",
         )
         self.thermal_energy_in_storage_channel: ComponentOutput = self.add_output(

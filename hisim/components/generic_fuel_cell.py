@@ -324,7 +324,7 @@ class FuelCell(cp.PhysicsComponent):
             self.component_name,
             FuelCell.CurrentEfficiency,
             lt.LoadTypes.ANY,
-            lt.Units.PERCENT,
+            lt.Units.FRACTION,
             output_description="Current efficiency based on the efficiency curve",
         )
 

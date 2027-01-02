@@ -12,6 +12,7 @@ import pandas as pd
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib as HeatPump
 from hisim.components.simple_water_storage import SimpleHotWaterStorage
+from hisim.contracts.energy_ratio import EnergyRatioName
 from hisim.contracts.kpi_names import BatteryKpiNames
 from hisim.contracts.kpi_structure import KpiTagEnumClass
 from hisim.contracts.setup_kind import SetupKind
@@ -436,19 +437,26 @@ class MonthlyCopChecks:
 
     @staticmethod
     def _judge_monthly_file(run: RunData, log: AuditLog, name: str, is_drawing: pd.Series) -> None:
-        """Judge the COP ``all_results_monthly.csv`` states for the months in which the heat pump draws electricity."""
-        column = run.monthly_columns.get((name, HeatPump.COP))
-        if run.monthly is None or column is None:
-            log.skip(Checks.COP_OF_MONTHLY_FILE, f"the run has no {RunData.MONTHLY_FILE} with a column {HeatPump.COP}", name)
+        """Judge what ``all_results_monthly.csv`` states as heat over electricity for the rooms and for the hot water.
+
+        A month in which the heat pump draws electricity must have at least one of the two, and each of them must be at
+        least 1. A month in which it heats only the hot water has no value for the rooms.
+        """
+        columns = [run.monthly_columns.get((name, purpose.value)) for purpose in (EnergyRatioName.SPACE_HEATING, EnergyRatioName.HOT_WATER)]
+        stated_columns = [column for column in columns if column is not None]
+        if run.monthly is None or not stated_columns:
+            log.skip(Checks.COP_OF_MONTHLY_FILE, f"the run has no {RunData.MONTHLY_FILE} with a column {EnergyRatioName.SPACE_HEATING.value}", name)
             return
-        stated = pd.Series(run.monthly[column].to_numpy(dtype=float), index=pd.DatetimeIndex(run.monthly.index).strftime("%Y-%m"))
+        lowest = run.monthly[stated_columns].astype(float).min(axis="columns")
+        stated = pd.Series(lowest.to_numpy(), index=pd.DatetimeIndex(run.monthly.index).strftime("%Y-%m"))
         months = [month for month in stated.index if is_drawing.get(month, False)]
         low = {month: round(float(stated[month]), 2) for month in months if not stated[month] >= 1.0}
         log.judge(
             Checks.COP_OF_MONTHLY_FILE, not low,
             Evidence(
-                f"{RunData.MONTHLY_FILE} states a COP of '{name}' below 1 for {len(low)} months, the lowest {min(low.values(), default=1.0):.2f}",
-                f"The column is a mean over all steps in which an idle step counts as 0: {low}", run.path(RunData.MONTHLY_FILE),
+                f"{RunData.MONTHLY_FILE} states less heat than electricity of '{name}', or nothing, in {len(low)} months; "
+                f"the lowest is {min(low.values(), default=1.0):.2f}",
+                f"Heat over electricity, the lower one of rooms and hot water: {low}", run.path(RunData.MONTHLY_FILE),
             ),
             name,
         )

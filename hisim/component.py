@@ -18,7 +18,7 @@ import os
 import typing
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Type, Union
+from typing import Any, Callable, ClassVar, Dict, List, Mapping, Optional, Sequence, Tuple, Type, Union
 
 import pandas as pd
 
@@ -37,6 +37,7 @@ from hisim.contracts.energy_ports import (
     MeteredExchange,
     StatisticTag,
 )
+from hisim.contracts.energy_ratio import EnergyRatio, EnergyRatioName
 from hisim.contracts.kpi_structure import KpiEntry, KpiSource
 from hisim.contracts.run_record import ComponentInputRecord, ComponentOutputRecord, ComponentRunRecord
 from hisim.preparation.store import PreparedSeriesStore
@@ -539,6 +540,22 @@ class Component:
             One exchange per carrier the component meters; the default, for a component that meters nothing, is empty.
         """
         return ()
+
+    def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:  # pylint: disable=unused-argument
+        """Say from which powers the efficiencies of this component over a month are formed; none for most components.
+
+        A component that publishes a COP or an efficiency declares that output ``OutputAggregation.NONE``, because a mean
+        of it counts the idle steps as 0, and returns here what it delivers and what it takes. The monthly result table gets
+        one column for each ratio. For example, an air conditioner returns its heat over its electricity while it heats and
+        while it cools. It is called once, after the run.
+
+        Args:
+            column: Returns the results of one of this component's outputs, indexed by time, by the output's field name.
+
+        Returns:
+            The powers by the name of the ratio.
+        """
+        return {}
 
     @classmethod
     def get_classname(cls):

@@ -7,7 +7,7 @@ over time. Two kinds of output get no line, carpet, single-day or monthly bar ch
   ``MinimumChargingPowerInWatt``, or a cooling output that is 0 in a house that is never cooled):
   its charts would be flat lines and equal bars;
 - an output that declares the aggregation ``NONE`` (:class:`~hisim.loadtypes.OutputAggregation`):
-  a controller mode, a timer that restarts at every switch, an angle of the sun. No monthly value
+  a controller mode, a timer that restarts at every switch, an angle of the sun, a COP. No monthly value
   of it means anything, and by the owner's decision of 2026-10-15 it gets no charts at all.
 
 The CSV and pickle exports are not affected: they always contain every output.

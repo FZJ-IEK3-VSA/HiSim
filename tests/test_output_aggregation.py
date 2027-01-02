@@ -275,6 +275,7 @@ def test_the_unused_components_declare_the_aggregation_their_unit_rule_gets_wron
             fuel_cell,
             {
                 generic_fuel_cell.FuelCell.FuelCellState: lt.OutputAggregation.NONE,
+                generic_fuel_cell.FuelCell.CurrentEfficiency: lt.OutputAggregation.NONE,
                 generic_fuel_cell.FuelCell.TotalEnergyProduced: lt.OutputAggregation.LAST,
                 generic_fuel_cell.FuelCell.NumberofCycles: lt.OutputAggregation.LAST,
                 generic_fuel_cell.FuelCell.TotalRampUpTime: lt.OutputAggregation.LAST,

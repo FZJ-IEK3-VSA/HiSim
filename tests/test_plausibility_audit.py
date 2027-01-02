@@ -160,8 +160,11 @@ class CleanHouse:
 
     @staticmethod
     def monthly() -> pd.DataFrame:
-        """Return ``all_results_monthly.csv`` of the house."""
-        return pd.DataFrame({f"{House.HEAT_PUMP} - COP [Any - -]": 4.0}, index=pd.date_range("2021-01-01", periods=12, freq="ME"))
+        """Return ``all_results_monthly.csv`` of the house; in January it heats no room and so has no factor for it."""
+        rooms = [np.nan] + [4.0] * 11
+        factors = {"PerformanceFactorSpaceHeating": rooms, "PerformanceFactorHotWater": 3.0, "PerformanceFactorCooling": np.nan}
+        columns = {f"{House.HEAT_PUMP} - {name} [Any - -]": value for name, value in factors.items()}
+        return pd.DataFrame(columns, index=pd.date_range("2021-01-01", periods=12, freq="ME"))
 
     @staticmethod
     def kpis() -> Dict[Tuple[str, str], Dict[str, Any]]:

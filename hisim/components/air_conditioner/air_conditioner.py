@@ -10,7 +10,7 @@ import math
 import numbers
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, ClassVar, Dict, List, NamedTuple, Optional, Sequence
+from typing import Any, Callable, ClassVar, Dict, List, NamedTuple, Optional, Sequence
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -22,9 +22,10 @@ from hisim.components.air_conditioner.refrigerant_cycle import RefrigerantCycle
 from hisim.config import AUTO, ComponentID, ConfigBase, DisplayConfig, Sizable, Size, SizingLaw, concrete, constructor, is_auto, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort
+from hisim.contracts.energy_ratio import EnergyRatio, EnergyRatioName
 from hisim.contracts.kpi_structure import KpiEntry, KpiTagEnumClass
 from hisim.explicit_state_controller import ExplicitStateController
-from hisim.loadtypes import AirConditionerType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, Units
+from hisim.loadtypes import AirConditionerType, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, OutputAggregation, Units
 from hisim.part_load import PartLoadCommand, PartLoadRule, StartOfStepPartLoadRule
 from hisim.simulationparameters import SimulationParameters
 from hisim.subcomponents.pi_thermostat import PiThermostatValve, PiValveSecantMemory
@@ -565,20 +566,13 @@ class AirConditioner(cp.PhysicsComponent):
         )
 
         self.thermal_power_generation_channel = self.add_output(
-            self.component_name,
-            self.ThermalPowerDelivered,
-            LoadTypes.HEATING,
-            Units.WATT,
-            output_description="Delivered thermal power",
+            self.component_name, self.ThermalPowerDelivered, LoadTypes.HEATING, Units.WATT, output_description="Delivered thermal power"
         )
         # The two directions of the signed heat above, each >= 0, which the building finds by their tags:
         # a port books one direction only. A cooling-only unit declares no heating tag or space-heating port.
         can_heat = bool(config.heating_points)
         self.heat_delivered_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
-            self.HeatDeliveredInWatt,
-            LoadTypes.HEATING,
-            Units.WATT,
+            self.component_name, self.HeatDeliveredInWatt, LoadTypes.HEATING, Units.WATT,
             output_description=(
                 f"Heat the device delivers to the building while it heats, in W, >= 0: {self.ThermalPowerDelivered} "
                 "in a step in which it is positive, else 0."
@@ -587,10 +581,7 @@ class AirConditioner(cp.PhysicsComponent):
             energy_port=EnergyPort(EnergyRole.PRODUCTION, EnergyBalanceCarrier.SPACE_HEATING_HEAT) if can_heat else None,
         )
         self.heat_drawn_for_cooling_channel: cp.ComponentOutput = self.add_output(
-            self.component_name,
-            self.HeatDrawnForCoolingInWatt,
-            LoadTypes.COOLING,
-            Units.WATT,
+            self.component_name, self.HeatDrawnForCoolingInWatt, LoadTypes.COOLING, Units.WATT,
             output_description=(
                 f"Heat the device takes out of the building while it cools, in W, >= 0: minus {self.ThermalPowerDelivered} "
                 "in a step in which that is negative, else 0. The building books it as the cooling it gives the device."
@@ -640,7 +631,8 @@ class AirConditioner(cp.PhysicsComponent):
         )
         self.eer_channel = self.add_output(
             self.component_name, self.Efficiency, LoadTypes.ANY, Units.ANY,
-            output_description="Efficiency of the step: heat taken from the room, or delivered to it, over the electricity; 0 when off."
+            output_description="Efficiency of the step: heat taken from the room, or delivered to it, over the electricity; 0 when off.",
+            aggregation=OutputAggregation.NONE,
         )
 
         self.minimum_cooling_power_share_channel: cp.ComponentOutput = self.add_output(
@@ -808,6 +800,15 @@ class AirConditioner(cp.PhysicsComponent):
         stsv.set_output_value(self.minimum_cooling_power_share_channel, self.minimum_cooling_power_share)
         stsv.set_output_value(self.minimum_heating_power_share_channel, self.minimum_heating_power_share)
         self.part_load_command.publish_actual_ratio(stsv, ratio if heat_in_watt != 0.0 else 0.0)
+
+    def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:
+        """Return the heat given to and taken out of the rooms, each with the electricity the device draws for it."""
+        for_cooling_in_watt = column(self.ElectricalPowerConsumptionForCoolingInWatt)
+        for_heating_in_watt = column(self.ElectricalPowerConsumption) - for_cooling_in_watt
+        return {
+            EnergyRatioName.SPACE_HEATING: EnergyRatio(column(self.HeatDeliveredInWatt), for_heating_in_watt),
+            EnergyRatioName.COOLING: EnergyRatio(column(self.HeatDrawnForCoolingInWatt), for_cooling_in_watt),
+        }
 
     def get_component_kpi_entries(
         self,

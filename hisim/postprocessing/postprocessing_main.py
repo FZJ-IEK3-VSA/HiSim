@@ -456,7 +456,8 @@ class PostProcessor:
         ``EXPORT_MONTHLY_RESULTS``, their monthly values into ``all_results_monthly.csv``; without it
         each output gets its own file, and with ``EXPORT_MONTHLY_RESULTS`` its own ``*_monthly.csv``.
         A monthly value is the month's sum, mean or last value, by the output's declared aggregation, and
-        empty for an output declaring ``NONE`` (``Simulator.get_std_results``).
+        empty for an output declaring ``NONE``. The efficiencies of the months, such as the heat over the electricity of a
+        heat pump, are columns of their own behind the outputs (``Simulator.get_std_results``).
 
         Args:
             ppdt: The finished run.

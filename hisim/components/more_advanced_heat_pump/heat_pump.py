@@ -16,7 +16,7 @@ the state it keeps between steps (:class:`MoreAdvancedHeatPumpHPLibState`).
 import math
 from dataclasses import dataclass, field
 from functools import partial
-from typing import ClassVar, Dict, List, Optional, Tuple, assert_never
+from typing import Callable, ClassVar, Dict, List, Optional, Tuple, assert_never
 
 import numpy as np
 import pandas as pd
@@ -37,6 +37,7 @@ from hisim.components.more_advanced_heat_pump.heat_pump_operation import (
     OperatingTrack,
     SpaceHeatingPowerRange,
 )
+from hisim.components.more_advanced_heat_pump.performance_factors import PerformanceFactors
 from hisim.components.more_advanced_heat_pump.refrigerant import HeatPumpRefrigerant, SpaceHeatingSupplyLimit
 from hisim.components.more_advanced_heat_pump.seasonal_cop import HeatingCompressor, ScopCalibration, StandardizedSeasonalCop
 from hisim.config import (
@@ -59,6 +60,7 @@ from hisim.config import (
 from hisim.contracts.compressor_running_time import CompressorRunningTime, HeatPumpMode
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag
+from hisim.contracts.energy_ratio import EnergyRatio, EnergyRatioName
 from hisim.contracts.kpi_structure import KpiEntry, KpiHelperClass, KpiTagEnumClass
 from hisim.loadtypes import DesignSupplyClass, EnergyBalanceCarrier, EnergyRole, InandOutputType, LoadTypes, OutputAggregation, StatisticRole, Units
 from hisim.part_load import PartLoadCommand
@@ -1227,9 +1229,11 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
                 "0 while not heating. A steady-state COP: it excludes the start-up loss that ElectricalInputPowerSH "
                 "and ElectricalInputPowerDHW carry (ElectricalInputPowerStartUpLoss)."
             ),
+            aggregation=OutputAggregation.NONE,
         )
         self.eer: ComponentOutput = self.add_output(
-            object_name=self.component_name, field_name=self.EER, load_type=LoadTypes.ANY, unit=Units.ANY, output_description="EER"
+            object_name=self.component_name, field_name=self.EER, load_type=LoadTypes.ANY, unit=Units.ANY,
+            output_description="EER of cooling: the heat drawn over the electricity of the compressor; 0 while not cooling.", aggregation=OutputAggregation.NONE,
         )
 
         self.heatpump_state: ComponentOutput = self.add_output(
@@ -1375,18 +1379,12 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         )
 
         self.thermal_energy_hp_space_heating_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ThermalEnergySH,
-            load_type=LoadTypes.HEATING,
-            unit=Units.WATT_HOUR,
+            object_name=self.component_name, field_name=self.ThermalEnergySH, load_type=LoadTypes.HEATING, unit=Units.WATT_HOUR,
             output_description=f"here a description for {self.ThermalEnergySH} will follow.",
         )
 
         self.electrical_energy_hp_space_heating_channel: ComponentOutput = self.add_output(
-            object_name=self.component_name,
-            field_name=self.ElectricalEnergySH,
-            load_type=LoadTypes.ELECTRICITY,
-            unit=Units.WATT_HOUR,
+            object_name=self.component_name, field_name=self.ElectricalEnergySH, load_type=LoadTypes.ELECTRICITY, unit=Units.WATT_HOUR,
             output_description=f"here a description for {self.ElectricalEnergySH} will follow.",
         )
 
@@ -3379,6 +3377,10 @@ class MoreAdvancedHeatPumpHPLib(PhysicsComponent):
         self.state.defrost = defrost_state
         self.state.defrost_events += defrost.events
         self.state.defrost_time_in_seconds += defrost.duration_in_seconds
+
+    def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:
+        """Return the heat and the electricity for the rooms, the hot water and the cooling (:class:`PerformanceFactors`)."""
+        return PerformanceFactors.energy_ratios(self, column)
 
     def get_component_kpi_entries(
         self,

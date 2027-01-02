@@ -82,12 +82,8 @@ class Checks:
         "pv_area_exceeds_single_slope", Family.SIZING, Severity.P1, "hisim-pv-sizing-plausible-c620"
     )
     BATTERY_CAPACITY: ClassVar[Check] = Check("battery_larger_than_its_law", Family.SIZING, Severity.P1)
-    BUFFER_U_VALUE: ClassVar[Check] = Check(
-        "buffer_high_u_value", Family.SIZING, Severity.P1, "hisim-audit-buffer-u-value-a2b3"
-    )
-    BUFFER_LOSS_SHARE: ClassVar[Check] = Check(
-        "buffer_standby_loss_high", Family.SIZING, Severity.P1, "hisim-audit-buffer-u-value-a2b3"
-    )
+    BUFFER_U_VALUE: ClassVar[Check] = Check("buffer_high_u_value", Family.SIZING, Severity.P1)
+    BUFFER_LOSS_SHARE: ClassVar[Check] = Check("buffer_standby_loss_high", Family.SIZING, Severity.P1)
     SPF_SPACE_HEATING: ClassVar[Check] = Check("hp_spf_sh_out_of_band", Family.SIZING, Severity.P1)
     SPF_HOT_WATER: ClassVar[Check] = Check("hp_spf_dhw_out_of_band", Family.SIZING, Severity.P1)
     GAS_BOILER_EFFICIENCY: ClassVar[Check] = Check("gas_boiler_efficiency_out_of_band", Family.SIZING, Severity.P1)

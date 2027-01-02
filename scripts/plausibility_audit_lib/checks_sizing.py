@@ -165,7 +165,7 @@ class DeviceSizeChecks:
         for name in buffers:
             u_value = float(run.config(name)["heat_transfer_coefficient_in_watt_per_m2_per_kelvin"])
             volume_in_liter = float(run.config(name)["volume_heating_water_storage_in_liter"])
-            # A tank below 105 l has more surface per litre, so a new one may have a larger U-value.
+            # A tank below about 107 l has more surface per litre, so a new one may have a larger U-value.
             largest = max(cls.LARGEST_BUFFER_U_VALUE, BufferHeatLoss.heat_transfer_coefficient_in_watt_per_m2_per_kelvin(volume_in_liter))
             log.judge(
                 Checks.BUFFER_U_VALUE, u_value <= largest,

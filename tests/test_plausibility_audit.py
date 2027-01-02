@@ -504,6 +504,17 @@ def test_standing_pipe_water_heat_with_zero_flow_does_not_trip_emitter_differenc
 
 
 @pytest.mark.base
+@pytest.mark.parametrize("u_value_in_watt_per_m2_per_kelvin, is_found", [(1.333, False), (2.0, True)])
+def test_a_small_buffer_may_lose_more_per_m2(u_value_in_watt_per_m2_per_kelvin: float, is_found: bool, tmp_path: Path) -> None:
+    """Catches the default of an 80 l buffer, 1.333 W/(m² K), reported as a fault, and a bad small one that passes."""
+    house = CleanHouse.build()
+    Faults.config("heating-Buffer", "volume_heating_water_storage_in_liter", 80.0)(house)
+    Faults.config("heating-Buffer", "heat_transfer_coefficient_in_watt_per_m2_per_kelvin", u_value_in_watt_per_m2_per_kelvin)(house)
+    found = [(finding.check_id, finding.bead) for finding in audit(house, tmp_path / "house").findings]
+    assert found == ([(Checks.BUFFER_U_VALUE.check_id, "")] if is_found else [])
+
+
+@pytest.mark.base
 def test_a_month_without_a_factor_does_not_hide_a_low_one(tmp_path: Path) -> None:
     """A month with electricity and no stated factor and one with a factor of 0.5 are both named."""
     house = CleanHouse.build()

@@ -36,10 +36,12 @@ class BufferHeatLoss:
     water of 65 °C in a room of 20 °C and divided "by 45 (Tstore = 65 °C, Tambient = 20 °C) to arrive at a value in W/K"
     (Communication 2014/C 207/03, point 4.9(a)).
 
-    Buffers of 400 to 1000 l on the market lose 69 to 99 % of the limit by their data sheets: Viessmann Vitocell 100-E 400 l 75 W
+    Usual buffers of 400 to 1000 l lose 69 to 99 % of the limit by their data sheets: Viessmann Vitocell 100-E 400 l 75 W
     and 750 l 94 W, Stiebel Eltron SBP 700 E 720 l 91 W, TWL EP 500 475 l 98 W, Solarbayer P8 480 l 109 W and 887 l 141 W.
+    The best insulated ones, label A, lose 47 to 48 %: Solarbayer SLS Plus 489 l 55 W, 801 l 64 W and 934 l 70 W.
     The limit is taken because the test leaves out the pipes connected in a house, which lose heat too. A buffer from before
-    2017 can lose more; its file states the value. The regulation ends at 2000 l; above, the formula is continued.
+    2017 can lose more; its file states the value. The regulation ends at 2000 l; above, the formula is continued and
+    is no upper bound any more: a tank of 4997 l on the market (Solarbayer SLS) loses 293 W, 9 % more than the formula gives.
     """
 
     LIMIT_AT_NO_VOLUME_IN_WATT: ClassVar[float] = 16.66

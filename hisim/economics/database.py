@@ -504,7 +504,7 @@ class CostDatabase:
     def earliest_device_year(self, country: str) -> Optional[int]:
         """Return the earliest `valid_from_year` of any device entry of the country, or None without data.
 
-        The price-basis-year policy uses it to find a covered year when the simulation year predates the data.
+        The price-basis-year policy uses it to find a covered year when a plan starts before the data.
         """
         years = [entry.valid_from_year for entry in self.devices.get(country, [])]
         return min(years) if years else None

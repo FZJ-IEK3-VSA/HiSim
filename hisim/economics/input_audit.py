@@ -121,8 +121,7 @@ def price_basis(row: ResolvedInputRow) -> str:
 class InputAuditReport:
     """The resolved-input audit: one row per cost subject, the price basis year, and the sources the run cited.
 
-    The price basis year is one decision for the whole evaluation; the database falls back to its earliest covered
-    year, with a warning, when it has no data for the simulated year (see `evaluator.effective_price_basis_year`).
+    The price basis year is one decision for the whole evaluation (see `evaluator.effective_price_basis_year`).
     Built by `audit.build_input_audit`, rendered to `cost_audit.csv` and the HTML report, and stored as
     `cost_audit.json`.
     """

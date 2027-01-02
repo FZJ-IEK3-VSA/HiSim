@@ -264,7 +264,8 @@ class EconomicParameters(JSONWizard):
     co2_price_scenario: str = "central"
     # CO2 damage cost for the macroeconomic perspective (UBA recommendation ~250 EUR/t, configurable).
     co2_damage_cost_in_euro_per_ton: float = 250.0
-    # Price basis year for database lookups; defaults to simulation year.
+    # Price basis year for database lookups; unset: a staged plan's plan_start_year when stated (otherwise a staged
+    # plan is refused), else 2026, the year of the reviewed cost rows, moved up to the earliest covered device year if later.
     price_basis_year: Optional[int] = None
     country: str = "DE"
     apply_subsidies: bool = True            # default for perspectives that don't override it

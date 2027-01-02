@@ -230,8 +230,8 @@ class TestTheRegister:
     def test_a_class_the_database_does_not_price_is_at_the_fallback_mid_life_and_says_so(self) -> None:
         """AT has no HYDROGEN_HEATER entry: 20 years, the engine's fallback, named in the note."""
         year, note = UnknownAge.installation_year(ComponentType.HYDROGEN_HEATER, "AT", 1975)
-        # AT's price basis year is 2025: 2025 - round(20 / 2) = 2015.
-        assert year == 2015
+        # 2026 - round(20 / 2) = 2016.
+        assert year == 2016
         assert "20 years, the engine's fallback: the cost database has no entry for HYDROGEN_HEATER" in note
 
     def test_a_priced_class_reads_its_service_life_from_the_database(self) -> None:
@@ -246,18 +246,12 @@ class TestTheRegister:
             UnknownAge.service_life(ComponentType.GAS_HEATER, 1990, "IE")
 
     def test_a_country_without_device_data_is_at_the_fallback_mid_life_and_says_so(self) -> None:
-        """FR has no ``devices_FR.json``: every class takes the fallback, and the note names the country.
-
-        The price basis year is the engine's for such a country, the simulation year, since
-        ``effective_price_basis_year`` has no earliest covered year to move to.
-        """
-        assert UnknownAge.service_life(ComponentType.GAS_HEATER, 2019, "FR") == (20.0, True)
-        assert UnknownAge.price_basis_year("FR") == 2019
+        """FR has no ``devices_FR.json``: every class takes the fallback, and the note names the country."""
+        assert UnknownAge.service_life(ComponentType.GAS_HEATER, 2026, "FR") == (20.0, True)
         year, note = UnknownAge.installation_year(ComponentType.GAS_HEATER, "FR", 1975)
-        # 2019 - round(20 / 2) = 2009.
-        assert year == 2009
+        # 2026 - round(20 / 2) = 2016.
+        assert year == 2016
         assert "20 years, the engine's fallback: the cost database has no device data for FR" in note
-        assert "the simulation year, as the engine takes it for a country without device data" in note
 
     def test_an_undated_envelope_element_is_at_mid_life(self) -> None:
         """hisim-ryw1: like an undated device, half its service life left, reported approximated.

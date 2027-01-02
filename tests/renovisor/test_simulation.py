@@ -9,9 +9,17 @@ import yaml
 
 from hisim.components.weather.calculation import WeatherSeriesInputs, WeatherSourceFiles, read_source_data, read_station_coordinates
 from hisim.components.weather.config import LocationEnum, WeatherConfig
+from hisim.contracts.cost_facts import ComponentCostFacts
+from hisim.economics.carriers import EnergyCarrier
+from hisim.economics.database import CostDatabase
+from hisim.economics.evaluator import EconomicEvaluator, EvaluationInputs, SubjectCostFacts
+from hisim.economics.facts import BillingDeterminants
+from hisim.economics.perspectives import InstallationContext, Perspective, SubsidyMode
 from hisim.energy_system.parameters_format import ParameterFileWriter, ParameterNormalisation
+from hisim.loadtypes import ComponentType, Units
+from hisim.renovisor.asset_age import UnknownAge
 from hisim.renovisor.constants import DesignTemperatures
-from hisim.renovisor.simulation import Period, SimulationSetup
+from hisim.renovisor.simulation import EconomicSetup, Period, SimulationSetup
 from hisim.renovisor.weather_regions import WeatherRegions
 from hisim.simulationparameters import SimulationParameters
 
@@ -124,3 +132,45 @@ class TestRenoVisorWeatherYearCompatibility:
         }
         explicit_frame = read_source_data(WeatherSeriesInputs(**explicit_kwargs, weather_year=SimulationSetup.WEATHER_YEAR))
         pd.testing.assert_frame_equal(explicit_frame, unset_frame, check_exact=True)
+
+
+@pytest.mark.base
+class TestGermanRenoVisorPricing:
+    """A German RenoVisor calculation (weather year 2019) is dated and priced at the 2026 rows."""
+
+    def test_german_renovisor_dates_and_prices_at_2026(self, tmp_path: Path) -> None:
+        """Both UnknownAge and the attached German EconomicParameters resolve to 2026, not 2024."""
+        parameters = SimulationSetup.parameters(period=Period.ONE_DAY_15MIN, output_directory=tmp_path, country="DE")
+        EconomicSetup.attach(parameters, "DE")
+        assert parameters.year == 2019
+        assert parameters.economic_parameters is not None
+        assert parameters.economic_parameters.price_basis_year is None
+
+        assert UnknownAge.price_basis_year("DE") == 2026
+        # DE GAS_HEATER@2026 has a 20-year service life (2024 was 18): 2026 - round(20 / 2) = 2016.
+        install_year, _note = UnknownAge.installation_year(ComponentType.GAS_HEATER, "DE", 1975)
+        assert install_year == 2016
+
+        inputs = EvaluationInputs(
+            simulation_year=parameters.year,
+            simulated_period_fraction=1.0,
+            cost_facts=[
+                SubjectCostFacts("HeatPump", ComponentCostFacts(asset_class=ComponentType.HEAT_PUMP, size=8.2, size_unit=Units.KILOWATT))
+            ],
+            billing=[BillingDeterminants(carrier=EnergyCarrier.ELECTRICITY, energy_bought_in_kwh=4000.0)],
+        )
+        perspective = Perspective(
+            id="greenfield_gross", installation_context=InstallationContext.GREENFIELD, subsidy_mode=SubsidyMode.none()
+        )
+        database = CostDatabase()
+        result_2026 = EconomicEvaluator(database, parameters.economic_parameters).evaluate(inputs, perspective)
+        result_2024 = EconomicEvaluator(
+            database, parameters.economic_parameters.__class__(country="DE", price_basis_year=2024)
+        ).evaluate(inputs, perspective)
+
+        assert result_2026.parameters.price_basis_year == 2026
+        assert result_2026.total_npv_in_euro.best_estimate != pytest.approx(result_2024.total_npv_in_euro.best_estimate)
+        # Electricity CO2 uses DE 2026 (0.344 kg/kWh), not DE 2024 (0.338 kg/kWh).
+        assert result_2026.lifecycle_co2_result.emission_factor_by_carrier_in_kg_per_kwh[
+            EnergyCarrier.ELECTRICITY.value
+        ] == pytest.approx(0.344, rel=1e-6)

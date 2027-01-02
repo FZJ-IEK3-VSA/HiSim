@@ -1105,3 +1105,49 @@ class TestUsefulHeat:
 
         inputs.port_energies = self._record(room_heat_in_kwh=4000.0)
         assert inputs.heat_cost_omits_hot_water()
+
+
+@pytest.mark.base
+class TestBridgeDefaultPriceBasisYear:
+    """The postprocessing bridge resolves an unstated price year to 2026 and respects a stated year."""
+
+    def test_compute_lifecycle_costs_defaults_to_2026_and_honours_stated_year(self, tmp_path: Path) -> None:
+        """A DE simulation of 2024 writes 2026 into both economic_inputs.json and lifecycle_costs.json; stated 2024 wins."""
+
+        class _HeatPumpComponent(NamedComponentSource):
+            """Minimal declared component so the bridge prices a real German device row."""
+
+            cost_relevance = CostRelevance.PRICED
+            component_name = "HeatPump"
+
+            def get_cost_facts(self) -> ComponentCostFacts:
+                """Return a 10 kW heat pump cost fact."""
+                return ComponentCostFacts(
+                    asset_class=loadtypes.ComponentType.HEAT_PUMP, size=10.0, size_unit=loadtypes.Units.KILOWATT
+                )
+
+        default_dir = tmp_path / "default"
+        stated_dir = tmp_path / "stated"
+        default_dir.mkdir()
+        stated_dir.mkdir()
+
+        default_params = _Parameters(str(default_dir))
+        default_params.economic_parameters = EconomicParameters(country="DE")
+        bridge.compute_lifecycle_costs([_Wrapper(_HeatPumpComponent())], [], pd.DataFrame(), default_params, port_energies=PortEnergies())
+
+        stated_params = _Parameters(str(stated_dir))
+        stated_params.economic_parameters = EconomicParameters(country="DE", price_basis_year=2024)
+        bridge.compute_lifecycle_costs([_Wrapper(_HeatPumpComponent())], [], pd.DataFrame(), stated_params, port_energies=PortEnergies())
+
+        default_extract = json.loads((default_dir / "economic_inputs.json").read_text(encoding="utf-8"))
+        default_costs = json.loads((default_dir / "lifecycle_costs.json").read_text(encoding="utf-8"))
+        stated_extract = json.loads((stated_dir / "economic_inputs.json").read_text(encoding="utf-8"))
+        stated_costs = json.loads((stated_dir / "lifecycle_costs.json").read_text(encoding="utf-8"))
+
+        assert default_extract["price_basis_year"] == 2026
+        assert default_costs["greenfield_gross"]["parameters"]["price_basis_year"] == 2026
+        assert stated_extract["price_basis_year"] == 2024
+        assert stated_costs["greenfield_gross"]["parameters"]["price_basis_year"] == 2024
+        assert default_costs["greenfield_gross"]["total_npv_in_euro"]["best_estimate"] != pytest.approx(
+            stated_costs["greenfield_gross"]["total_npv_in_euro"]
+        )

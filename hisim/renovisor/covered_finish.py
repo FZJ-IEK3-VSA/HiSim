@@ -98,7 +98,14 @@ class CoveredFinish:
     )
 
     @classmethod
-    def share_of(cls, measure_id: str, asset_class: ComponentType, country: str, database: CostDatabase) -> float:
+    def share_of(
+        cls,
+        measure_id: str,
+        asset_class: ComponentType,
+        country: str,
+        database: CostDatabase,
+        year: Optional[int] = None,
+    ) -> float:
         """Return what a finish adds to the insulation of its element, as a share of the finish's whole price.
 
         It is a share and no difference in euro, so that a price the request states for the finish keeps its level and
@@ -109,6 +116,7 @@ class CoveredFinish:
             asset_class: The cost class of the finish that is bought.
             country: The country code.
             database: The cost database.
+            year: Optional pre-resolved price basis year; derived for *country* and *database* when omitted.
 
         Returns:
             The share, 0 when the finish is no dearer than the one in the insulation's price.
@@ -117,12 +125,12 @@ class CoveredFinish:
             CostDataError: If the country has no row for one of the classes compared.
         """
         included = cls.INCLUDED[measure_id]
-        year = UnknownAge.price_basis_year(country)
-        bought, standard = (cls._price(database.get_device_entry(item, year, country)) for item in (asset_class, included.standard))
+        basis_year = UnknownAge.price_basis_year(country, database) if year is None else year
+        bought, standard = (cls._price(database.get_device_entry(item, basis_year, country)) for item in (asset_class, included.standard))
         extra = bought - standard
         if included.same_job_with_new_finish is not None and included.same_job_with_old_finish is not None:
-            extra += cls._price(database.get_device_entry(included.same_job_with_new_finish, year, country))
-            extra -= cls._price(database.get_device_entry(included.same_job_with_old_finish, year, country))
+            extra += cls._price(database.get_device_entry(included.same_job_with_new_finish, basis_year, country))
+            extra -= cls._price(database.get_device_entry(included.same_job_with_old_finish, basis_year, country))
         return max(0.0, extra) / bought
 
     @classmethod
@@ -166,6 +174,7 @@ class CoveredFinish:
             The subjects of *finishes*, in their order.
         """
         layers = {item.subject: item.facts for item in insulation}
+        year = UnknownAge.price_basis_year(country, database)
         result: List[SubjectCostFacts] = []
         for item in finishes:
             included = cls.INCLUDED.get(item.subject)
@@ -173,7 +182,7 @@ class CoveredFinish:
             if included is None or layer is None or item.facts.is_unpriced():
                 result.append(item)
                 continue
-            facts, note = cls._priced(item, included, layer, country, database)
+            facts, note = cls._priced(item, included, layer, country, database, year)
             result.append(SubjectCostFacts(subject=item.subject, facts=facts))
             notes[item.subject] = "; ".join(text for text in (notes.get(item.subject), note) if text)
         return result
@@ -203,7 +212,7 @@ class CoveredFinish:
             included.insulation_measure_id: subject
             for finish, included in cls.INCLUDED.items() for subject in (finish, f"{CostPart.EXISTING_PREFIX}{finish}") if subject in with_upkeep
         }
-        year = UnknownAge.price_basis_year(country)
+        year = UnknownAge.price_basis_year(country, database)
         result: List[SubjectCostFacts] = []
         for item in insulation:
             finish = finish_on.get(item.subject)
@@ -221,7 +230,13 @@ class CoveredFinish:
 
     @classmethod
     def _priced(
-        cls, item: SubjectCostFacts, included: IncludedFinish, layer: ComponentCostFacts, country: str, database: CostDatabase
+        cls,
+        item: SubjectCostFacts,
+        included: IncludedFinish,
+        layer: ComponentCostFacts,
+        country: str,
+        database: CostDatabase,
+        year: int,
     ) -> Tuple[ComponentCostFacts, str]:
         """Return one finish's facts beside its element's insulation *layer*, and the sentence on its price."""
         names = {"insulation": included.insulation_measure_id, "what": included.what}
@@ -231,10 +246,10 @@ class CoveredFinish:
             return item.facts, cls.REQUEST_PRICE_NOTE.format(**names)
         if not database.has_device_entry(item.facts.asset_class, country):
             return item.facts, cls.NO_COMPARISON_NOTE.format(**names)
-        share = cls.share_of(item.subject, item.facts.asset_class, country, database)
+        share = cls.share_of(item.subject, item.facts.asset_class, country, database, year=year)
         stated = item.facts.investment_cost_override_in_euro
         whole_in_euro_per_m2 = (
-            cls._price(database.get_device_entry(item.facts.asset_class, UnknownAge.price_basis_year(country), country))
+            cls._price(database.get_device_entry(item.facts.asset_class, year, country))
             if stated is None else stated.best_estimate / item.facts.size
         )
         note = cls.SHARE_NOTE.format(extra=round(share * whole_in_euro_per_m2, 2), whole=round(whole_in_euro_per_m2, 2), **names)

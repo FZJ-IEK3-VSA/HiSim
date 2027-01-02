@@ -2,7 +2,6 @@
 
 import pytest
 
-from hisim.economics.database import CostDatabase
 from hisim.economics.facts import InstallationYearOrigin
 from hisim.loadtypes import ComponentType
 from hisim.renovisor.asset_age import UnknownAge
@@ -18,9 +17,9 @@ def test_a_dutch_request_dates_its_boiler_by_the_dutch_row() -> None:
 
     register = _translated(document).economic_context.existing_assets
 
-    basis_year = UnknownAge.price_basis_year("NL")
-    row = CostDatabase().get_device_entry(ComponentType.GAS_HEATER, basis_year, "NL")
+    assert UnknownAge.price_basis_year("NL") == 2026
     boiler = register.find(ComponentType.GAS_HEATER)
-    assert row is not None and boiler is not None
-    assert boiler.installation_year == basis_year - round(row.service_life_in_years / 2)
+    assert boiler is not None
+    # NL GAS_HEATER@2026 has a 16-year service life: 2026 - round(16 / 2) = 2018.
+    assert boiler.installation_year == 2018
     assert boiler.installation_year_origin is InstallationYearOrigin.MID_LIFE_DEFAULT

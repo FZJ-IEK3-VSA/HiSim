@@ -76,9 +76,8 @@ def build_input_audit(
 
     Args:
         inputs: The declared facts, normally from `economic_inputs.json`.
-        database: The cost database to resolve against; the price basis year comes from it and
-            `inputs.simulation_year`.
-        parameters: Economic parameters, for the country and an explicit price basis year.
+        database: The cost database to resolve against.
+        parameters: Economic parameters, for the country and the price basis year.
         result: One evaluated perspective, supplying gross investment and subsidy decisions per subject. Without it the
             audit has origins, prices and flags but no amounts.
 
@@ -86,7 +85,7 @@ def build_input_audit(
         An `InputAuditReport` with the price basis year, one row per declared subject and the source registry
             entries the evaluation cited.
     """
-    year = effective_price_basis_year(parameters, database, inputs.simulation_year)
+    year = effective_price_basis_year(parameters, database)
     decisions_by_subject = (
         {decision.measure_subject: decision for decision in result.subsidy_decisions} if result else {}
     )

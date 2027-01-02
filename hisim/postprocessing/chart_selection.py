@@ -94,8 +94,9 @@ class OutputWithoutCharts:
 class ChartSelection:
     """The outputs of one run that get charts, and those that do not.
 
-    Built once per run from the result table (:meth:`of_results`); the line, carpet, single-day
-    and monthly bar charts all draw :attr:`charted_outputs` and nothing else.
+    Built once per run from the result table (:meth:`of_results`); the line, carpet and single-day
+    charts draw all of :attr:`charted_outputs`, and the monthly bar charts those of them that have a
+    monthly value.
     """
 
     def __init__(

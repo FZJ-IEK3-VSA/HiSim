@@ -181,7 +181,7 @@ These classes inherit from `Component` (`component.py`) and live in the `hisim/c
 - Heat supply: `GenericHeatPump` (`generic_heat_pump.py`) and `MoreAdvancedHeatPumpHPLib` (`more_advanced_heat_pump/heat_pump.py`), `GenericBoiler` for gas, oil, pellets, wood chips and hydrogen (`generic_boiler/boiler.py`), `DistrictHeating` (`generic_district_heating.py`), `ElectricHeating` (`generic_electric_heating.py`), `SolarThermalSystem` (`solar_thermal_system/solar_thermal_system.py`)
 - Storages: `SimpleWaterStorage` for hot water and buffer tanks (`simple_water_storage.py`), `Battery` (`advanced_battery_bslib/battery.py`), `HydrogenStorage` (`generic_electrolyzer_and_h2_storage.py`)
 - Mobility: `CarDriving` for where a household's car is and how far it drives (`generic_car/driving.py`), `Car` (`generic_car/car.py`), `L1Controller` for charging the car's battery (`controller_l1_generic_ev_charge.py`)
-- Meters and controllers: `ElectricityMeter` (`electricity_meter.py`), `GasMeter` (`gas_meter.py`), `FuelMeter` (`fuel_meter.py`), `HeatingMeter` (`heating_meter.py`); `GenericHeatPumpController` (`generic_heat_pump.py`), `L2GenericEnergyManagementSystem` (`controller_l2_energy_management_system.py`)
+- Meters and controllers: `ElectricityMeter` (`electricity_meter.py`), `GasMeter` (`gas_meter.py`), `FuelMeter` (`fuel_meter.py`), `HeatingMeter` (`heating_meter.py`); `GenericHeatPumpController` (`generic_heat_pump.py`), `L2GenericEnergyManagementSystem` (`controller_l2_energy_management_system/`)
 
 `hisim energy-system describe <full.class.Name>` prints what any of them can be configured with, and the [components page of the documentation](https://household-infrastructure-simulator.readthedocs.io/en/latest/components.html) lists all of them.
 

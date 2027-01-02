@@ -1,14 +1,16 @@
 """The monthly efficiencies of the devices: the energy delivered over the energy used, never a mean of the steps.
 
-Every device that publishes an efficiency of the step (a COP, an EER, the efficiency of a converter) declares it without
-an aggregate and names the powers its monthly value is formed from (:meth:`hisim.component.Component.energy_ratios`).
+Every device that publishes an efficiency of the step (a COP, an EER, the efficiency of a converter) declares it
+``RATIO`` and names the powers its monthly value is formed from (:meth:`hisim.component.Component.energy_ratios`).
 """
 
 from __future__ import annotations
 
+import dataclasses
 from types import SimpleNamespace
-from typing import Any, Dict, List, NamedTuple
+from typing import Any, ClassVar, Dict, List, NamedTuple, Tuple, cast
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -18,11 +20,11 @@ from hisim.components.generic_electrolyzer_and_h2_storage import AdvancedElectro
 from hisim.components.generic_electrolyzer_h2 import Electrolyzer
 from hisim.components.generic_fuel_cell import FuelCell, FuelCellConfig
 from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
-from hisim.components.more_advanced_heat_pump.performance_factors import PerformanceFactors
 from hisim.contracts.energy_ratio import EnergyRatio, EnergyRatioName
 from hisim.physics_constants import PhysicsConfig
 from hisim.simulationparameters import SimulationParameters
 from hisim.simulator import Simulator
+from tests.component_sweep import ComponentSweep
 from tests.test_air_conditioner import Units as AirConditionerUnits
 from tests.test_generic_electrolyzer_h2 import _build_config
 from tests.test_heat_pump_flow_booking import SingleStep
@@ -52,6 +54,8 @@ class Case(NamedTuple):
 
 class Cases:
     """One case for each kind of device with an efficiency output."""
+
+    NAMES: ClassVar[Tuple[str, ...]] = ("heat pump", "air conditioner", "fuel cell", "electrolyzer", "electrolyzer with storage")
 
     #: A hydrogen flow that carries 1000 W by the lower heating value, in kg/s.
     HYDROGEN_OF_1000_WATT = (
@@ -111,54 +115,81 @@ class Cases:
                 hp.ElectricalInputPowerDHW: [0.0, 0.0, 1000.0, 0.0, 1000.0],
                 hp.ElectricalInputPowerForCooling: [0.0, 0.0, 0.0, 600.0, 400.0],
                 hp.ElectricalInputPowerHeatingRod: [500.0, 0.0, 2000.0, 0.0, 0.0],
+                # counts for none of the three
+                hp.ElectricalInputPowerBrinePump: [300.0, 300.0, 300.0, 300.0, 300.0],
             },
             {EnergyRatioName.SPACE_HEATING: 2.5, EnergyRatioName.HOT_WATER: 2.0, EnergyRatioName.COOLING: 4.0},
         )
 
 
-@pytest.mark.parametrize("name", ["heat pump", "air conditioner", "fuel cell", "electrolyzer", "electrolyzer with storage"])
+@pytest.mark.parametrize("name", Cases.NAMES)
 def test_a_month_has_the_delivered_over_the_used_energy_and_no_mean_of_the_steps(name: str) -> None:
     """January has the ratio of the energies, February, in which the device stands still, has no value instead of 0."""
     case = Cases.build(name)
     stub: Any = SimpleNamespace(all_outputs=case.device.outputs, wrapped_components=[SimpleNamespace(my_component=case.device)])
 
     results = case.results()
-    efficiencies = [output.get_pretty_name() for output in case.device.outputs if output.field_name in case.step_efficiencies]
+    efficiencies = [output.get_pretty_name() for output in case.device.outputs if output.aggregation is lt.OutputAggregation.RATIO]
     results.loc[results.index[:3], efficiencies] = 4.0
     run_totals, monthly = Simulator.get_std_results(stub, results)
 
     headers = {ratio: f"{case.device.component_name} - {ratio.value} [Any - -]" for ratio in case.expected}
-    assert list(monthly.columns) == [*results.columns, *monthly.columns[len(results.columns):]]
-    assert set(monthly.columns[len(results.columns):]) == set(headers.values())
+    assert list(monthly.columns[:len(results.columns)]) == list(results.columns)
+    assert sorted(monthly.columns[len(results.columns):]) == sorted(headers.values())
     for ratio, header in headers.items():
         assert monthly[header].iloc[0] == pytest.approx(case.expected[ratio])
         assert pd.isna(monthly[header].iloc[1])
-    assert len(efficiencies) == len(case.step_efficiencies)
+    assert efficiencies == [f"{case.device.component_name} - {name} [Any - -]" for name in case.step_efficiencies]
     assert monthly[efficiencies].isna().all(axis=None) and run_totals[efficiencies].isna().all(axis=None)
 
 
 def test_a_ratio_weighs_each_step_by_its_energy() -> None:
-    """4000 W for 1000 W and 1000 W for 500 W give 3.33 together, while the mean of 4, 2 and the idle hours is near 0."""
-    index = pd.date_range("2021-01-31 22:00", periods=4, freq="h")
+    """4000 W for 1000 W and 1000 W for 500 W give 3.33 together, while the mean of 4, 2 and the two idle hours is 1.5."""
+    index = pd.date_range("2021-01-31 20:00", periods=4, freq="h")
     ratio = EnergyRatio(pd.Series([4000.0, 1000.0, 0.0, 0.0], index), pd.Series([1000.0, 500.0, 0.0, 0.0], index)).by_month()
-    assert ratio.iloc[0] == pytest.approx(10.0 / 3.0)
-    assert len(ratio) == 2 and pd.isna(ratio.iloc[1])
+    assert list(ratio) == pytest.approx([10.0 / 3.0])
 
 
-def test_a_component_without_an_efficiency_adds_no_column() -> None:
-    """A component that declares nothing leaves the monthly table as it is."""
-    device = Cases.build("fuel cell").device
-    silent: Any = SimpleNamespace(component_name="Silent", energy_ratios=lambda column: cp.Component.energy_ratios(device, column))
-    assert not Simulator.get_monthly_energy_ratios(pd.DataFrame(), [], [silent])
+@pytest.mark.parametrize(
+    "delivered_in_watt, used_in_watt, expected",
+    [(0.0, 50.0, 0.0), (0.0, 0.0, np.nan), (3000.0, 0.0, np.nan), (-500.0, 200.0, np.nan)],
+    ids=["stands by", "stands still", "cools without a compressor", "only defrosts"],
+)
+def test_a_month_without_an_efficiency_is_empty(delivered_in_watt: float, used_in_watt: float, expected: float) -> None:
+    """Standby is an efficiency of 0; without electricity, or with more heat drawn back than delivered, there is none."""
+    index = pd.date_range("2021-01-01", periods=2, freq="h")
+    ratio = EnergyRatio(pd.Series(delivered_in_watt, index), pd.Series(used_in_watt, index)).by_month()
+    assert list(ratio) == pytest.approx([expected], nan_ok=True)
+
+
+def test_the_factors_of_a_heat_pump_are_its_seasonal_kpis() -> None:
+    """A run of one month with heating, a defrost, the rod, hot water and cooling has the same figures in its KPIs."""
+    case = Cases.heat_pump()
+    kpis: Dict[str, Any] = {entry.name: entry.value for entry in case.device.get_component_kpi_entries(case.device.outputs, case.results())}
+    assert kpis["Seasonal performance factor of SH heat pump"] == pytest.approx(case.expected[EnergyRatioName.SPACE_HEATING])
+    assert kpis["Seasonal energy efficiency ratio of SH heat pump"] == pytest.approx(case.expected[EnergyRatioName.COOLING])
+    hot_water = kpis["Heating output energy of DHW heat pump"] / kpis["DHW heat pump total electricity consumption"]
+    assert hot_water == pytest.approx(case.expected[EnergyRatioName.HOT_WATER])
+
+
+def test_every_component_with_a_ratio_output_names_its_powers() -> None:
+    """Catches a new device whose efficiency is ``RATIO`` but whose month stays empty, and powers named beside a mean."""
+    built = ComponentSweep.built_components(SimulationParameters.one_day_only(2021, 3600))
+    with_ratio_output = {
+        entry.component_class for entry in built if any(output.aggregation is lt.OutputAggregation.RATIO for output in entry.component.outputs)
+    }
+    naming_powers = {entry.component_class for entry in built if entry.component_class.energy_ratios is not cp.Component.energy_ratios}
+    assert with_ratio_output == naming_powers
+    assert {type(Cases.build(name).device) for name in Cases.NAMES} == with_ratio_output
 
 
 def test_a_heat_pump_without_hot_water_has_no_factor_for_it() -> None:
     """A heat pump that heats only the rooms publishes no hot-water outputs, so nothing of them may be read."""
-    case = Cases.heat_pump()
-    results = {output.field_name: case.results().iloc[:, position] for position, output in enumerate(case.device.outputs)}
-    rooms_only: Any = SimpleNamespace(**{**vars(MoreAdvancedHeatPumpHPLib), "with_domestic_hot_water_preparation": False})
-    ratios = PerformanceFactors.energy_ratios(rooms_only, results.__getitem__)
-    assert set(ratios) == {EnergyRatioName.SPACE_HEATING, EnergyRatioName.COOLING}
+    config = dataclasses.replace(cast(Any, SingleStep.heat_pump().config), with_domestic_hot_water_preparation=False)
+    device = MoreAdvancedHeatPumpHPLib(SimulationParameters.one_day_only(2021, 3600), config)
+    results = {output.field_name: pd.Series([500.0]) for output in device.outputs}
+    assert MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW not in results
+    assert set(device.energy_ratios(results.__getitem__)) == {EnergyRatioName.SPACE_HEATING, EnergyRatioName.COOLING}
 
 
 def test_a_unit_that_only_cools_has_no_factor_for_heating() -> None:

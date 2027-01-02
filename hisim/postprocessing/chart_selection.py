@@ -10,8 +10,8 @@ over time. Two kinds of output get no line, carpet, single-day or monthly bar ch
   a controller mode, a timer that restarts at every switch, an angle of the sun. No monthly value
   of it means anything, and by the owner's decision of 2026-10-15 it gets no charts at all.
 
-An output that declares ``RATIO``, such as a COP, gets all of them but the monthly bar chart, since it has no
-monthly value.
+An output that declares ``RATIO``, such as a COP, gets no monthly bar chart, since it has no monthly value, but the
+others, unless it never changes.
 
 The CSV and pickle exports are not affected: they always contain every output.
 """

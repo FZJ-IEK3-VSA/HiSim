@@ -328,7 +328,7 @@ class BarChart(Chart, ChartFontsAndSize):
     or its value at the end of the month. Example: PV electricity in W is drawn as "Power, monthly
     mean [kW]", PV energy in Wh as "Energy, monthly sum [MWh]", a running total in Wh as "Energy,
     end of month [MWh]". An output that is zero in every month is drawn with a note saying so
-    instead of an empty axis. Outputs declared ``NONE`` get no bar chart at all.
+    instead of an empty axis. Outputs declared ``NONE`` or ``RATIO`` get no bar chart at all.
     """
 
     #: The words of the y axis label for each aggregation a bar chart is drawn for.
@@ -379,7 +379,7 @@ class BarChart(Chart, ChartFontsAndSize):
                 derived from ``units`` as for an output that declares none when not given.
 
         Raises:
-            ValueError: If ``aggregation`` is ``NONE``: such an output has no monthly values.
+            ValueError: If ``aggregation`` is ``NONE`` or ``RATIO``: such an output has no monthly values.
         """
         super().__init__(
             output=output,

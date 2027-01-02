@@ -320,7 +320,7 @@ class OutputAggregation(str, enum.Enum):
       stands still, so its mean says nothing, and it has no monthly value or run total either. The monthly
       table has the ratio of the energies instead, in a column of its own
       (:meth:`hisim.component.Component.energy_ratios`). The values of the steps do mean something, so
-      such an output gets every chart but the monthly bars.
+      such an output gets the charts of its steps, unless it never changes, but no monthly bars.
 
     The KPIs do not read these aggregations; they are computed from the time series.
     """

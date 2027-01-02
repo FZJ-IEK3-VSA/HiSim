@@ -147,9 +147,21 @@ def test_the_performance_factor_weights_the_hours_by_energy() -> None:
     second_hour = results.index == "2021-01-01 01:00"
     results[f"{House.HEAT_PUMP}ThermalOutputPowerSH [Heating - W]"] = np.where(second_hour, 1000.0, 9000.0) * january_1
     results[f"{House.HEAT_PUMP}ElectricalInputPowerSH [Electricity - W]"] = np.where(second_hour, 200.0, 3000.0) * january_1
+    results[f"{House.HEAT_PUMP}ThermalPowerDrawnForCooling [Cooling - W]"] = 0.0
     heat = MonthlyHeat.from_results(results, 1.0, HeatPumpUse.from_results(results)[0])
     assert heat is not None
     np.testing.assert_allclose(heat.performance_factors["Rooms"], [10.0 / 3.2, np.nan])
+
+
+def test_a_month_of_mere_defrosts_has_no_performance_factor() -> None:
+    """A heat pump that gives the rooms no heat but defrosts with heat from their circuit gets a gap in the line, not a point below 0."""
+    results = House.results()
+    february = results.index >= "2021-02-01"
+    results.loc[february, f"{House.HEAT_PUMP}ThermalOutputPowerSH [Heating - W]"] = -500.0
+    results.loc[february, f"{House.HEAT_PUMP}ThermalPowerDrawnForCooling [Cooling - W]"] = 0.0
+    heat = MonthlyHeat.from_results(results, 1.0, HeatPumpUse.from_results(results)[0])
+    assert heat is not None
+    np.testing.assert_allclose(heat.performance_factors["Rooms"], [65.0 / 18.0, np.nan])
 
 
 def test_only_what_the_house_has_is_drawn() -> None:

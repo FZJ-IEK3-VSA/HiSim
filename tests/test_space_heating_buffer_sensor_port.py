@@ -23,6 +23,7 @@ from hisim.components.generic_boiler import GenericBoilerController
 from hisim.components.generic_chp.controller import L1CHPController
 from hisim.components.more_advanced_heat_pump.controller_space_heating import MoreAdvancedHeatPumpHPLibControllerSpaceHeating
 from hisim.components.simple_water_storage import SimpleHotWaterStorage, SimpleHotWaterStorageConfig
+from hisim.config.context import SizingContext
 from tests.part_load_rigs import AllInputsRig, Parameters
 
 
@@ -54,7 +55,7 @@ class SensorRig:
             SimpleHotWaterStorageConfig.preset_buffer("Buffer"),
             volume_heating_water_storage_in_liter=cls.VOLUME_IN_LITER,
             installation_location=lt.InstallationLocation.UNHEATED_SPACE,
-        )
+        ).resolve(SizingContext())
         buffer = SimpleHotWaterStorage(Parameters.one_day(seconds_per_timestep), config)
         return AllInputsRig.step_once(buffer, cls.INPUTS)
 

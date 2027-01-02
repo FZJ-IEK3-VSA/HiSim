@@ -12,6 +12,8 @@ from typing import Any, ClassVar, Dict, List, Mapping, Optional, Tuple
 import pandas as pd
 
 from hisim.components.building import Building
+from hisim.components.simple_water_storage import SimpleHotWaterStorage, SimpleHotWaterStorageConfig
+from hisim.components.stratified_hot_water_storage import StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
 from hisim.contracts.cost_errors import CostDataError
 from hisim.economics.exports import ExportFileNames
 from hisim.economics.results import EvaluationMatrix
@@ -203,6 +205,14 @@ class RunData:
     def balance_components(self, class_name: str) -> List[Dict[str, Any]]:
         """Return the balance entries of the components of one class."""
         return [entry for entry in (self.balance or {}).get("components", []) if entry["class"] == class_name]
+
+    def buffers(self) -> List[str]:
+        """Return the names of the realized space-heating buffers, mixed and layered."""
+        return [name for config in (SimpleHotWaterStorageConfig, StratifiedHotWaterStorageConfig) for name in self.components_of(config.MAIN_CLASS)]
+
+    def balanced_buffers(self) -> List[Dict[str, Any]]:
+        """Return the balance entries of the space-heating buffers, mixed and layered."""
+        return [entry for buffer in (SimpleHotWaterStorage, StratifiedHotWaterStorage) for entry in self.balance_components(buffer.__name__)]
 
     def space_heat_of_buildings_in_kilowatt_hour(self) -> Dict[str, float]:
         """Return the space heat each building got over the run, in kWh, by its name; 0 for one that nothing heats."""

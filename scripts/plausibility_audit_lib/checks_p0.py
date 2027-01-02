@@ -11,7 +11,6 @@ import pandas as pd
 
 from hisim.components.advanced_battery_bslib import Battery
 from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib as HeatPump
-from hisim.components.simple_water_storage import SimpleHotWaterStorage
 from hisim.contracts.energy_ratio import EnergyRatioName
 from hisim.contracts.kpi_names import BatteryKpiNames
 from hisim.contracts.kpi_structure import KpiTagEnumClass
@@ -262,7 +261,7 @@ class ConsistencyChecks:
     def _judge_buffer_loss(cls, run: RunData, log: AuditLog) -> None:
         """Judge that each buffer's standby-loss KPI is the loss the energy balance books for it."""
         kpis = {component: value for (_, component), value in run.kpi("Standby heat loss of Hot water storage").items()}
-        buffers = {entry["component"]: entry for entry in run.balance_components(SimpleHotWaterStorage.__name__)}
+        buffers = {entry["component"]: entry for entry in run.balanced_buffers()}
         if not set(kpis) & set(buffers):
             log.skip(Checks.BUFFER_LOSS, "no space-heating buffer with both a standby-loss KPI and an energy balance")
             return

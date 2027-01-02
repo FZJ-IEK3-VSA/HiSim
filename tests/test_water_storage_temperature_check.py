@@ -22,6 +22,7 @@ import pytest
 from hisim import component as cp, loadtypes as lt
 from hisim.components import simple_water_storage
 from hisim.config import ComponentID
+from hisim.config.context import SizingContext
 from hisim.simulationparameters import SimulationParameters
 from tests import functions_for_testing as fft
 from tests.part_load_rigs import AllInputsRig
@@ -96,7 +97,7 @@ def test_the_space_heating_storage_checks_its_converged_temperature_too() -> Non
     config = simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer("Buffer")
     config.volume_heating_water_storage_in_liter = 200.0
     config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
-    storage = simple_water_storage.SimpleHotWaterStorage(my_simulation_parameters=parameters, config=config)
+    storage = simple_water_storage.SimpleHotWaterStorage(my_simulation_parameters=parameters, config=config.resolve(SizingContext()))
     storage.mean_water_temperature_in_water_storage_in_celsius = 95.0
 
     with pytest.raises(ValueError, match="water storage is with 95.0"):
@@ -110,7 +111,7 @@ def test_a_buffer_too_small_for_the_step_is_refused_with_advice(volume_in_liter:
     config = simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer("Buffer")
     config.volume_heating_water_storage_in_liter = volume_in_liter
     config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
-    buffer = simple_water_storage.SimpleHotWaterStorage(SimulationParameters.one_day_only(2021, 900), config)
+    buffer = simple_water_storage.SimpleHotWaterStorage(SimulationParameters.one_day_only(2021, 900), config.resolve(SizingContext()))
     draw = {buffer.WaterMassFlowRateFromHeatDistributionSystem: 0.8, buffer.WaterTemperatureFromHeatDistribution: 27.0}
     AllInputsRig.step_once(buffer, draw)
 

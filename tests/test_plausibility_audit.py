@@ -238,7 +238,10 @@ class CleanHouse:
                 f"{prefix}.more_advanced_heat_pump.MoreAdvancedHeatPumpHPLib",
                 {"fluid_primary_side": "air", "refrigerant": "R32", "minimum_thermal_output_power_in_watt": 2000.0},
             ),
-            "heating-Buffer": (f"{prefix}.simple_water_storage.SimpleHotWaterStorage", {"heat_transfer_coefficient_in_watt_per_m2_per_kelvin": 1.0}),
+            "heating-Buffer": (
+                f"{prefix}.simple_water_storage.SimpleHotWaterStorage",
+                {"heat_transfer_coefficient_in_watt_per_m2_per_kelvin": 1.0, "volume_heating_water_storage_in_liter": 200.0},
+            ),
             "PV": (f"{prefix}.generic_pv_system.PVSystem", {"power_in_watt": 10000.0, "azimuth": 180.0, "tilt": 30.0}),
             "Battery": (f"{prefix}.advanced_battery_bslib.Battery", {"custom_battery_capacity_generic_in_kilowatt_hour": 5.0}),
         }

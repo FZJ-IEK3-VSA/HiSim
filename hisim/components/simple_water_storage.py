@@ -8,7 +8,6 @@ from functools import partial
 from types import MappingProxyType
 from typing import Callable, ClassVar, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypeVar
 
-import numpy as np
 import pandas as pd
 from dataclasses_json import Undefined, dataclass_json
 
@@ -16,6 +15,7 @@ import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.shared import HouseholdWarmWaterDemandConfig
+from hisim.components.shared.water_vessel import BufferHeatLoss, WaterVessel
 from hisim.config import (
     ComponentID,
     ConfigBase,
@@ -129,10 +129,10 @@ def _buffer_volume_in_liter(ctx: SizingContext, own: OwnFields) -> float:
 class SimpleHotWaterStorageConfig(ConfigBase):
     """Configuration of the SimpleHotWaterStorage class.
 
-    The space-heating buffer vessel. The named default is :meth:`preset_buffer`, and
-    ``volume_heating_water_storage_in_liter`` is sizable: the preset leaves it ``AUTO`` and
-    ``.resolve(ctx)`` computes it from the maximal thermal power of the generator the vessel
-    buffers. An author who knows the vessel pins the field instead.
+    The space-heating buffer vessel. The named default is :meth:`preset_buffer`. It leaves three
+    fields ``AUTO``, which ``.resolve(ctx)`` computes: the volume from the maximal thermal power of
+    the generator the vessel buffers, the heat loss from the volume, and the location from the
+    building. An author who knows the vessel pins the fields instead.
 
     ``sizing_option`` says which kind of generator the vessel buffers, and so which
     litres-per-kilowatt figure the volume law applies. It is a field rather than an argument of
@@ -173,12 +173,10 @@ class SimpleHotWaterStorageConfig(ConfigBase):
     )
 
     component_id: ComponentID
-    #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of
-    #: difference. It should be checked how much energy the storage lost over the simulated
-    #: period; the accepted loss in kWh/day is on p. 2 of
-    #: https://www.bdh-industrie.de/fileadmin/user_upload/ISH2019/Infoblaetter/Infoblatt_Nr_74_Energetische_Bewertung_Warmwasserspeicher.pdf
-    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
-        default=2.0, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
+    #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of difference. Sizable: left
+    #: ``AUTO`` it is the most a new tank of this volume may lose in the EU (:class:`BufferHeatLoss`, with the sources).
+    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: Sizable[float] = sized_field(
+        rule=BufferHeatLoss.LAW, value_type=float, unit=lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN, note="Regulation (EU) No 814/2013, Annex II, point 2.1"
     )
     #: Which kind of generator this vessel buffers, and so which litres-per-kilowatt figure of
     #: :attr:`LITRES_PER_KILOWATT_BY_SIZING_OPTION` the volume law applies. A plain field, not a
@@ -253,19 +251,19 @@ class SimpleHotWaterStorageConfig(ConfigBase):
     def preset_buffer(cls, name: str) -> "SimpleHotWaterStorageConfig":
         """The fleet's space-heating buffer vessel, scaled to the generator it buffers.
 
-        The field defaults are this vessel: a tank losing 2.0 watt per square metre and kelvin,
-        buffering a generator of no particular kind (``SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM``, 20 l/kW).
+        The field defaults are this vessel: a tank that loses what a new one of its volume may lose in the EU, buffering a
+        generator of no particular kind (``SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM``, 20 l/kW).
         What the preset does not fix is how large the tank is:
         ``volume_heating_water_storage_in_liter`` stays ``AUTO`` so that :data:`VOLUME_LAW`
         derives it from the generator's maximal thermal power, and an author who knows the vessel
-        pins the field instead. Nor does it fix where the tank stands: ``installation_location``
-        stays ``AUTO`` and follows the building's technical room.
+        pins the field instead. The heat loss stays ``AUTO`` and follows the volume, and
+        ``installation_location`` stays ``AUTO`` and follows the building's technical room.
 
         Args:
             name: The instance name, which becomes the configuration's component identity.
 
         Returns:
-            SimpleHotWaterStorageConfig: The preset configuration, with the volume and the location unsized.
+            SimpleHotWaterStorageConfig: The preset configuration, with the volume, the heat loss and the location unsized.
         """
         return cls(component_id=ComponentID(name=name))
 
@@ -630,24 +628,6 @@ class SimpleWaterStorage(cp.PhysicsComponent):
             NoHeatGeneratorConnectedError: If neither generator loop is connected.
         """
         LoopConnections(self.port_sets()).refuse_half_or_missing_heat_generator()
-
-    def calculate_surface_area_of_storage(self, storage_volume_in_liter: float) -> float:
-        """Calculate the surface area of the storage which is assumed to be a cylinder."""
-
-        storage_volume_in_m3 = storage_volume_in_liter * 1e-3
-        # volume = r^2 * pi * h = r^2 * pi * 4r = 4 * r^3 * pi
-        radius_of_storage_in_m = (storage_volume_in_m3 / (4 * np.pi)) ** (1 / 3)
-
-        # lateral surface = 2 * pi * r * h (h=4*r here)
-        lateral_surface_in_m2 = 2 * radius_of_storage_in_m * np.pi * (4 * radius_of_storage_in_m)
-        # circle surface
-        circle_surface_in_m2 = np.pi * radius_of_storage_in_m**2
-
-        # total storage surface
-        # cylinder surface area = lateral surface +  2 * circle surface
-        storage_surface_in_m2 = lateral_surface_in_m2 + 2 * circle_surface_in_m2
-
-        return float(storage_surface_in_m2)
 
 
 @dataclass(frozen=True)
@@ -1414,7 +1394,7 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
         or the distribution system's controller sets the fraction of a coarse step its device runs from these
         (:class:`hisim.part_load.StartOfStepPartLoadRule`). For example, a 170 kg buffer at 40 °C in 20 °C
         surroundings that a boiler charges with 0.3 kg/s at 45 °C while the distribution returns 0.27 kg/s at 35 °C
-        over 900 s, losing 3.58 W/K, ends at 40.70 °C.
+        over 900 s, losing 1.82 W/K, ends at 40.75 °C.
 
         Args:
             stsv: The step's values.
@@ -1529,18 +1509,14 @@ class SimpleHotWaterStorage(SimpleWaterStorage):
 
         The function sets important constants and parameters for the calculations.
         """
-        self.heat_transfer_coefficient_in_watt_per_m2_per_kelvin = (
-            self.config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin
-        )
-        self.storage_surface_in_m2 = self.calculate_surface_area_of_storage(
-            storage_volume_in_liter=concrete(self.waterstorageconfig.volume_heating_water_storage_in_liter),
-        )
+        self.heat_transfer_coefficient_in_watt_per_m2_per_kelvin = concrete(self.config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin)
+        self.storage_surface_in_m2 = WaterVessel.surface_in_m2(float(concrete(self.waterstorageconfig.volume_heating_water_storage_in_liter)))
         #: The buffer's heat capacity ``C = M c``, in J/K: 170 kg of water hold 0.71 MJ/K.
         self.heat_capacity_in_joule_per_kelvin = SimpleHotWaterStorageConfig.heat_capacity_in_joule_per_kelvin_of(
             float(concrete(self.waterstorageconfig.volume_heating_water_storage_in_liter))
         )
-        #: The buffer's standby loss coefficient ``UA`` to its surroundings, in W/K: 2 W/(m² K) over the 3.66 m² of a
-        #: 500 l cylinder are 7.3 W/K.
+        #: The buffer's standby loss coefficient ``UA`` to its surroundings, in W/K: 0.71 W/(m² K) over the 3.66 m²
+        #: of a 500 l cylinder are 2.6 W/K.
         self.heat_loss_coefficient_in_watt_per_kelvin = (
             self.heat_transfer_coefficient_in_watt_per_m2_per_kelvin * self.storage_surface_in_m2
         )
@@ -2150,7 +2126,7 @@ class SimpleDHWStorage(SimpleWaterStorage):
         self.refuse_a_tank_without_water(
             water_mass_in_kg=self.water_mass_in_storage_in_kg, component_name=self.component_name
         )
-        storage_surface_in_m2 = self.calculate_surface_area_of_storage(storage_volume_in_liter=volume_in_liter)
+        storage_surface_in_m2 = WaterVessel.surface_in_m2(volume_in_liter)
         warm_water_demand = HouseholdWarmWaterDemandConfig
         #: Whether the run's steps are long enough for part load, whose controllers read the end temperatures without a circuit.
         self.runs_part_load: bool = self.my_simulation_parameters.runs_part_load()

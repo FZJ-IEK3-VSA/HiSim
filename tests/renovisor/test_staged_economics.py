@@ -60,11 +60,11 @@ PRICED_PARAMETERS = {
 #: chain that drops or double-counts heat in the ``economic_inputs.json`` the LCOH regression divides by.
 DELIVERED_HEAT_ORACLE_IN_KWH = {
     "reference": {
-        "SPACE_HEATING_HEAT": 58669.24957646256,
+        "SPACE_HEATING_HEAT": 59831.775988550246,
         "DOMESTIC_HOT_WATER_HEAT": 3279.237866667232,
     },
     "plan": {
-        "SPACE_HEATING_HEAT": 38545.5330494049,
+        "SPACE_HEATING_HEAT": 39303.37383043688,
         "DOMESTIC_HOT_WATER_HEAT": 3262.2863506890385,
     },
 }

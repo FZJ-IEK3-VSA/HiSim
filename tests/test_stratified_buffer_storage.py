@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Mapping, Tuple
 import pandas as pd
 import pytest
 
-from hisim import hydronics, loadtypes as lt
+from hisim import loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import Component, ComponentInput, ComponentOutput, SingleTimeStepValues
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorage, SimpleHotWaterStorageConfig, SimpleWaterStorage
@@ -45,7 +45,7 @@ from hisim.components.stratified_dhw_storage.layers import (
 )
 from hisim.components.stratified_hot_water_storage import StratifiedBufferState, StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
 from hisim.components.stratified_hot_water_storage.storage import WholeStepsTooLongError
-from hisim.config import ComponentID, SizingContext, concrete, presets_of
+from hisim.config import ComponentID, ConfigSizingError, SizingContext, concrete, presets_of
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.economics.adapter import extract_cost_facts
 from hisim.energy_system.assemblies.record import ImportRecord
@@ -162,7 +162,7 @@ def _build_buffer(
         installation_location=lt.InstallationLocation.UNHEATED_SPACE,
         number_of_layers=number_of_layers,
         **overrides,
-    )
+    ).resolve(SizingContext())
     buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=config)
     return buffer
 
@@ -533,7 +533,7 @@ def test_build_time_refusals_preset_sizing_and_doublecheck() -> None:
         _build_buffer(heat_distribution_inlet_height_as_fraction_of_height=0.9, heat_distribution_outlet_height_as_fraction_of_height=0.1)
     with pytest.raises(ConductionStabilityError):
         _build_buffer(seconds_per_timestep=3600, volume_in_liter=250.0, number_of_layers=40)
-    with pytest.raises(hydronics.NonPositiveHeatCapacityError):
+    with pytest.raises(ConfigSizingError, match="finite and above 0 l"):  # the heat loss is sized from the volume
         _build_buffer(volume_in_liter=0.0)
     with pytest.raises(InvertedSensorPocketsError):
         _build_buffer(upper_sensor_height_as_fraction_of_height=0.1)
@@ -575,7 +575,7 @@ def test_both_buffers_pass_the_return_temperature_of_the_heat_distribution_on(mo
         config.volume_heating_water_storage_in_liter = 500.0
         config.installation_location = lt.InstallationLocation.UNHEATED_SPACE
         parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep)
-        storage = SimpleHotWaterStorage(my_simulation_parameters=parameters, config=config)
+        storage = SimpleHotWaterStorage(my_simulation_parameters=parameters, config=config.resolve(SizingContext()))
     stsv, fakes = _wire_standalone_inputs(storage)
     for flow_in_kg_per_second in (0.1, 0.0):
         _set_buffer_inputs(
@@ -598,7 +598,7 @@ def test_whole_steps_above_600_seconds_are_refused() -> None:
         parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=seconds_per_timestep)
         parameters.part_load_above_seconds = SimulationParameters.validated_part_load_above_seconds(threshold)
         with pytest.raises(WholeStepsTooLongError, match="Buffer.* 900 s") if is_refused else nullcontext():
-            StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=config)
+            StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=config.resolve(SizingContext()))
 
 
 def test_the_circuits_and_the_sensors_of_the_preset_read_their_own_layers() -> None:
@@ -614,7 +614,7 @@ def test_the_circuits_and_the_sensors_of_the_preset_read_their_own_layers() -> N
     config.mid_sensor_height_as_fraction_of_height = 0.5
     config.lower_sensor_height_as_fraction_of_height = 0.15
     parameters = SimulationParameters.one_day_only(year=2021, seconds_per_timestep=60)
-    buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=config)
+    buffer: StratifiedHotWaterStorage = StratifiedHotWaterStorage(my_simulation_parameters=parameters, config=config.resolve(SizingContext()))
     stsv, fakes = _wire_standalone_inputs(buffer)
     buffer.state = StratifiedBufferState(layer_temperatures_in_celsius=tuple(30.0 + layer for layer in range(1, 11)))
     buffer.i_save_state()

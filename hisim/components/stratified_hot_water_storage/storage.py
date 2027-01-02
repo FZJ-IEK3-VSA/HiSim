@@ -21,6 +21,7 @@ from dataclasses_json import Undefined, dataclass_json
 import hisim.component as cp
 from hisim import hydronics, loadtypes as lt, utils
 from hisim.component import ComponentInput, ComponentOutput, SingleTimeStepValues
+from hisim.components.shared.water_vessel import BufferHeatLoss
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorageConfig, SimpleWaterStorage
 from hisim.components.stratified_dhw_storage.layers import InvertedCoilPortsError, InvertedSensorPocketsError, LayerStep, LayerWeights, StratifiedLayers
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Sizable, Size, SizingContext, SizingLaw, concrete, preset, sized_field
@@ -57,10 +58,10 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
     VOLUME_LAW: ClassVar[SizingLaw] = SimpleHotWaterStorageConfig.VOLUME_LAW
 
     component_id: ComponentID
-    #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of difference: the value of the
-    #: mixed buffer, whose source stands at :attr:`SimpleHotWaterStorageConfig.heat_transfer_coefficient_in_watt_per_m2_per_kelvin`.
-    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: float = dataclasses.field(
-        default=2.0, metadata={"unit": lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN}
+    #: Heat the vessel loses to its surroundings, per square metre of surface and kelvin of difference. Sizable: left
+    #: ``AUTO`` it is the most a new tank of this volume may lose in the EU (:class:`BufferHeatLoss`, with the sources).
+    heat_transfer_coefficient_in_watt_per_m2_per_kelvin: Sizable[float] = sized_field(
+        rule=BufferHeatLoss.LAW, value_type=float, unit=lt.Units.WATT_PER_SQUARE_METER_PER_KELVIN, note="Regulation (EU) No 814/2013, Annex II, point 2.1"
     )
     #: Which kind of generator this vessel buffers, selecting the litres-per-kW factor of :data:`VOLUME_LAW`.
     sizing_option: HotWaterStorageSizingEnum = HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM
@@ -127,8 +128,8 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
         """The fleet's stratified space-heating buffer vessel, scaled to the generator it buffers.
 
         Uses ``N = 10`` layers, direct top-inlet / bottom-return generator ports (1.0 / 0.0), direct top-draw /
-        bottom-return heat-distribution ports (1.0 / 0.0), and ``lambda_eff = 1.0 W/(m K)``, with volume and
-        installation location left ``AUTO`` so a file switches between
+        bottom-return heat-distribution ports (1.0 / 0.0), and ``lambda_eff = 1.0 W/(m K)``, with volume, heat loss
+        and installation location left ``AUTO`` so a file switches between
         :class:`~hisim.components.simple_water_storage.SimpleHotWaterStorage` and :class:`StratifiedHotWaterStorage`
         by changing only the class path.
 
@@ -136,7 +137,7 @@ class StratifiedHotWaterStorageConfig(ConfigBase):
             name: The instance name, which becomes the configuration's component identity.
 
         Returns:
-            StratifiedHotWaterStorageConfig: The preset configuration, with volume and installation location unsized.
+            StratifiedHotWaterStorageConfig: The preset configuration, with volume, heat loss and installation location unsized.
         """
         return cls(component_id=ComponentID(name=name))
 
@@ -632,7 +633,7 @@ class StratifiedHotWaterStorage(SimpleWaterStorage):
         self.layers: StratifiedLayers = StratifiedLayers.from_tank_geometry(
             volume_in_liter=volume_in_liter,
             number_of_layers=cfg.number_of_layers,
-            heat_transfer_coefficient_w_per_m2_k=cfg.heat_transfer_coefficient_in_watt_per_m2_per_kelvin,
+            heat_transfer_coefficient_w_per_m2_k=concrete(cfg.heat_transfer_coefficient_in_watt_per_m2_per_kelvin),
             effective_vertical_conductivity_w_per_m_k=cfg.effective_vertical_conductivity_in_watt_per_meter_kelvin,
             coil_height_fractions=(
                 (cfg.primary_generator_inlet_height_as_fraction_of_height, cfg.primary_generator_outlet_height_as_fraction_of_height),

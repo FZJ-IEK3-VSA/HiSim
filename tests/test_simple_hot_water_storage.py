@@ -1,10 +1,19 @@
 """Test for simple hot water storage."""
 
+import math
+from typing import Any, Dict
+
 import pytest
 
 from hisim import loadtypes as lt
 from hisim.components import simple_water_storage
+from hisim.components.shared.water_vessel import BufferHeatLoss, WaterVessel
+from hisim.components.stratified_hot_water_storage import StratifiedHotWaterStorage, StratifiedHotWaterStorageConfig
 from hisim.config import ComponentID, ConfigSizingError, SizingContext, auto_fields
+from hisim.energy_system.codec import ConfigValueCodec
+from hisim.energy_system.errors import EnergySystemBindingError
+from hisim.hydronics import NonPositiveHeatCapacityError
+from hisim.simulationparameters import SimulationParameters
 
 
 def _buffer_sized_at(
@@ -104,21 +113,77 @@ def test_the_buffer_law_reads_the_sizing_option_beside_it() -> None:
 
 @pytest.mark.base
 def test_the_buffer_preset_pins_the_vessel_and_leaves_the_volume_open() -> None:
-    """Test that the buffer preset fixes the vessel's physics and nothing else.
+    """Test that the buffer preset fixes only that the generator is of no particular kind.
 
-    What the preset states is the heat loss coefficient and that the generator is of no particular kind. What it does not state is how large the vessel is.
+    It does not state how large the vessel is, what it loses and where it stands.
     """
     config = simple_water_storage.SimpleHotWaterStorageConfig.preset_buffer(
         "SimpleHotWaterStorage"
     )
 
     assert config.component_id == ComponentID(name="SimpleHotWaterStorage")
-    assert config.heat_transfer_coefficient_in_watt_per_m2_per_kelvin == 2.0
     assert (
         config.sizing_option
         == simple_water_storage.HotWaterStorageSizingEnum.SIZE_ACCORDING_TO_GENERAL_HEATING_SYSTEM
     )
-    assert set(auto_fields(config)) == {"volume_heating_water_storage_in_liter", "installation_location"}
+    assert set(auto_fields(config)) == {
+        "heat_transfer_coefficient_in_watt_per_m2_per_kelvin",
+        "volume_heating_water_storage_in_liter",
+        "installation_location",
+    }
+
+
+@pytest.mark.base
+def test_a_tank_is_a_cylinder_four_radii_high() -> None:
+    """A radius of 0.5 m and a height of 2 m hold 1570.8 l, stand on 0.785 m² and have 7.854 m² of surface."""
+    assert WaterVessel.cross_section_in_m2(500.0 * math.pi) == pytest.approx(0.25 * math.pi)
+    assert WaterVessel.surface_in_m2(500.0 * math.pi) == pytest.approx(2.5 * math.pi)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("volume_in_liter", [0.0, -1.0, math.inf, math.nan])
+def test_a_tank_without_a_finite_volume_is_refused(volume_in_liter: float) -> None:
+    """Catches a tank that gets a surface or a heat loss though it holds no water, or endlessly much."""
+    for function in (WaterVessel.cross_section_in_m2, BufferHeatLoss.heat_transfer_coefficient_in_watt_per_m2_per_kelvin):
+        with pytest.raises(NonPositiveHeatCapacityError, match="finite and above 0 l"):
+            function(volume_in_liter)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("volume_in_liter, standing_loss_in_watt", [(100.0, 69.22), (500.0, 116.71), (4997.0, 267.92)])
+def test_the_largest_loss_of_a_new_tank_follows_its_volume(volume_in_liter: float, standing_loss_in_watt: float) -> None:
+    """500 l may lose 116.7 W at 45 K; the formula goes on above 2000 l, where the regulation ends."""
+    heat_transfer_coefficient = BufferHeatLoss.heat_transfer_coefficient_in_watt_per_m2_per_kelvin(volume_in_liter)
+    assert heat_transfer_coefficient * 45.0 * WaterVessel.surface_in_m2(volume_in_liter) == pytest.approx(standing_loss_in_watt, abs=0.01)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("is_layered", [False, True])
+@pytest.mark.parametrize("stated, standing_loss_in_watt", [({}, 109.29), ({"heat_transfer_coefficient_in_watt_per_m2_per_kelvin": 2.0}, 289.79)])
+def test_both_buffers_lose_what_a_new_tank_may_lose_or_what_their_file_states(
+    stated: Dict[str, float], standing_loss_in_watt: float, is_layered: bool
+) -> None:
+    """A buffer of 412.33 l loses 109 W at 45 K in either model, and one whose file states 2.0 W/(m² K) loses 290 W."""
+    config_class: Any = StratifiedHotWaterStorageConfig if is_layered else simple_water_storage.SimpleHotWaterStorageConfig
+    entries = {**config_class.preset_buffer("Buffer").to_dict(), "volume_heating_water_storage_in_liter": 412.33, **stated}
+    config = config_class.from_dict(entries).resolve(SizingContext(technical_room_location=lt.InstallationLocation.UNHEATED_SPACE))
+    parameters = SimulationParameters.one_day_only(2021, 900)
+    if is_layered:
+        loss_in_watt_per_kelvin = math.fsum(StratifiedHotWaterStorage(parameters, config).layers.layer_loss_coefficients_w_per_k)
+    else:
+        loss_in_watt_per_kelvin = simple_water_storage.SimpleHotWaterStorage(parameters, config).heat_loss_coefficient_in_watt_per_kelvin
+    assert 45.0 * loss_in_watt_per_kelvin == pytest.approx(standing_loss_in_watt, abs=0.01)
+
+
+@pytest.mark.base
+@pytest.mark.parametrize("config_class", [simple_water_storage.SimpleHotWaterStorageConfig, StratifiedHotWaterStorageConfig])
+def test_a_heat_loss_that_is_no_number_is_refused(config_class: Any) -> None:
+    """Catches a word in a file that gets through to the calculation, where the message does not name the field."""
+    codec = ConfigValueCodec(config_class)
+    field = "heat_transfer_coefficient_in_watt_per_m2_per_kelvin"
+    assert codec.decode(field, 2, "components.Buffer", "Buffer") == 2.0
+    with pytest.raises(EnergySystemBindingError, match=field):
+        codec.decode(field, "little", "components.Buffer", "Buffer")
 
 
 @pytest.mark.base

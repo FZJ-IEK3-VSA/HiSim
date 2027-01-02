@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import ClassVar, List, NamedTuple, Sequence, Tuple
 
 from hisim import hydronics
+from hisim.components.shared.water_vessel import WaterVessel
 from hisim.subcomponents.base import Subcomponent
 
 
@@ -281,9 +282,8 @@ class StratifiedLayers(Subcomponent):
     ) -> "StratifiedLayers":
         """Build :class:`StratifiedLayers` from cylindrical tank geometry (``H = 4 R``) and fractional port heights.
 
-        Uses the cylinder geometry of ``SimpleWaterStorage.calculate_surface_area_of_storage`` (§4.2):
-        ``R = (V / (4 pi))^(1/3)``, ``H = 4 R``, cross-section ``A = pi R^2``, side area ``2 pi R H`` split equally
-        across all ``N`` layers, with one end cap ``A`` added to the bottom layer (layer 1) and one to the top layer
+        Uses the cylinder of :class:`~hisim.components.shared.water_vessel.WaterVessel` (§4.2): its side area is split
+        equally across all ``N`` layers, with one end cap added to the bottom layer (layer 1) and one to the top layer
         (layer ``N``).
 
         Args:
@@ -312,10 +312,7 @@ class StratifiedLayers(Subcomponent):
             ConductionStabilityError: If ``2 UA_cond dt / C_k > 1`` at the full step length.
         """
         cls.refuse_invalid_number_of_layers(number_of_layers)
-        if not (math.isfinite(volume_in_liter) and volume_in_liter > 0.0):
-            raise hydronics.NonPositiveHeatCapacityError(
-                f"volume_in_liter must be finite and > 0 l, got {volume_in_liter!r}."
-            )
+        cross_section_m2 = WaterVessel.cross_section_in_m2(volume_in_liter)
         if not (math.isfinite(heat_transfer_coefficient_w_per_m2_k) and heat_transfer_coefficient_w_per_m2_k >= 0.0):
             raise hydronics.NegativeHeatLossCoefficientError(
                 f"heat_transfer_coefficient_w_per_m2_k must be finite and >= 0, "
@@ -340,11 +337,8 @@ class StratifiedLayers(Subcomponent):
                 )
             coil_ports.append(CoilPorts(inlet_weights=inlet_weights, outlet_weights=outlet_weights))
 
-        volume_m3 = volume_in_liter / hydronics.UnitConversion.LITERS_PER_CUBIC_METER
-        radius_m = (volume_m3 / (4.0 * math.pi)) ** (1.0 / 3.0)
-        height_m = 4.0 * radius_m
-        cross_section_m2 = math.pi * radius_m * radius_m
-        side_area_per_layer_m2 = (2.0 * math.pi * radius_m * height_m) / number_of_layers
+        height_m = volume_in_liter / hydronics.UnitConversion.LITERS_PER_CUBIC_METER / cross_section_m2
+        side_area_per_layer_m2 = (WaterVessel.surface_in_m2(volume_in_liter) - 2.0 * cross_section_m2) / number_of_layers
         layer_areas_m2 = tuple(
             side_area_per_layer_m2 + (cross_section_m2 if idx in (0, number_of_layers - 1) else 0.0)
             for idx in range(number_of_layers)

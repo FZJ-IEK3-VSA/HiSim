@@ -25,6 +25,7 @@ components:
       - HeatDistributionSystem
       - Household
       - HeatingCurveController
+      - WindowController
     observes: [{flow: [HEAT_TO_BUILDING, HEATING_OF_ROOM_AIR, COOLING_OF_ROOM_AIR]}]   # the heat devices give to the heated zone or take from it
   RoomThermostat:
     order: 2
@@ -34,6 +35,15 @@ components:
       - {$port: temperature_modifier}
     ports:
       temperature_modifier: {partner: L2GenericEnergyManagementSystem, optional: true}   # BuildingTemperatureModifierInKelvin
+  WindowController:
+    order: 17
+    class: hisim.components.window_controller.WindowController
+    preset: standard
+    inputs:
+      - Weather
+      - RoomThermostat
+      - HeatingCurveController
+      - Building
   Household:
     order: 3
     class: hisim.components.lpg_household.LpgHousehold

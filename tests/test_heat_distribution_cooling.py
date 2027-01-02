@@ -117,6 +117,9 @@ def _run_july_week(tmp_path: Path, *, cooling_enabled: bool) -> Tuple[np.ndarray
     if cooling_enabled:
         doc["components"]["HeatDistributionController"].setdefault("config", {})["cooling_enabled"] = True
         doc["components"]["Building"].setdefault("config", {})["enable_opening_windows"] = False
+        doc["components"].pop("WindowController", None)
+        building_inputs = doc["components"]["Building"].get("inputs") or []
+        doc["components"]["Building"]["inputs"] = [item for item in building_inputs if item != "WindowController"]
     work = tmp_path / f"july_cooling_{cooling_enabled}"
     work.mkdir(parents=True, exist_ok=True)
     es_path = work / Path(rel).name

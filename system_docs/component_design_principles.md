@@ -15,8 +15,8 @@ component whose class inherits none or more than one.
 | Kind | Examples | Reads | Sends | Decides |
 |---|---|---|---|---|
 | Data source | weather, CSV loader, LPG connector | nothing from other components | data, to anyone | nothing |
-| Physics | heat pump, boiler, storage tank, building, heat distribution, PV, battery | data sources, port quantities of the physics it is connected to, commands of its L1 controller; never an L2 signal, except the listed exception of bead hisim-building-band-exception-b896 (the `Building`'s read of the room thermostat's band and the heating curve's season) | port quantities to the physics it is connected to; sensor values | nothing; it only enforces its own physical and safety limits, including minimum run and idle times (device protection) |
-| L1 controller | heat pump controller, boiler controller, heat distribution controller | data sources, sensor values of physics, signals of L2 controllers | commands to exactly one device | on/off, mode, set point and run fraction of its device |
+| Physics | heat pump, boiler, storage tank, building, heat distribution, PV, battery | data sources, port quantities of the physics it is connected to, commands of its L1 controller; never an L2 signal, except the one listed exception below (the `Building`'s read of the room thermostat's band and the heating curve's season) | port quantities to the physics it is connected to; sensor values | nothing; it only enforces its own physical and safety limits, including minimum run and idle times (device protection) |
+| L1 controller | heat pump controller, boiler controller, heat distribution controller, window controller | data sources, sensor values of physics, signals of L2 controllers | commands to exactly one device | on/off, mode, set point and run fraction of its device |
 | L2 controller | energy management system, PtX energy management, heating curve, room thermostat | anything except meters | incentive signals to L1 controllers, never to a device | coordination between devices: priorities, prices, set-point shifts; the room band (`RoomThermostat`) |
 | Meter | electricity, gas, heat and fuel meters | port quantities of physics | reports for KPIs and post-processing; nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22 | nothing; it never acts on what it reads |
 
@@ -30,12 +30,16 @@ component whose class inherits none or more than one.
 - The room band (heating and cooling set point, in °C) is owned by the one `RoomThermostat` (L2) of a Building; the
   energy manager's raise and the night setback shift it there, and every L1 controller that decides on a room temperature
   reads the effective band from it. No L1 controller owns a room set point.
-- No L2 signal reaches a physics component, except the listed exception of bead hisim-building-band-exception-b896: the
-  `Building` reads two L2 signals, the `RoomThermostat`'s band and the `HeatingCurveController`'s `HeatingSeason`. Both
-  serve its theoretical demand (which no heating circuit reads any more; the season decides whether it heats or cools) and its window-opening rule (the band; the season, outside which the windows
-  stay shut beside a cooling device); the band also feeds its comfort KPIs and report. The exception closes when those uses are gone: the L1 valve
-  controller already decides on the season whether to heat, the KPIs then read the thermostat's and the curve's
-  published columns (B11), and the window rule, which still reads both inside the building, needs another place.
+- No L2 signal reaches a physics component, with one exception that stays: the `Building` works out its theoretical
+  demand, the heat an ideal heating or cooling device would have to deliver to hold the room at its set temperature. It
+  needs the solved step and the walls and air of the building, which no other component may know, so it is worked out
+  there, as a figure for the report and the KPIs that no device follows. For it the `Building` reads the `RoomThermostat`'s
+  effective band and the `HeatingCurveController`'s `HeatingSeason`, which decides whether the demand heats or cools. It
+  also still reads the configured band for its comfort KPIs and report; that use ends when they read the thermostat's
+  published columns (B11, bead hisim-building-band-exception-b896).
+- The occupants who open the windows are an L1 controller, the `WindowController`: it reads the room, the weather, the
+  thermostat's effective band and the season, and sends the `Building` the share of the step the windows are open. The
+  building computes the air exchange and its heat. The `WindowController` is no L2 controller, because it commands a device, the windows.
 - Minimum run and idle times protect the device, so physics enforces them, like a maximum temperature. A
   controller may hold stricter times of its own.
 - Nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22 (for example

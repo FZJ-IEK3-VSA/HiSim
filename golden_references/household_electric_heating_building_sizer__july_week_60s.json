@@ -5,7 +5,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 33.2312819583761
+    "value": 33.23150750398866
   },
   "BUI1.Battery.Battery charging energy (Battery)": {
     "building": "BUI1",
@@ -20,7 +20,7 @@
     },
     "tag": "Battery",
     "unit": "kWh",
-    "value": 33.2312819583761
+    "value": 33.23150750398866
   },
   "BUI1.Battery.Battery discharging energy": {
     "building": "BUI1",
@@ -28,7 +28,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 30.524368010774115
+    "value": 30.524679261414864
   },
   "BUI1.Battery.Battery discharging energy (Battery)": {
     "building": "BUI1",
@@ -43,7 +43,7 @@
     },
     "tag": "Battery",
     "unit": "kWh",
-    "value": 30.524368010774115
+    "value": 30.524679261414864
   },
   "BUI1.Battery.Battery losses": {
     "building": "BUI1",
@@ -51,7 +51,7 @@
     "source": null,
     "tag": "Battery",
     "unit": "kWh",
-    "value": 4.929525924346397
+    "value": 4.9295445426129625
   },
   "BUI1.Battery.Battery losses (Battery)": {
     "building": "BUI1",
@@ -66,7 +66,7 @@
     },
     "tag": "Battery",
     "unit": "kWh",
-    "value": 4.929525924346397
+    "value": 4.9295445426129625
   },
   "BUI1.Battery.Battery standby energy (Battery)": {
     "building": "BUI1",
@@ -141,7 +141,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 42.21708087367225
+    "value": 41.5742998689658
   },
   "BUI1.Building.Degree-hours of building indoor air temperature more than 0.5 K below its heating set temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -216,7 +216,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C",
-    "value": 28.97640209941893
+    "value": 28.96196913150008
   },
   "BUI1.Building.Minimum building indoor air temperature in the heating season (Building)": {
     "building": "BUI1",
@@ -351,7 +351,7 @@
     },
     "tag": "Building",
     "unit": "\u00b0C*h",
-    "value": 81.90932081036976
+    "value": 81.22278562409593
   },
   "BUI1.Building.Temperature deviation of building indoor air temperature being below set temperature 20.0 Celsius (Building)": {
     "building": "BUI1",
@@ -381,7 +381,7 @@
     },
     "tag": "Building",
     "unit": "kWh",
-    "value": -137.90125475268047
+    "value": -136.6112650753298
   },
   "BUI1.Building.Theoretical heating demand (Building)": {
     "building": "BUI1",
@@ -486,7 +486,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 9.812334445289414e-05
+    "value": 9.81652255392904e-05
   },
   "BUI1.Electricity Meter.Mean power to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -501,7 +501,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kW",
-    "value": 4.125549791026626
+    "value": 4.125536690163577
   },
   "BUI1.Electricity Meter.Min power from grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -546,7 +546,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 0.016484721868086232
+    "value": 0.016491757890600846
   },
   "BUI1.Electricity Meter.Total energy to grid (ElectricityMeter)": {
     "building": "BUI1",
@@ -561,7 +561,7 @@
     },
     "tag": "Electricity Meter",
     "unit": "kWh",
-    "value": 693.0923648924733
+    "value": 693.0901639474811
   },
   "BUI1.Energy Management System.Domestic hot water electric heater electricity from grid (ElectricHeating)": {
     "building": "BUI1",
@@ -576,7 +576,7 @@
     },
     "tag": "Energy Management System",
     "unit": "kWh",
-    "value": 14.392204316152368
+    "value": 14.392522602815632
   },
   "BUI1.Energy Management System.Priority for AcBatteryPowerUsedFromBattery (L2EMSElectricityController)": {
     "building": "BUI1",
@@ -674,7 +674,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 693.0923648924733
+    "value": 693.090163947481
   },
   "BUI1.General.PV production": {
     "building": "BUI1",
@@ -690,7 +690,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 0.016484721868086232
+    "value": 0.016491757890600846
   },
   "BUI1.General.Ratio between Building production and total consumption": {
     "building": "BUI1",
@@ -706,7 +706,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 680.4079752305634
+    "value": 680.3947576032513
   },
   "BUI1.General.Ratio between Windturbine production and total consumption": {
     "building": "BUI1",
@@ -722,7 +722,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 680.4079752305634
+    "value": 680.3947576032513
   },
   "BUI1.General.Relative electricity demand from grid": {
     "building": "BUI1",
@@ -730,7 +730,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 0.013849343242898398
+    "value": 0.013854985278325429
   },
   "BUI1.General.Self-consumption of electricity": {
     "building": "BUI1",
@@ -738,7 +738,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 114.08289620494031
+    "value": 114.08518285496066
   },
   "BUI1.General.Self-consumption rate according to solar htw berlin": {
     "building": "BUI1",
@@ -746,7 +746,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 14.420592741907273
+    "value": 14.420864503042411
   },
   "BUI1.General.Self-consumption rate of electricity": {
     "building": "BUI1",
@@ -754,7 +754,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 14.086357215924558
+    "value": 14.086639559466722
   },
   "BUI1.General.Self-sufficiency rate according to solar htw berlin": {
     "building": "BUI1",
@@ -762,7 +762,7 @@
     "source": null,
     "tag": "General",
     "unit": "%",
-    "value": 99.9861506567571
+    "value": 99.98614501472167
   },
   "BUI1.General.Total electricity consumption": {
     "building": "BUI1",
@@ -770,7 +770,7 @@
     "source": null,
     "tag": "General",
     "unit": "kWh",
-    "value": 119.02890685115477
+    "value": 119.03121915546421
   },
   "BUI1.General.Total electricity production": {
     "building": "BUI1",

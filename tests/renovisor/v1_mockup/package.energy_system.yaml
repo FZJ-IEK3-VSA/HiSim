@@ -24,6 +24,7 @@ components:
       - HeatDistributionSystem
       - Household
       - HeatingCurveController
+      - WindowController
       - Battery
       - DHWStorage
       - PVSystem
@@ -35,6 +36,14 @@ components:
       set_heating_temperature_in_celsius: 21.0
     inputs:
       - L2EMSElectricityController
+  WindowController:
+    class: hisim.components.window_controller.WindowController
+    preset: standard
+    inputs:
+      - Weather
+      - RoomThermostat
+      - HeatingCurveController
+      - Building
   Household:
     class: hisim.components.lpg_household.LpgHousehold
     constructor:

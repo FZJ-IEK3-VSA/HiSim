@@ -27,9 +27,11 @@ from hisim import component as cp, loadtypes as lt
 from hisim.caching import CacheSettings
 from hisim.components.building import Building
 from hisim.components.heat_distribution_system import HeatDistribution
+from hisim.components.window_controller import WindowController
 from hisim.config import ComponentID
 from hisim.contracts.kpi_structure import KpiEntry
 from tests import functions_for_testing as fft
+from tests.aired_house import AiredHouse
 from tests.room_air_device import RoomAirDevice
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
 
@@ -131,17 +133,17 @@ class BuildingDay:
             for output in device.outputs:
                 source_outputs[f"{name}.{output.field_name}"] = output
                 input_vectors.setdefault(f"{name}.{output.field_name}", [0.0] * SyntheticDayProfiles.TIMESTEPS)
-        fft.add_global_index_of_components([*source_outputs.values(), building])
-        stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), building]))
+        house = AiredHouse(building, OneDaySnapshot.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS)
+        fft.add_global_index_of_components([*source_outputs.values(), *house.components])
+        stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*source_outputs.values(), *house.components]))
         building.i_prepare_simulation()
         steps: List[Dict[str, float]] = []
         for timestep in range(SyntheticDayProfiles.TIMESTEPS):
             for channel_name, source_output in source_outputs.items():
                 stsv.values[source_output.global_index] = input_vectors[channel_name][timestep]
-            building.i_save_state()
-            building.i_restore_state()
-            building.i_simulate(timestep, stsv, False)
-            step = {output.field_name: stsv.values[output.global_index] for output in building.outputs}
+            house.save()
+            house.simulate(timestep, stsv)
+            step = house.outputs(stsv)
             step.update({name: stsv.get_input_value(item) for item, name in input_names.items()})
             steps.append(step)
         return steps
@@ -205,16 +207,16 @@ def test_the_building_s_ports_close_in_every_step_of_the_synthetic_day(variant_n
     if variant_name != OneDaySnapshot.SWITCHED_OFF_VARIANT_NAME:
         assert sum(step[Building.SolarGainThroughOpaqueElementsInWatt] for step in steps) > 0.0
         assert all(step[Building.SkyRadiationLossInWatt] > 0.0 for step in steps)
-    airing_steps = [step for step in steps if step[Building.OpenWindow] > 0]
-    closed_steps = [step for step in steps if step[Building.OpenWindow] == 0]
+    airing_steps = [step for step in steps if step.get(WindowController.OpenWindow, 0.0) > 0]
+    closed_steps = [step for step in steps if step.get(WindowController.OpenWindow, 0.0) == 0]
     if variant_name == OneDaySnapshot.SCALED_VARIANT_NAME:
         assert airing_steps, "the scaled variant airs on the synthetic day"
         assert all(step[Building.AiringLossInWatt] > 0.0 for step in airing_steps)
-        assert all(step[Building.WindowOpenShareOfStep] > 0.0 for step in airing_steps)
+        assert all(step[WindowController.WindowOpenShareOfStep] > 0.0 for step in airing_steps)
     else:
         assert not airing_steps
     assert all(step[Building.AiringLossInWatt] == 0.0 for step in closed_steps)
-    assert all(step[Building.WindowOpenShareOfStep] == 0.0 for step in closed_steps)
+    assert all(step.get(WindowController.WindowOpenShareOfStep, 0.0) == 0.0 for step in closed_steps)
 
 
 @pytest.mark.base

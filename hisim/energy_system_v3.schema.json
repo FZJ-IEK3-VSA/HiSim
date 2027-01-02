@@ -215,7 +215,8 @@
             "hisim.components.sumbuilder.SumBuilderForThreeInputs",
             "hisim.components.sumbuilder.SumBuilderForTwoInputs",
             "hisim.components.transformer_rectifier.Transformer",
-            "hisim.components.weather.Weather"
+            "hisim.components.weather.Weather",
+            "hisim.components.window_controller.WindowController"
           ],
           "description": "The component class, as a dotted path."
         },
@@ -1376,9 +1377,6 @@
                     ]
                   },
                   "initial_internal_temperature_in_celsius": {
-                    "type": "number"
-                  },
-                  "window_closing_temperature_in_celsius": {
                     "type": "number"
                   },
                   "absolute_conditioned_floor_area_in_m2": {
@@ -6954,6 +6952,47 @@
                   },
                   "heating_reference_temperature_in_celsius": {
                     "type": "number"
+                  }
+                }
+              },
+              "sizing_sources": {
+                "$ref": "#/$defs/sizing_sources",
+                "propertyNames": {
+                  "enum": []
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "class": {
+                "enum": [
+                  "hisim.components.window_controller.WindowController"
+                ]
+              }
+            },
+            "required": [
+              "class"
+            ]
+          },
+          "then": {
+            "properties": {
+              "preset": {
+                "enum": [
+                  "standard"
+                ]
+              },
+              "constructor": false,
+              "config": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "window_closing_temperature_in_celsius": {
+                    "type": "number",
+                    "minimum": 0.0,
+                    "maximum": 50.0
                   }
                 }
               },

@@ -141,7 +141,7 @@ class ExplicitStateRuns:
     HYDROGEN_CONTROLLERS: ClassVar[Path] = (
         Path(__file__).resolve().parent / "energy_systems" / "hydrogen_controllers.energy_system.yaml"
     )
-    #: A system for the controller of direct electric heating, which no flat recorded energy system names.
+    #: A system for the controller of direct electric heating and the window controller, which no flat recorded energy system names.
     DIRECT_ELECTRIC_CONTROLLERS: ClassVar[Path] = (
         Path(__file__).resolve().parent / "energy_systems" / "direct_electric_controllers.energy_system.yaml"
     )

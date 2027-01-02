@@ -114,6 +114,7 @@ static:
       - [RoomThermostat, SetCoolingTemperatureInCelsius, SetCoolingTemperatureInCelsius]
       - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
       - [RoomThermostat, EffectiveSetCoolingTemperatureInCelsius, EffectiveSetCoolingTemperatureInCelsius]
+      - [WindowController, WindowOpenShareOfStep, WindowOpenShareOfStep]
   CHP:
     hydrogen:
       - [CHPController, ElectricityTargetInWatt, ElectricityFromCHPTarget]
@@ -653,3 +654,12 @@ static:
       - [MoreAdvancedHeatPumpHPLib, MassFlowOutputSH, WaterMassFlowRateFromHeatGenerator]
       - [GenericBoiler, WaterOutputTemperatureSh, WaterTemperatureFromHeatGenerator]
       - [GenericBoiler, WaterOutputMassFlowSh, WaterMassFlowRateFromHeatGenerator]
+  WindowController:
+    standard:
+      - [Building, TemperatureIndoorAir, TemperatureIndoorAir]
+      - [Building, TemperatureIndoorAirAtStartOfStepInCelsius, TemperatureIndoorAirAtStartOfStepInCelsius]
+      - [Building, RoomsHaveACoolingDevice, RoomsHaveACoolingDevice]
+      - [Weather, TemperatureOutside, TemperatureOutside]
+      - [RoomThermostat, EffectiveSetHeatingTemperatureInCelsius, EffectiveSetHeatingTemperatureInCelsius]
+      - [RoomThermostat, EffectiveSetCoolingTemperatureInCelsius, EffectiveSetCoolingTemperatureInCelsius]
+      - [HeatingCurveController, HeatingSeason, HeatingSeason]

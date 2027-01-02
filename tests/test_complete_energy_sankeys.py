@@ -5,10 +5,10 @@ Beads hisim-mzft (the acceptance) and hisim-energy-sankeys-9uoo.8 (the system ba
 Complete Sankey spec, §9 row PR 6 (``roadmap/complete_energy_sankeys_spec.md``). In the connected diagram every
 component of the run is a node that declares its ports, a meter, or exempt with a reason; no node is drawn grey as
 ``undeclared`` and no port ends at ``unlinked``. Every component's and every meter's residual is within the balance's
-tolerance (decision 6 of the epic: 0.1 % of the throughput over the run, and per step the larger of 1e-6 kWh and
-0.1 %), so the red ``unaccounted`` node is not drawn. Every meter publishes, in every step, what the ports linked to it
-take minus what they give (§4.4, owner decision Q-J), and every metered port passes a meter. Because no component is
-undeclared, both meter checks are enforced (owner decision Q-H) and the run itself would have failed on a gap.
+tolerance (decision 6 of the epic: the larger of 1e-6 kWh and 0.1 % of the throughput, over the run and per step), so the
+red ``unaccounted`` node is not drawn. Every meter publishes, in every step, what the ports linked to it take minus what
+they give (§4.4, owner decision Q-J), and every metered port passes a meter. Because no component is undeclared, both
+meter checks are enforced (owner decision Q-H) and the run itself would have failed on a gap.
 
 The second January week at 900 s of the two households of the spec's §7 and the two without a space-heating buffer, each
 run once per module with a predefined occupancy profile.
@@ -90,7 +90,7 @@ def test_no_node_of_the_connected_diagram_is_undeclared_unlinked_or_unaccounted(
 
 @pytest.mark.extendedbase2
 def test_every_component_and_every_link_closes_within_the_tolerance(twin: Tuple[str, Path]) -> None:
-    """Every component's residual is within 0.1 % of its throughput and no step is beyond the per-step tolerance.
+    """Every component's residual is within max(1e-6 kWh, 0.1 % of its throughput) over the run and no step exceeds the per-step tolerance.
 
     Catches a component that creates or loses energy, and a transfer that its sender and its receiver book
     differently.
@@ -98,10 +98,10 @@ def test_every_component_and_every_link_closes_within_the_tolerance(twin: Tuple[
     _, results = twin
     report = Acceptance.report(results)
     assert report["verdict"] == "closes"
-    assert report["tolerance"] == {"annual_relative": 0.001, "step_relative": 0.001, "step_absolute_kwh": 1e-06}
+    assert report["tolerance"] == {"annual_relative": 0.001, "step_relative": 0.001, "absolute_kwh": 1e-06}
     for entry in report["components"]:
         assert entry["verdict"] == "closes" and entry["failing_steps"] == 0, entry["component"]
-        assert abs(entry["residual_kwh"]) <= 0.001 * entry["throughput_kwh"] + 1e-6, entry["component"]
+        assert abs(entry["residual_kwh"]) <= max(1e-6, 0.001 * entry["throughput_kwh"]), entry["component"]
     assert report["links"] and all(link["verdict"] == "closes" for link in report["links"])
     assert not report["loop_faults"]
 

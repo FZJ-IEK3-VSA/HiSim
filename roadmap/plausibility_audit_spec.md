@@ -73,7 +73,7 @@ Some checks fail on today's HiSim, and are meant to: they show a known fault unt
 
 ### Mandatory Check Families
 1. **Energy Balance & Numerical Integrity (P0):**
-   - `balance_report.json`: `verdict == "closes"` (or `"nothing_declared"` with an empty list of components, as in `simple_system_setup_one`), `0` loop faults, `0` unlinked/unmetered/undeclared flows, all components within the tolerance the report itself states (`tolerance`: 0.1 % of the throughput), all meters agree.
+   - `balance_report.json`: `verdict == "closes"` (or `"nothing_declared"` with an empty list of components, as in `simple_system_setup_one`), `0` loop faults, `0` unlinked/unmetered/undeclared flows, all components within the tolerance the report itself states (`tolerance`: `max(1e-6 kWh, 0.1 % of the throughput)`), all meters agree.
    - `all_results.csv`: `0` NaN/Inf columns, expected row count matches `SimulationParameters`.
    - Silent dead-output check: if `DefrostTimeInSeconds.sum() > 0` then `DefrostHeatFromCircuitInWatt.sum() > 0`, and in a run whose steps are no longer than `part_load_above_seconds` (600 s) the last value of `DefrostEvents`, a running count, is above 0. Longer steps, as the audit's 900 s, average defrosting into a time fraction and count no events.
    - If no component cools (no air conditioner, no `cooling_enabled: true`) then no cooling Sankey (`cooling.html`). Fails today for a heat pump that defrosts (`hisim-audit-sankey-defrost-net-c3d4`).

@@ -880,8 +880,8 @@ def test_options_that_do_not_fit_together_stop_before_a_run(arguments: List[str]
 @pytest.mark.base
 def test_stress_scenario_s5_builds_with_window_controller(tmp_path: Path) -> None:
     """S5 (cooling_summer) enables window opening with a wired WindowController so EF-31 does not refuse it."""
-    from hisim.energy_system.executor import build_energy_system
-    from hisim.simulationparameters import SimulationParameters
+    from hisim.energy_system.executor import build_energy_system  # pylint: disable=import-outside-toplevel
+    from hisim.simulationparameters import SimulationParameters  # pylint: disable=import-outside-toplevel
 
     spec = runner.StressScenarios.all()["S5"]
     es_path = runner.prepare_scenario_yaml(spec, tmp_path)
@@ -889,3 +889,19 @@ def test_stress_scenario_s5_builds_with_window_controller(tmp_path: Path) -> Non
     built = build_energy_system(es_path, SimulationParameters.one_day_only(2021, 900))
     names = {name for name, _ in built.wired.components}
     assert {"Building", "WindowController"} <= names
+
+
+@pytest.mark.base
+def test_balance_audit_accepts_tiny_throughput_component_within_absolute_kwh_floor(tmp_path: Path) -> None:
+    """A near-idle component closing under tolerance.absolute_kwh passes BalanceChecks even when residual_percent > 0.1 %."""
+    house = CleanHouse.build()
+    house.balance["tolerance"] = {"annual_relative": 0.001, "step_relative": 0.001, "absolute_kwh": 1e-6}
+    pipe_entry = CleanHouse.balance_entry("Pipe", "HeatDistribution", 0.0, {})
+    pipe_entry.update(residual_percent=97.0, residual_kwh=3.3e-12)
+    house.balance["components"].append(pipe_entry)
+    ok_result = plausibility_audit.audit_results_dir(house.write(tmp_path / "ok" / "results"), scenario_id="ok")
+    assert not [f for f in ok_result.findings if f.check_id == Checks.COMPONENT_CLOSURE.check_id]
+
+    house.balance["components"][-1]["residual_kwh"] = 1.1e-6
+    bad_result = plausibility_audit.audit_results_dir(house.write(tmp_path / "bad" / "results"), scenario_id="bad")
+    assert any(f.check_id == Checks.COMPONENT_CLOSURE.check_id and f.subject == "Pipe" for f in bad_result.findings)

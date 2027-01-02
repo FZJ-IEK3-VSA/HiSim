@@ -783,7 +783,7 @@ class HydrogenStorage(PhysicsComponent):
             HydrogenStorage.CurrentHydrogenFillLevelPercent,
             lt.LoadTypes.ANY,
             lt.Units.PERCENT,
-            output_description="Current Hydrogen Fill Level Percent",
+            output_description="The fill level as a percentage of the capacity, from 0 (empty) to 100 (full).",
         )
         self.storage_delta: ComponentOutput = self.add_output(
             self.component_name,
@@ -997,7 +997,7 @@ class HydrogenStorage(PhysicsComponent):
         # discharging amount target
         energy_demand = charging_energy_demand + discharging_energy_demand  # W
         actual_delta = (hydrogen_input - hydrogen_output - losses_this_timestep) / self.seconds_per_timestep  # kg/s
-        percent_fill = self.hydrogenstorage.fill / self.max_capacity
+        fill_level_in_percent = 100.0 * self.hydrogenstorage.fill / self.max_capacity
 
         hydrogen_not_stored = stsv.get_input_value(self.charging_hydrogen) * self.seconds_per_timestep - hydrogen_input
 
@@ -1007,7 +1007,7 @@ class HydrogenStorage(PhysicsComponent):
         stsv.set_output_value(self.hydrogen_not_stored, hydrogen_not_stored)
         stsv.set_output_value(self.hydrogen_not_released, hydrogen_not_released)
         stsv.set_output_value(self.current_fill, self.hydrogenstorage.fill)
-        stsv.set_output_value(self.current_fill_percent, percent_fill)
+        stsv.set_output_value(self.current_fill_percent, fill_level_in_percent)
         stsv.set_output_value(self.compression_loss_channel, energy_demand)
         # a kilogram moved over the step, as a mean power
         power_per_kilogram_in_watt_per_kg = self.HYDROGEN_LOWER_HEATING_VALUE_IN_JOULE_PER_KG / self.seconds_per_timestep

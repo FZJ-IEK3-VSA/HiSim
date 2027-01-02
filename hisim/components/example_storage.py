@@ -205,7 +205,7 @@ class SimpleStorage(PhysicsComponent):
             SimpleStorage.CurrentFillLevelPercent,
             self.simplestorageconfig.loadtype,
             lt.Units.PERCENT,
-            output_description="Current Fill Level in Percent",
+            output_description="The fill level as a percentage of the capacity, from 0 (empty) to 100 (full).",
         )
 
     def i_save_state(self) -> None:
@@ -230,5 +230,5 @@ class SimpleStorage(PhysicsComponent):
         actual_delta_in_kwh = charging_delta_in_kwh + discharging_delta_in_kwh
         stsv.set_output_value(self.actual_delta, actual_delta_in_kwh)
         stsv.set_output_value(self.current_fill, self.state.fill_in_kwh)
-        percent_fill = self.state.fill_in_kwh / self.capacity_in_kwh
-        stsv.set_output_value(self.current_fill_percent, percent_fill)
+        fill_level_in_percent = 100.0 * self.state.fill_in_kwh / self.capacity_in_kwh
+        stsv.set_output_value(self.current_fill_percent, fill_level_in_percent)

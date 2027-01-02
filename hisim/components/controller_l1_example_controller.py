@@ -7,7 +7,7 @@ fill-level threshold.
 
 
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import ClassVar, NamedTuple
 
 from dataclasses_json import dataclass_json
 
@@ -63,9 +63,9 @@ class SimpleControllerState(NamedTuple):
 class SimpleController(ExplicitStateController[SimpleControllerState], L1ControllerComponent):
     """Example L1 controller that toggles a gas heater via storage fill-level hysteresis.
 
-    Reads a storage fill-level percentage input and sets a gas-heater power
-    output to 1 (on) when the level drops below the low threshold and to 0
-    (off) when it exceeds the high threshold. In between the heater stays as it is.
+    Reads the fill level of a storage in %, from 0 to 100, and sets a gas-heater power
+    output to 1 (on) when the level drops below 40 % and to 0
+    (off) when it exceeds 99 %. In between the heater stays as it is.
 
     It shows how a controller with a memory is written: the memory is one state,
     :meth:`decide` returns the next one and :meth:`publish` writes its outputs.
@@ -78,8 +78,8 @@ class SimpleController(ExplicitStateController[SimpleControllerState], L1Control
     StorageFillLevel: str = "FillLevelPercent"
     GasHeaterPowerLevel: str = "GasHeaterPowerLevel"
 
-    FILL_LEVEL_LOW_THRESHOLD: float = 0.4
-    FILL_LEVEL_HIGH_THRESHOLD: float = 0.99
+    LOW_FILL_LEVEL_IN_PERCENT: ClassVar[float] = 40.0
+    HIGH_FILL_LEVEL_IN_PERCENT: ClassVar[float] = 99.0
 
     def __init__(
         self,
@@ -110,8 +110,8 @@ class SimpleController(ExplicitStateController[SimpleControllerState], L1Control
         self.storage_fill_level_channel: ComponentInput = self.add_input(
             self.component_name,
             SimpleController.StorageFillLevel,
-            lt.LoadTypes.ELECTRICITY,
-            lt.Units.KWH,
+            lt.LoadTypes.ANY,
+            lt.Units.PERCENT,
             True,
         )
         self.gas_heater_power_channel: ComponentOutput = self.add_output(
@@ -140,10 +140,10 @@ class SimpleController(ExplicitStateController[SimpleControllerState], L1Control
         Returns:
             The state of this pass.
         """
-        fill_level = stsv.get_input_value(self.storage_fill_level_channel)
-        if fill_level < self.FILL_LEVEL_LOW_THRESHOLD:
+        fill_level_in_percent = stsv.get_input_value(self.storage_fill_level_channel)
+        if fill_level_in_percent < self.LOW_FILL_LEVEL_IN_PERCENT:
             return SimpleControllerState(heater_is_on=True)
-        if fill_level > self.FILL_LEVEL_HIGH_THRESHOLD:
+        if fill_level_in_percent > self.HIGH_FILL_LEVEL_IN_PERCENT:
             return SimpleControllerState(heater_is_on=False)
         return state
 

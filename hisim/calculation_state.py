@@ -218,6 +218,7 @@ SURVEY: Tuple[SurveyEntry, ...] = (
         "the (country, variant) pair",
         StateKind.PURE,
     ),
+    SurveyEntry("hisim.components.controller_l2_energy_management_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.generic_car:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.generic_pv_system:_MODULE_PER_NAME", "the lazy facade's submodule names", "the exported name", StateKind.PURE),
     SurveyEntry("hisim.components.generic_pv_system.calculation:DATABASE_FILE_KEYS", "pvlib database keys per enum member", "the enum member", StateKind.PURE),

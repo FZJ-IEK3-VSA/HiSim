@@ -1019,7 +1019,7 @@ rationale, confirmed unchanged; "Decided" = chosen from alternatives here.
 | D9 | §3.8 enforcement flip | **Keep `warn` indefinitely** — advisory until external/domain-expert reviews are in, not only the owner's attestations. |
 | D10 | Sequencing | Post-interview fixes package first, then carve the PR stack; attestations run in parallel at the owner's pace. |
 | D11 | Publishing | Everything prepared **locally** (branches, PR descriptions as text files); the owner pushes and opens PRs personally. |
-| D12 | Price-basis-year policy | Ratified: simulation year, else earliest covered year **with warning**; explicit parameter always wins. |
+| D12 | Price-basis-year policy | An explicit parameter always wins, then a staged plan's start year; otherwise 2026, the year of the reviewed cost rows, in every country — with any unstated anchor moved up to the country's earliest covered device year if later, and a staged plan stating neither `price_basis_year` nor `plan_start_year` refused. The simulation year plays no part. |
 | D13 | Timeline sign validation | Ratified: **on by default** at `CashFlowTimeline.add`, payer-aware for the levy, explicit `validate=False` escape for synthetic test timelines. |
 | D14 | PostProcessingOptions values | Ratified: renumbered 28/29 with main's scheme — values are positional, options are referenced by name. |
 | D15 | Worked-example file layout | Ratified: **one .xlsx per example** (workbook-scoped names; per-example git churn). |

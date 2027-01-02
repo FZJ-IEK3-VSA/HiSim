@@ -3450,11 +3450,7 @@ def economic_assumptions(results: Sequence[LifecycleCostResult]) -> List[Assumpt
     result = evaluated[0]
     params = result.parameters
     configuration = AssumptionGroups.CONFIGURATION_SOURCE
-    # An absent basis year is not a configured one: the engine falls back to the simulation year,
-    # and citing "configuration" for it would credit the run with a decision nobody made. A result
-    # that carries neither states that, rather than printing the word None as a year.
-    basis_year = params.price_basis_year if params.price_basis_year is not None else result.simulation_year
-    basis_source = configuration if params.price_basis_year is not None else "simulation year (default)"
+    basis_year = params.price_basis_year
     rows: List[AssumptionRow] = [
         AssumptionRow(AssumptionGroups.FRAME, "interest rate (discount rate)",
                       params.interest_rate, configuration, AssumptionKinds.PERCENT),
@@ -3463,7 +3459,7 @@ def economic_assumptions(results: Sequence[LifecycleCostResult]) -> List[Assumpt
                       AssumptionKinds.YEARS, "a"),
         AssumptionRow(AssumptionGroups.FRAME, "price basis year",
                       basis_year if basis_year is not None else "not stated",
-                      basis_source if basis_year is not None else "neither configured nor simulated",
+                      configuration if basis_year is not None else "not stated",
                       AssumptionKinds.YEAR if basis_year is not None else AssumptionKinds.PLAIN),
         AssumptionRow(AssumptionGroups.FRAME, "annuity factor",
                       params.annuity_factor(),

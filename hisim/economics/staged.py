@@ -671,21 +671,20 @@ class StagedEvaluator:
         ordered, after_period = ordered[:counted], ordered[counted:]
         if parameters.price_basis_year is None and plan_start_year is not None:
             # Resolved once, here, so every stage's evaluation reads the same basis year and the
-            # engine's own fallback to the simulation year never runs inside this plan. The one
+            # engine's own default year never applies inside this plan. The one
             # place both entry points resolve it: `staged --parameters` leaves it unset for this.
             parameters = replace(
                 parameters,
-                price_basis_year=effective_price_basis_year(
-                    parameters, self.database, ordered[0].inputs.simulation_year, plan_start_year
-                ),
+                price_basis_year=effective_price_basis_year(parameters, self.database, plan_start_year),
             )
             basis_year_origin = EchoOrigin.PLAN_START_YEAR
+            clamped = "" if parameters.price_basis_year == plan_start_year else f" (moved up to the first year with device prices for {parameters.country})"
             log.warning(
                 f"No price basis year stated by the stages or the parameters; the plan is priced at "
-                f"{parameters.price_basis_year}, taken from plan_start_year {plan_start_year}."
+                f"{parameters.price_basis_year}, taken from plan_start_year {plan_start_year}{clamped}."
             )
         if parameters.price_basis_year is None:
-            # Nothing states year 0, and the engine's fallback would take the simulation year.
+            # Nothing states year 0, and the engine's default year is not a statement about this plan.
             path = f"{ParameterKeys.ROOT_PATH}.{ParameterKeys.PRICE_BASIS_YEAR}"
             problem = ParameterProblem(
                 path=path, code=ParameterProblemCodes.MISSING.format(path=path), message=self.YEAR_ZERO_MESSAGE
@@ -896,7 +895,7 @@ class StagedEvaluator:
     def _validate_comparable(self, stages: Tuple[Stage, ...]) -> None:
         """Refuse stages whose simulations describe different years, different periods or another layer of insulation that is kept.
 
-        `simulation_year` (the calendar year and price basis fallback), `weather_year` (the year of the weather data;
+        `simulation_year` (the calendar year of the simulation), `weather_year` (the year of the weather data;
         `EvaluationInputs.weather_year` says what an unknown one means) and `simulated_period_fraction` (the divisor
         that turns a simulated period into a year) must agree across a plan, and so must an insulation layer that two
         stages share (`KeptLayers`); everything else may differ between stages.
@@ -1848,7 +1847,7 @@ class StagedEvaluator:
         for owner, entry in placed:
             if entry.category in StagedCategories.RESIDUAL_BASIS:
                 installations.setdefault(entry.subject, {}).setdefault((entry.year, owner), []).append(entry)
-        price_basis_year = evaluator.price_basis_year(stages[0].inputs)
+        price_basis_year = evaluator.price_basis_year()
         residuals: Dict[str, Tuple[int, CashFlowEntry]] = {}
         for subject in sorted(installations):
             (year, owner), basis = max(installations[subject].items(), key=lambda item: item[0])

@@ -151,9 +151,7 @@ def _the_year_the_shipped_data_prices_at() -> int:
     Returns:
         The resolved basis year for :data:`STAGE_COUNTRY` in the shipped cost database.
     """
-    return effective_price_basis_year(
-        EconomicParameters(country=STAGE_COUNTRY), CostDatabase(), SyntheticPlan.YEAR
-    )
+    return effective_price_basis_year(EconomicParameters(country=STAGE_COUNTRY), CostDatabase())
 
 
 def _as_a_backend_stage(directory: Path, country: Optional[str], price_basis_year: Optional[int]) -> None:

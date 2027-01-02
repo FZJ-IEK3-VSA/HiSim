@@ -230,8 +230,8 @@ stage directory holding only the extract and the mapping report, which is what a
 ships, still states both. The two files of one stage must agree, and so must all the stages
 (`stage.country.mismatch`, `stage.price_basis_year.mismatch`). A value in the parameters file is
 only checked against theirs, and a plan whose stages state neither anywhere and whose file states
-neither is refused — never priced as German, and never at a basis year re-derived from the
-simulation year. A stage whose files state no `schema_version` was written by an older HiSim; it is
+neither is refused — never priced as German, and never at a basis year the stages were not
+priced at. A stage whose files state no `schema_version` was written by an older HiSim; it is
 refused, and its simulation has to be run again.
 
 `investment_overrides` states the reader's quoted prices (renovisorissues #53, schema version 6):
@@ -459,7 +459,7 @@ simulation).
 | `adapter.py` | Compatibility adapter for components that have not yet adopted `get_cost_facts()`: maps known classes/configs to facts, a meter's hardware included. What a meter measured is billed from its `metered_exchanges()` in `bridge.py`. Shrinks as adoption grows. |
 | `audit.py` | `cost_audit.csv` (one row per component: origin, sources, bands, subsidies; §9.5). |
 | `exports.py` | All JSON/CSV exports and the namespaced lifecycle KPIs with `value_min`/`value_max` bands (§7.2–§7.4). |
-| `bridge.py` | The postprocessing entry point behind `COMPUTE_LIFECYCLE_COSTS`: collects facts/flows from a finished run, picks a covered price basis year, evaluates the default bundle, writes everything. Opt-in, and loud: a fleet the cost model cannot describe — an undeclared component (§9.2), a recognized one whose facts don't build, a meter that declares no exchange or whose run lacks an output it names, a declared fact the database can't price — fails the run rather than producing a cost report with a hole in it (D7). |
+| `bridge.py` | The postprocessing entry point behind `COMPUTE_LIFECYCLE_COSTS`: collects facts/flows from a finished run, resolves the price basis year (stated year or 2026 default, moved up to the earliest covered device year if later), evaluates the default bundle, writes everything. Opt-in, and loud: a fleet the cost model cannot describe — an undeclared component (§9.2), a recognized one whose facts don't build, a meter that declares no exchange or whose run lacks an output it names, a declared fact the database can't price — fails the run rather than producing a cost report with a hole in it (D7). |
 | `validation.py` | Data-file CI: source completeness, coverage matrix, question coverage, staleness, every AI estimate equal to its batch file (§9.6). |
 | `estimate_batches.py` | The batch files of AI cost estimates (`cost_database/estimates/`): their loader, the agreement rule of the two blind estimates, and the committed values named as the ledger names them (§3.6). |
 | `estimate_rulings.py` | What a batch file may record beside two estimates: the correction of a factual error, and the owner's decision after a disagreement (§3.6). |
@@ -1008,10 +1008,14 @@ is a fraction, 0.03 for 3 %; one of 1 or more is refused:
 `observation_period_in_years` (20), `interest_rate` (0.03), `general_price_escalation_rate`
 (0.02), `investment_price_escalation_rate` (0.02), `co2_price_scenario` ("central"),
 `co2_damage_cost_in_euro_per_ton` (250), `anyway_threshold_years` (2),
-`price_basis_year` (defaults to the simulation year; when the database has no data for the
-simulated year the engine falls back to the earliest covered year with a warning — the same
-policy for every entry point, see `evaluator.effective_price_basis_year`, and the resolved year
-is recorded on the result's `parameters`),
+`price_basis_year` (unset, non-staged evaluations read prices at `EconomicParameters.DEFAULT_PRICE_BASIS_YEAR`, 2026,
+the year of the reviewed cost rows, in every country and whatever year was simulated; a staged plan
+that states its `plan_start_year` takes that year instead, and a staged plan stating neither is
+refused (`parameters.price_basis_year.missing`). Both unstated anchors are moved up to the country's
+earliest covered device year if they lie before it — see `evaluator.effective_price_basis_year`, and
+the resolved year is recorded on the result's `parameters`; the emission factors stand in the energy
+price rows and follow the same year. A country or class without a row of that year is priced at its
+latest earlier row if one exists; otherwise the lookup is refused),
 `apply_subsidies` (True), `allow_counterfactual_billing` (False — rebilling a load profile
 under a tariff it was not simulated with must be opted into, §4.6).
 

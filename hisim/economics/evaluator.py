@@ -48,7 +48,6 @@ from hisim.economics.results import (
 )
 from hisim.economics.subsidies import EarlierGrants, SubsidyCatalog, SubsidyContext, SubsidyPackageContext
 from hisim.loadtypes import ComponentType
-from hisim.write_guard import WriteGuard
 
 
 @dataclass
@@ -65,58 +64,29 @@ class UnresolvedSubject:
     reason: str
 
 
-def effective_price_basis_year(
-    parameters: EconomicParameters,
-    database: CostDatabase,
-    simulation_year: int,
-    plan_start_year: Optional[int] = None,
-    *,
-    warned: Optional[Set[Tuple[str, str, int, int]]] = None,
-) -> int:
+def effective_price_basis_year(parameters: EconomicParameters, database: CostDatabase, plan_start_year: Optional[int] = None) -> int:
     """Return the price basis year used for every database lookup.
 
-    The price basis year is the year whose prices the cost database is read at. An explicit
-    `EconomicParameters.price_basis_year` wins. Otherwise it is `plan_start_year` when given, else the simulation year;
-    if the shipped database starts later than that year, its earliest covered year is used and a warning is logged,
-    since the database itself refuses uncovered years. Only `StagedEvaluator` passes `plan_start_year`. The
-    bridge and the re-pricing CLI both call this, so they derive the same year from the same file.
+    The price basis year is the year whose prices the cost database is read at. A stated
+    `EconomicParameters.price_basis_year` wins; otherwise the anchor is a stated `plan_start_year` or
+    `EconomicParameters.DEFAULT_PRICE_BASIS_YEAR`, moved up to the first year the country has device prices for
+    if the anchor lies before that. The simulated year plays no part. The bridge, the audit, the re-pricing CLI
+    and the staged evaluator all call this, so they derive the same year from the same file.
 
     Args:
         parameters: The assumptions; their `price_basis_year` wins when set.
         database: The cost database, for the earliest year it prices the country's devices at.
-        simulation_year: The `simulation_year` of the evaluated inputs.
         plan_start_year: The calendar year a staged plan starts in, or None outside a staged plan or when the plan
             names none.
-        warned: Optional caller-owned set of ``(country, anchor_kind, anchor_year, earliest_year)``
-            keys for warn-once deduplication outside an active calculation scope. When omitted,
-            deduplication follows the active :class:`~hisim.write_guard.WriteGuard` calculation
-            object's natural lifetime.
 
     Returns:
         The price basis year.
     """
     if parameters.price_basis_year is not None:
         return parameters.price_basis_year
-    anchor = plan_start_year if plan_start_year is not None else simulation_year
+    anchor = plan_start_year if plan_start_year is not None else EconomicParameters.DEFAULT_PRICE_BASIS_YEAR
     earliest = database.earliest_device_year(parameters.country)
-    if earliest is None or earliest <= anchor:
-        return anchor
-    which = "plan start year" if plan_start_year is not None else "simulation year"
-    # The anchor's kind is part of the key: a plan start year and a simulation year that happen to
-    # be equal are two different statements, and silencing one with the other would hide which.
-    key = (parameters.country, which, anchor, earliest)
-    message = (
-        f"No device cost data valid at {which} {anchor} for {parameters.country}; "
-        f"using price basis year {earliest} (earliest available). Set "
-        "EconomicParameters.price_basis_year to override."
-    )
-    if warned is not None:
-        if key not in warned:
-            warned.add(key)
-            log.warning(message)
-    else:
-        WriteGuard.warn_once_in_calculation(("price_basis_year", key), message)
-    return earliest
+    return anchor if earliest is None else max(anchor, earliest)
 
 
 @dataclass
@@ -354,13 +324,13 @@ class EconomicEvaluator:
         """
         return resolve_investment_escalation_rate(asset_class, self.parameters, self.database).rate
 
-    def price_basis_year(self, inputs: EvaluationInputs) -> int:
+    def price_basis_year(self) -> int:
         """Return the price basis year for database lookups (see `effective_price_basis_year`).
 
         Every device entry, energy price and asset age in one evaluation is resolved against this year, which need not
         be the simulated weather year.
         """
-        return effective_price_basis_year(self.parameters, self.database, inputs.simulation_year)
+        return effective_price_basis_year(self.parameters, self.database)
 
     def _year_zero(self, price_basis_year: int) -> int:
         """Return the calendar year of the timeline's year 0.
@@ -371,14 +341,14 @@ class EconomicEvaluator:
         """
         return price_basis_year if self._plan_year_zero is None else self._plan_year_zero
 
-    def effective_parameters(self, inputs: EvaluationInputs) -> EconomicParameters:
+    def effective_parameters(self) -> EconomicParameters:
         """Return the parameters as used, with the resolved price basis year filled in.
 
         Reports read the basis year off the result, so the caller's parameters are not modified.
         """
         if self.parameters.price_basis_year is not None:
             return self.parameters
-        return replace(self.parameters, price_basis_year=self.price_basis_year(inputs))
+        return replace(self.parameters, price_basis_year=self.price_basis_year())
 
     # ------------------------------------------------------------------ pre-run resolution check (§9.3)
 
@@ -400,7 +370,7 @@ class EconomicEvaluator:
             All problems in subject order, then carrier order; empty when everything resolves.
         """
         problems: List[ResolutionProblem] = []
-        year = self.price_basis_year(inputs)
+        year = self.price_basis_year()
         for unresolved in inputs.unresolved_subjects:
             problems.append(
                 ResolutionProblem(
@@ -497,7 +467,7 @@ class EconomicEvaluator:
                 CO2 mass accounting, the written-off sunk cost and the levy basis.
         """
         params = self.parameters
-        price_basis_year = self.price_basis_year(inputs)
+        price_basis_year = self.price_basis_year()
         # The horizon, the rates and the thresholds this run assumes, each recorded once.
         EngineDefaults.record_evaluation_defaults(ledger, params)
         return TimelinePipeline.run(
@@ -613,7 +583,7 @@ class EconomicEvaluator:
                 carries the resolved price basis year.
         """
         # Same values as self.parameters, but with the resolved price basis year recorded.
-        params = self.effective_parameters(inputs)
+        params = self.effective_parameters()
         # `is None`, not `or`: `ProvenanceLedger` defines `__len__`, so a caller-supplied but
         # still-empty ledger is falsy and must not be replaced by a fresh one.
         ledger = ledger if ledger is not None else ProvenanceLedger()

@@ -445,8 +445,7 @@ class LifecycleCostResult:
     #: Share of a year the simulation covered; the divisor behind the quantities above.
     simulated_period_fraction: float = 1.0
     #: The year the simulation this result prices was run for — the report header's "Simulation
-    #: year" and the fallback price basis of the degenerate-band note. Carried here so
-    #: presentation needs no `EvaluationInputs`.
+    #: year". Carried here so presentation needs no `EvaluationInputs`.
     simulation_year: Optional[int] = None
     #: Port energies of the run per year: every declared port, fluid-loop tag and metered
     #: exchange scaled from the simulated period to kWh per year using the same divisor as

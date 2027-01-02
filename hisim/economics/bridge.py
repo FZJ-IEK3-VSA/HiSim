@@ -932,7 +932,7 @@ def compute_lifecycle_costs(
         inputs,
         result_directory,
         country=parameters.country,
-        price_basis_year=effective_price_basis_year(parameters, database, inputs.simulation_year),
+        price_basis_year=effective_price_basis_year(parameters, database),
     )
     # A configured catalog that will not load, or whose path does not resolve, raises
     # `CostDataError` instead of silently booking no subsidy. `load_configured` is shared with the

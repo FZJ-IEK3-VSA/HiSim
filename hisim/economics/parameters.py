@@ -71,6 +71,12 @@ class EconomicParameters:
     CONFIG_OVERRIDE (`engine_defaults.EngineDefaults.record_for`).
     """
 
+    #: The year whose prices a non-staged evaluation without a stated price year reads (moved up to the country's
+    #: earliest covered device year if later): the year of the reviewed cost rows (owner decision of 2026-12-27,
+    #: bead hisim-audit-hp-pv-tank-capex-y6z7). The weather and the calendar of the simulation say nothing about
+    #: the prices; a staged plan uses its stated `plan_start_year` instead, or is refused when neither is stated.
+    DEFAULT_PRICE_BASIS_YEAR: ClassVar[int] = 2026
+
     observation_period_in_years: int = 20
     # Nominal calculation interest rate (discount rate).
     interest_rate: float = 0.03
@@ -90,7 +96,9 @@ class EconomicParameters:
     co2_price_scenario: str = "central"
     # CO2 damage cost for the macroeconomic perspective (UBA recommendation ~250 EUR/t).
     co2_damage_cost_in_euro_per_ton: float = 250.0
-    # Price basis year for database lookups; defaults to the simulation year.
+    # Price basis year for database lookups. None means nobody stated one: a staged plan then takes its start year
+    # when stated (otherwise the plan is refused), any other evaluation `DEFAULT_PRICE_BASIS_YEAR`, moved up to the
+    # country's earliest covered device year if later (`evaluator.effective_price_basis_year`).
     price_basis_year: Optional[int] = None
     country: str = "DE"
     apply_subsidies: bool = True  # default for perspectives that don't override it

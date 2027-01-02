@@ -14,7 +14,6 @@ from hisim.economics.evaluator import effective_price_basis_year
 from hisim.economics.parameters import EconomicParameters
 from hisim.economics.service_life import LifeOrigin, ServiceLifeLookup
 from hisim.loadtypes import ComponentType
-from hisim.renovisor.simulation import SimulationSetup
 
 
 class UnknownAge:
@@ -34,16 +33,14 @@ class UnknownAge:
     would put every one of an old house in year 1 at once.
 
     Both inputs are the engine's own. The price basis year is the one the run prices at
-    (:func:`~hisim.economics.evaluator.effective_price_basis_year` for the calculation's country and
-    simulation year, which ``economic_inputs.json`` records), and the service life is the one the
+    (:func:`~hisim.economics.evaluator.effective_price_basis_year`, which ``economic_inputs.json``
+    records), and the service life is the one the
     engine reads for the asset class at that year from the cost database -- the entry's
     ``service_life_in_years``, or the engine's fallback
     (:attr:`~hisim.economics.calculators.context_resolution.ContextResolutionConstants.FALLBACK_SERVICE_LIFE_IN_YEARS`)
     for a class the database has no entry for at all, which the mapping report then says. A country
     the database has no device data for at all is the same case for every class: its assets take the fallback
-    too, at the price basis year the engine derives for such a country (the simulation year, as
-    :func:`~hisim.economics.evaluator.effective_price_basis_year` has no earlier year to move to),
-    and the note says that it is the country, not the class, the data lacks. That keeps such a
+    too, and the note says that it is the country, not the class, the data lacks. That keeps such a
     request translatable; whether it can be *priced* is the engine's question, not the
     translator's. Any other failure of the lookup -- a class priced only from a later year in a
     country that has data -- is an error of the data and propagates.
@@ -68,13 +65,11 @@ class UnknownAge:
         "cost database has no entry for {asset_class}; never before the construction year {built}"
     )
 
-    #: What it says when the country has no device data at all, so both the price basis year and
-    #: the service life are the engine's own choices for a country it cannot price from data.
+    #: What it says when the country has no device data at all, so the service life is the engine's fallback.
     NO_COUNTRY_DATA_NOTE: ClassVar[str] = (
         "the request states no installation year, so the asset is assumed to be at mid-life: the price "
-        "basis year {basis} (the simulation year, as the engine takes it for a country without device "
-        "data) less half its service life of {life:g} years, the engine's fallback: the cost database "
-        "has no device data for {country}; never before the construction year {built}"
+        "basis year {basis} less half its service life of {life:g} years, the engine's fallback: the "
+        "cost database has no device data for {country}; never before the construction year {built}"
     )
 
     #: The key of an occurrence's installation year (catalogue option ``installation_year``).
@@ -91,9 +86,11 @@ class UnknownAge:
         return cls._database
 
     @classmethod
-    def price_basis_year(cls, country: str) -> int:
+    def price_basis_year(cls, country: str, database: Optional[CostDatabase] = None) -> int:
         """The price basis year a RenoVisor run of this country prices at, as the engine derives it."""
-        return effective_price_basis_year(EconomicParameters(country=country), cls.database(), SimulationSetup.CALENDAR_YEAR)
+        return effective_price_basis_year(
+            EconomicParameters(country=country), cls.database() if database is None else database
+        )
 
     @classmethod
     def service_life(cls, asset_class: ComponentType, year: int, country: str) -> Tuple[float, bool]:

@@ -383,7 +383,7 @@ class AdvancedElectrolyzer(PhysicsComponent):
             lt.LoadTypes.ANY,
             lt.Units.ANY,
             output_description="Electrolyzer Efficiency",
-            aggregation=lt.OutputAggregation.NONE,
+            aggregation=lt.OutputAggregation.RATIO,
         )
         self.power_level_channel: ComponentOutput = self.add_output(
             self.component_name,

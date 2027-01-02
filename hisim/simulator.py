@@ -1118,7 +1118,7 @@ class Simulator:
             # avoid creating a spurious (empty) index that misaligns on concat.
             if frame.shape[1] == 0:
                 return pd.DataFrame(columns=frame.columns)
-            if aggregation == OutputAggregation.NONE:
+            if not aggregation.has_aggregate:
                 period_index = frame.iloc[:, :1].resample("ME").last().index
                 return pd.DataFrame(np.nan, index=period_index, columns=frame.columns)
             return frame.resample("ME").agg(aggregation.value)
@@ -1203,7 +1203,7 @@ class Simulator:
         """Return the value of one output over the whole run, by its aggregation.
 
         Example: a power in W (``MEAN``) gives its mean, an energy in Wh (``SUM``) its total, a
-        running total (``LAST``) its final value, and a controller state (``NONE``) NaN.
+        running total (``LAST``) its final value, and a controller state (``NONE``) or a COP (``RATIO``) NaN.
 
         Args:
             column: The output's time series.

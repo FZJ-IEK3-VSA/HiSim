@@ -544,7 +544,7 @@ class Component:
     def energy_ratios(self, column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:  # pylint: disable=unused-argument
         """Say from which powers the efficiencies of this component over a month are formed; none for most components.
 
-        A component that publishes a COP or an efficiency declares that output ``OutputAggregation.NONE``, because a mean
+        A component that publishes a COP or an efficiency declares that output ``OutputAggregation.RATIO``, because a mean
         of it counts the idle steps as 0, and returns here what it delivers and what it takes. The monthly result table gets
         one column for each ratio. For example, an air conditioner returns its heat over its electricity while it heats and
         while it cools. It is called once, after the run.

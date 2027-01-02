@@ -336,9 +336,10 @@ class PostProcessor:
         ppdt: PostProcessingDataTransfer,
         chart_selection: ChartSelection,
     ) -> None:
-        """Make the monthly bar chart of every charted output.
+        """Make the monthly bar chart of every charted output that has monthly values.
 
-        A bar is the month's sum, mean or end-of-month value, by the output's declared aggregation.
+        A bar is the month's sum, mean or end-of-month value, by the output's declared aggregation. A COP, which
+        declares ``RATIO``, has none of these and gets no bars.
 
         Args:
             ppdt: The run's results and parameters.
@@ -348,6 +349,8 @@ class PostProcessor:
         from hisim.postprocessing import charts as charts_module  # pylint: disable=import-outside-toplevel
 
         for index, output in chart_selection.charted_outputs:
+            if not output.aggregation.has_aggregate:
+                continue
             my_bar = charts_module.BarChart(
                 output=output.full_name,
                 component_name=output.component_name,
@@ -456,7 +459,7 @@ class PostProcessor:
         ``EXPORT_MONTHLY_RESULTS``, their monthly values into ``all_results_monthly.csv``; without it
         each output gets its own file, and with ``EXPORT_MONTHLY_RESULTS`` its own ``*_monthly.csv``.
         A monthly value is the month's sum, mean or last value, by the output's declared aggregation, and
-        empty for an output declaring ``NONE``. The efficiencies of the months, such as the heat over the electricity of a
+        empty for an output declaring ``NONE`` or ``RATIO``. The efficiencies of the months, such as the heat over the electricity of a
         heat pump, are columns of their own behind the outputs (``Simulator.get_std_results``).
 
         Args:

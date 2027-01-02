@@ -227,4 +227,4 @@ class AssemblyComposer:
             order.append(cls.COOLING_IMPORT)
         if blueprint.fuel_supply is not None:
             order.append(blueprint.fuel_supply.import_key)
-        return order + ["grid", "battery", cls.ENERGY_MANAGER_IMPORT]
+        return order + ["grid", "battery", cls.ENERGY_MANAGER_IMPORT, "WindowController"]

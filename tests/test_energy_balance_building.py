@@ -234,7 +234,7 @@ def test_the_building_s_flows_are_physical(week: Tuple[str, str, Path]) -> None:
     if week_name == "january":
         assert totals["HeatReceivedInWatt"] > totals["SolarGainThroughWindows"]
     else:
-        assert building_column(results, "OpenWindow").sum() > 0, "the occupants air the house in July"
+        assert result_column(results, "WindowController", "OpenWindow").sum() > 0, "the occupants air the house in July"
         assert (building_column(results, "TheoreticalThermalBuildingDemand") < 0.0).any(), "the house asks for cooling"
 
 

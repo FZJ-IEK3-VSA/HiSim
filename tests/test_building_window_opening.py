@@ -16,8 +16,8 @@ So the two set points may overlap. The heating season is a daily signal of the h
 step. On a day outside it, the occupants leave the cooling to a cooling device, if the house has one.
 
 The opening rule reads the room air the step starts from, never the pass's solved air, so the room's reaction to the
-heating cannot flip it within a step. What airing does to the room, and how long the windows stay open, is tested in
-``tests/test_building_window_airing.py``.
+heating cannot flip it within a step. The rule itself is tested in ``tests/test_window_controller.py``; what airing does to
+the room, and how long the windows stay open, in ``tests/test_building_window_airing.py``.
 """
 
 import dataclasses
@@ -29,102 +29,10 @@ from hisim import component as cp
 from hisim.caching import CacheSettings
 from hisim.components.building import Building
 from hisim.components.heating_curve import HeatingCurveController
+from hisim.components.window_controller import WindowController
 from tests import functions_for_testing as fft
+from tests.aired_house import AiredHouse
 from tests.test_building_one_day_snapshot import OneDaySnapshot, SyntheticDayProfiles
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("indoor_in_celsius", "outside_in_celsius", "expected"),
-    [
-        (25.5, 18.0, True),
-        (25.0, 18.0, False),
-        (25.0 + 1e-12, 18.0, False),
-        (25.005, 18.0, False),
-        (25.02, 18.0, True),
-        (25.5, 26.0, False),
-        (24.0, 18.0, False),
-    ],
-)
-def test_the_windows_open_only_clearly_above_the_cooling_set_temperature(
-    indoor_in_celsius: float, outside_in_celsius: float, expected: bool
-) -> None:
-    """With a 22 °C closing temperature and a 25 °C cooling set temperature outside the heating season: aired above 25.01 °C with a cooler outside only.
-
-    The rows near 25 °C are absolute temperatures, not multiples of the margin, so a margin shrunk toward the
-    simulator's convergence tolerance of 1e-4 K, which would let float noise flip the windows again, fails the test.
-    """
-    assert (
-        Building.occupants_have_the_windows_open(
-            windows_were_open=False,
-            a_device_may_cool=False,
-            aired_temperature_in_celsius=22.0,
-            set_cooling_temperature_in_celsius=25.0,
-            indoor_air_temperature_in_celsius=indoor_in_celsius,
-            outside_temperature_in_celsius=outside_in_celsius,
-        )
-        is expected
-    )
-
-
-@pytest.mark.base
-@pytest.mark.parametrize("windows_were_open", [False, True])
-@pytest.mark.parametrize("indoor_in_celsius", [25.5, 27.0, 35.0])
-def test_the_windows_stay_shut_on_a_day_a_device_may_cool(indoor_in_celsius: float, windows_were_open: bool) -> None:
-    """A room above its 25 °C cooling set temperature, with 10 °C outside, is left to the cooling device."""
-    assert not Building.occupants_have_the_windows_open(
-        windows_were_open=windows_were_open,
-        a_device_may_cool=True,
-        aired_temperature_in_celsius=22.0,
-        set_cooling_temperature_in_celsius=25.0,
-        indoor_air_temperature_in_celsius=indoor_in_celsius,
-        outside_temperature_in_celsius=10.0,
-    )
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(
-    ("indoor_in_celsius", "outside_in_celsius", "expected"),
-    [(25.0, 18.0, True), (22.0, 18.0, True), (21.0, 18.0, True), (22.0, 22.0, False), (22.0, 23.0, False), (30.0, 31.0, False)],
-)
-def test_windows_left_open_stay_open_while_the_outside_is_cooler(
-    indoor_in_celsius: float, outside_in_celsius: float, expected: bool
-) -> None:
-    """Windows the previous step left open stay open below the 25 °C cooling set temperature, with a cooler outside only.
-
-    Catches: a rule that shuts the windows once airing has brought the air below the opening threshold.
-    """
-    assert (
-        Building.occupants_have_the_windows_open(
-            windows_were_open=True,
-            a_device_may_cool=False,
-            aired_temperature_in_celsius=22.0,
-            set_cooling_temperature_in_celsius=25.0,
-            indoor_air_temperature_in_celsius=indoor_in_celsius,
-            outside_temperature_in_celsius=outside_in_celsius,
-        )
-        is expected
-    )
-
-
-@pytest.mark.base
-@pytest.mark.parametrize(("indoor_in_celsius", "expected"), [(21.96, False), (22.06, True), (30.0, True)])
-def test_the_windows_open_too_when_the_cooling_set_temperature_is_below_the_closing_temperature(indoor_in_celsius: float, expected: bool) -> None:
-    """A room that should be at 21 °C is aired on a cool night from 0.01 K above the 22 °C the occupants air down to.
-
-    Catches: windows that stay shut in an overheated house because its cooling set temperature is low.
-    """
-    assert (
-        Building.occupants_have_the_windows_open(
-            windows_were_open=False,
-            a_device_may_cool=False,
-            aired_temperature_in_celsius=22.0,
-            set_cooling_temperature_in_celsius=21.0,
-            indoor_air_temperature_in_celsius=indoor_in_celsius,
-            outside_temperature_in_celsius=10.0,
-        )
-        is expected
-    )
 
 
 class AiredDay(NamedTuple):
@@ -194,8 +102,9 @@ class EmitterDay:
         source_outputs = OneDaySnapshot.wire_synthetic_inputs(building, OneDaySnapshot.SCALED_VARIANT_NAME)
         heating_season_source = source_outputs["heating_season_channel"]
         sources = list(source_outputs.values())
-        fft.add_global_index_of_components([*sources, building])
-        stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*sources, building]))
+        house = AiredHouse(building, OneDaySnapshot.SCALED_VARIANT_INITIAL_INTERNAL_TEMPERATURE_IN_CELSIUS)
+        fft.add_global_index_of_components([*sources, *house.components])
+        stsv = cp.SingleTimeStepValues(fft.get_number_of_outputs([*sources, *house.components]))
         building.i_prepare_simulation()
         input_vectors = OneDaySnapshot.input_vectors_for(
             OneDaySnapshot.SCALED_VARIANT_NAME, set_heating_temperature_in_celsius=cls.SET_HEATING_TEMPERATURE_IN_CELSIUS
@@ -209,10 +118,10 @@ class EmitterDay:
             if building_temperature_modifier_in_kelvin != 0.0:
                 effective_source = source_outputs["effective_set_heating_temperature_channel"]
                 stsv.values[effective_source.global_index] += building_temperature_modifier_in_kelvin
-            building.i_save_state()
-            passes = cls.converge_step(building, stsv, timestep) if uses_emitters else cls.simulate_once(building, stsv, timestep)
-            outputs: Dict[str, float] = OneDaySnapshot.read_outputs(building, stsv)
-            day.open_window_per_step.append(outputs[Building.OpenWindow])
+            house.save()
+            passes = cls.converge_step(house, stsv, timestep) if uses_emitters else cls.simulate_once(house, stsv, timestep)
+            outputs: Dict[str, float] = house.outputs(stsv)
+            day.open_window_per_step.append(outputs.get(WindowController.OpenWindow, 0.0))
             day.indoor_air_temperature_in_celsius_per_step.append(outputs[Building.TemperatureIndoorAir])
             day.passes_per_step.append(passes)
             day.theoretical_heating_demand_in_watt_per_step.append(outputs[Building.TheoreticalHeatingDemand])
@@ -220,14 +129,13 @@ class EmitterDay:
         return day
 
     @staticmethod
-    def simulate_once(building: Building, stsv: cp.SingleTimeStepValues, timestep: int) -> int:
-        """Simulate one step in one pass, with the delivered heat the snapshot's profile wrote, and return 1, its pass count."""
-        building.i_restore_state()
-        building.i_simulate(timestep, stsv, False)
+    def simulate_once(house: AiredHouse, stsv: cp.SingleTimeStepValues, timestep: int) -> int:
+        """Solve one step once, with the delivered heat the snapshot's profile wrote, and return 1, how often it was solved."""
+        house.simulate(timestep, stsv)
         return 1
 
     @classmethod
-    def converge_step(cls, building: Building, stsv: cp.SingleTimeStepValues, timestep: int) -> int:
+    def converge_step(cls, house: AiredHouse, stsv: cp.SingleTimeStepValues, timestep: int) -> int:
         """Iterate one step until the emitters' heat, computed from the published air temperature, stops changing.
 
         The first pass heats with the emitters' heat into the room the step starts from; every later pass with their
@@ -236,13 +144,13 @@ class EmitterDay:
         Returns:
             The passes the step took, or :attr:`MAXIMUM_PASSES` plus one when it did not converge.
         """
+        building = house.building
         delivered_source = building.thermal_power_delivered_channel.source_output
         assert delivered_source is not None, "the snapshot wires the delivered heat"
         delivered_in_watt = cls.emitter_heat_in_watt(building.state.indoor_air_temperature_in_celsius)
         for passes in range(1, cls.MAXIMUM_PASSES + 1):
             stsv.values[delivered_source.global_index] = delivered_in_watt
-            building.i_restore_state()
-            building.i_simulate(timestep, stsv, False)
+            house.simulate(timestep, stsv)
             next_delivered_in_watt = cls.emitter_heat_in_watt(stsv.values[building.indoor_air_temperature_channel.global_index])
             if abs(next_delivered_in_watt - delivered_in_watt) < cls.CONVERGENCE_TOLERANCE_IN_WATT:
                 return passes

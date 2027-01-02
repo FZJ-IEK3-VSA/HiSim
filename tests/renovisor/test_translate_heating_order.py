@@ -40,4 +40,5 @@ def test_the_heat_pump_solar_translation_keeps_the_controllers_before_the_pump()
         "solar-Controller",
         "dhw-DHWStorage",
         "grid-ElectricityMeter",
+        "WindowController",
     ]

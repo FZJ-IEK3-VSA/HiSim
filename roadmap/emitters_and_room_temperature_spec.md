@@ -178,6 +178,9 @@ heating (`ElectricHeating` / `ElectricHeatingController`) and `IdealizedElectric
 `Building`'s theoretical demand outputs onto `RoomThermostat`, `HeatingCurveController` and `PiThermostatValve` (bead
 `hisim-direct-electric-thermostat-4g9e`, closed), unblocking `hisim-building-band-exception-b896`.
 
+*Decided (owner, 2026-12-27):* the theoretical demand stays in the `Building`, so the exception of
+`component_design_principles.md` stays for it. The window rule left the building for the `WindowController` (L1).
+
 **D9 — the low-temperature radiator's cost row is added and the translator's substitution (written as floor heating)
 dropped, after the sizing** (owner, 2026-11-03, bead hisim-renovisor-translator-epc.1, P2). With emitter sizing the
 substitution distorts more: a package with low-temperature radiators would run at floor heating's 35 °C instead of
@@ -714,18 +717,20 @@ still holds:
 - **Signal path.** The energy manager's raise and the night setback go to the room thermostat (L2 to L2), which applies
   both to the heating set point and publishes the effective band; the heating curve reads the effective heating set
   point from the thermostat (L2 to L2) and no longer reads the raise itself; the building publishes its air temperature;
-  the demand becomes a report output. Until bead hisim-building-band-exception-b896 is done, the building reads two L2 signals: the thermostat's band, for
-  its theoretical demand, its window-opening rule and its comfort KPIs, and the heating curve's `HeatingSeason`, for the
-  same demand and window rule. They are the only L2 signals that reach physics, listed as one exception in
-  `system_docs/component_design_principles.md` and closed by bead hisim-building-band-exception-b896: after PR 3 the
-  L1 valve controller decides on the season whether to heat; the window rule still reads both after uws3.
+  the demand becomes a report output. The building reads two L2 signals: the thermostat's band, for
+  its theoretical demand, its comfort KPIs and its report, and the heating curve's `HeatingSeason`, for the
+  same demand. They are the only L2 signals that reach physics, listed as one exception in
+  `system_docs/component_design_principles.md`; bead hisim-building-band-exception-b896 ends the read of the configured band
+  for the comfort KPIs and report. The window rule reads both in the `WindowController` (L1).
 
       energy manager (L2) --BuildingTemperatureModifierInKelvin--> room thermostat (L2)
       night setback (L2)  --BuildingTemperatureModifierInKelvin--> room thermostat (L2)
       room thermostat (L2) --EffectiveSetHeatingTemperatureInCelsius--> heating curve (L2) --supply set point--> generator L1
       room thermostat (L2) --effective band--> heat-distribution controller (L1) --valve opening--> HeatDistribution   [PR 3]
-      room thermostat (L2) --band--> building (physics)   [exception; closes with b896]
-      heating curve (L2) --HeatingSeason--> building (physics)   [exception; closes with b896]
+      room thermostat (L2) --band--> building (physics)   [exception]
+      room thermostat (L2) --effective band--> window controller (L1) --share of the step the windows are open--> building (physics)
+      heating curve (L2) --HeatingSeason--> window controller (L1)
+      heating curve (L2) --HeatingSeason--> building (physics)   [exception]
       building (physics) --TemperatureIndoorAir--> heat-distribution controller (L1)   [PR 3]
       HeatDistribution (physics) --HeatDeliveredInWatt--> building (physics)
 
@@ -1136,7 +1141,7 @@ hisim-heat-pump-outlet-limit-2vq7 (a configured outlet limit and a rod power of 
 | hisim-component-physics-4g9.37 (P1, components) | the room thermostat (§4.7) | – |
 | hisim-airing-books-no-heat-uws3 (P2, components) | airing booked as a heat flow; prerequisite of 4g9.37 | – |
 | hisim-ems-raise-within-step-er89 (P2, components) | D10, the er89 row of §6: the raise decided with information about its own effect (Q1 of §9, decided); prerequisite of 4g9.37 | – |
-| hisim-building-band-exception-b896 (P2, components) | the Building stops reading the room thermostat's band and the heating curve's season; closes the listed exception of L2 signals into physics once PR 3 of 4g9.37 and uws3 remove their uses (§4.7) | – |
+| hisim-building-band-exception-b896 (P2, components) | the comfort KPIs read the thermostat's columns instead of the configured band the Building reads; the exception of L2 signals into physics stays for the theoretical demand (§4.7) | – |
 | hisim-simple-ac-start-of-step-d1dc (P2, components) | `SimpleAirConditioner` switches on the in-step indoor temperature, so its cooling depends on the evaluation order; fix on the start-of-step temperature and fold its control band into the room thermostat; moves its goldens, lands after #1353 and outside the D41 window | – |
 | hisim-floor-heating-60s-underheats-so91 (P3, components) | the floor-heating house underheats at 60 s with ideal delivery (Appendix A.9) | – |
 | hisim-pnw7 (P3) | the generator's cue without a buffer; takes the old spec's Q7 | – |

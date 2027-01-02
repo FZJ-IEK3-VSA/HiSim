@@ -4,7 +4,7 @@ Up to three panels stand side by side; a season without steps in the run has non
 
 - the heating season, with the fixed limits of the standard for it,
 - the rest of the year, with the fixed limits for a cooled house or the adaptive ones, which follow the outdoor
-  temperature of the days before, for a house nothing cools; the REHVA Journal describes this division
+  temperature of the days before, for a house without a cooling device; the REHVA Journal describes this division
   of the standard (rehva.eu/rehva-journal/chapter/european-standardisation-on-thermal-environment),
 - how many hours are in which category.
 
@@ -143,8 +143,8 @@ class RoomTemperatures:
         operative_in_celsius: The operative temperature of the rooms.
         running_mean_in_celsius: The running mean of the outdoor temperature, the same all day.
         is_heating_season: Whether the step is in the heating season of the heating curve.
-        is_cooled: Whether a device takes heat out of the rooms in any step of the run. How much does not matter, since the
-            standard asks whether the building has mechanical cooling and not how often it runs.
+        is_cooled: Whether the building has a device that can cool the rooms, also if it never runs, since the standard asks
+            whether there is mechanical cooling and not how often it runs.
         step_in_hours: The length of a step.
     """
 
@@ -167,7 +167,8 @@ class RoomTemperatures:
     def from_context(cls, context: OverviewChartContext) -> Tuple[Optional["RoomTemperatures"], str]:
         """Read the temperatures of the first building.
 
-        A house with a device that could cool but never does counts as not cooled.
+        A house counts as cooled if the building says that it has a cooling device, or if any device draws heat from the rooms:
+        a heat pump can cool a building whose configuration does not say so.
 
         Args:
             context: The results of the run.
@@ -176,8 +177,8 @@ class RoomTemperatures:
             The temperatures and an empty text, or None and what is missing.
 
         Raises:
-            ValueError: If a value is not finite, if the building publishes no surface temperature in °C, or if the heat drawn
-                for cooling is not a power.
+            ValueError: If a value is not finite, if the building publishes no surface temperature in °C or not whether it has a
+                cooling device, or if the heat drawn for cooling is not a power.
         """
         air = get_indoor_air_temp_in_celsius(context.results)
         if air is None:
@@ -192,10 +193,13 @@ class RoomTemperatures:
         surface = first_series(context.results, field_names=("TemperatureInternalSurface",), component_names=(building,), units=("°C",))
         if surface is None:
             raise ValueError(f"The building {building!r} publishes no TemperatureInternalSurface in °C.")
+        has_cooling_device = first_series(context.results, field_names=("RoomsHaveACoolingDevice",), component_names=(building,))
+        if has_cooling_device is None:
+            raise ValueError(f"The building {building!r} does not publish RoomsHaveACoolingDevice.")
         # Every device that cools a room publishes this; a heat pump that cools the heating water does it through the emitters.
         cooling_columns = find_columns(context.results, field_names=("HeatDrawnForCoolingInWatt",))
         cooling = [convert_power_to_kw(context.results[column], column) for column in cooling_columns]
-        refuse_not_finite({str(series.name): series for series in (air, outdoor, season, surface, *cooling)})
+        refuse_not_finite({str(series.name): series for series in (air, outdoor, season, surface, has_cooling_device, *cooling)})
         outdoor_by_day = reshape_to_carpet(outdoor, context.steps_per_day)
         if outdoor_by_day is None:
             return None, "The run does not consist of whole days that begin at midnight, which the running mean of the outdoor temperature needs."
@@ -203,7 +207,7 @@ class RoomTemperatures:
             operative_in_celsius=cls.WEIGHT_OF_AIR * air.to_numpy(dtype=float) + (1.0 - cls.WEIGHT_OF_AIR) * surface.to_numpy(dtype=float),
             running_mean_in_celsius=np.repeat(cls.running_mean_of_days_before(outdoor_by_day.matrix.mean(axis=0)), context.steps_per_day),
             is_heating_season=season.to_numpy(dtype=float) > 0.5,
-            is_cooled=any((heat > 0.0).any() for heat in cooling),
+            is_cooled=bool((has_cooling_device > 0.5).any()) or any((heat > 0.0).any() for heat in cooling),
             step_in_hours=context.timestep_in_hours,
         )
         return temperatures, ""

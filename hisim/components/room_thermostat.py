@@ -92,8 +92,8 @@ class RoomThermostat(StatelessComponent, L2ControllerComponent):
     - ``EffectiveSetCoolingTemperatureInCelsius``, the configured cooling set point, which no L2 signal shifts.
 
     The thermostat holds no state and commands no device. The heating curve reads its effective heating set point; the
-    air conditioner's controller reads the effective band; the building reads all four under the exception listed in
-    ``system_docs/component_design_principles.md`` §A.
+    controllers of the air conditioner and of the windows read the effective band; the building reads all four under the
+    exception listed in ``system_docs/component_design_principles.md`` §A.
     """
 
     cost_relevance = CostRelevance.FREE_OF_COST

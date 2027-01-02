@@ -4,8 +4,8 @@ Bead hisim-component-physics-4g9.38. An L2 controller sends incentive signals to
 physics, and nothing in the simulation reads a meter, except the listed exceptions of bead hisim-repo-cleanup-o6a.22.
 These tests walk every recorded twin and every assembly of the library, so a battery wired straight to the manager or
 a meter fed the manager's balance fails in this test rather than as a wrong grid bill. The one named exception is the
-building's read of the room thermostat's band (and of the heating curve's heating season, which serves the same two
-uses) until bead hisim-building-band-exception-b896 closes it.
+building's read of the room thermostat's band and of the heating curve's heating season for its theoretical demand and
+its comfort KPIs.
 """
 
 from __future__ import annotations
@@ -39,9 +39,8 @@ class Fleet:
     CONTROLLER_KINDS: ClassVar[Tuple[Type[Any], ...]] = (L1ControllerComponent, L2ControllerComponent)
 
     #: The L2 outputs that still reach physics, each by its source class and the physics class reading it: the
-    #: building reads the room thermostat's band for its theoretical demand, its window rule and its comfort KPIs, and
-    #: the heating curve's heating season for the same demand and window rule, until bead
-    #: hisim-building-band-exception-b896 closes the exception (system_docs/component_design_principles.md §A).
+    #: building reads the room thermostat's band for its theoretical demand and its comfort KPIs, and the heating curve's
+    #: heating season for the same demand (system_docs/component_design_principles.md §A).
     BUILDING_EXCEPTIONS: ClassVar[Mapping[Tuple[Type[Any], Type[Any]], Tuple[str, ...]]] = {
         (RoomThermostat, Building): (
             RoomThermostat.SetHeatingTemperatureInCelsius,

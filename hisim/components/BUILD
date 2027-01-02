@@ -19,6 +19,7 @@ target(
     dependencies=[
         ":components",
         "hisim/components/building",
+        "hisim/components/generic_boiler",
         "hisim/components/generic_chp",
         "hisim/components/generic_pv_system",
         "hisim/components/more_advanced_heat_pump",

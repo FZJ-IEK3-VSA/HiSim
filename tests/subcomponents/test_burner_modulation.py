@@ -2,7 +2,7 @@
 
 import pytest
 
-from hisim.components.generic_boiler_burner import BurnerModulation, CombustionEfficiencyCurve
+from hisim.components.generic_boiler.burner import BurnerModulation, CombustionEfficiencyCurve
 
 pytestmark = pytest.mark.base
 

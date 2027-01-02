@@ -138,7 +138,7 @@ class ComponentNameConfig(ConfigBase):
     #:   can be scaled, rounded (``.rounded(2)``), clamped (``.at_least(...)``), read a
     #:   sibling field (``Self("other_field")``) or be a plain function of the context.
     #:   Real ones: ``heat_distribution_system.py`` rounds a fact
-    #:   (``Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)``) and ``generic_boiler.py``
+    #:   (``Size.WATER_MASS_FLOW_RATE_IN_KG_PER_SECOND.rounded(2)``) and ``generic_boiler/boiler.py``
     #:   scales a sibling (``Self("maximal_thermal_power_in_watt") * (1 / 12)``); no component
     #:   clamps today, so ``.at_least(...)`` is shown by ``tests/test_sizing.py`` only.
     #: * ``value_type=`` names the concrete type the field's *wire* value is coerced into,

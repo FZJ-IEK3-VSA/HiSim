@@ -19,7 +19,7 @@ from dataclasses_json import dataclass_json
 
 from hisim import hydronics, loadtypes as lt, log
 from hisim.component import ComponentConnection, ComponentInput, ComponentOutput, L1ControllerComponent, PhysicsComponent, SingleTimeStepValues
-from hisim.components.generic_boiler_burner import BoilerEfficiencySources, BoilerFiring, BoilerType, BurnerModulation, BurnerState, BurnerTimes, CommandedFiring
+from hisim.components.generic_boiler.burner import BoilerEfficiencySources, BoilerFiring, BoilerType, BurnerModulation, BurnerState, BurnerTimes, CommandedFiring
 from hisim.config import ComponentID, ConfigBase, DisplayConfig, FactContribution, Self, Sizable, Size, SizingContext, SizingLaw, concrete, law, preset, sized_field
 from hisim.contracts.cost_facts import CostRelevance
 from hisim.contracts.energy_ports import EnergyPort, FluidLoop, LoopFluid, StatisticTag
@@ -175,7 +175,7 @@ class GenericBoilerConfig(ConfigBase):
     seasonal_efficiency: Optional[float] = None
     #: The year the boiler was installed, or ``None`` for a current boiler. A year before 2000 picks the IWU 2002 row
     #: of its decade for a gas or oil boiler; ``None`` or a later year takes a current product's data
-    #: (:class:`hisim.components.generic_boiler_burner.BoilerVintage`). Pellet and wood-chip boilers do not depend on it.
+    #: (:class:`hisim.components.generic_boiler.burner.BoilerVintage`). Pellet and wood-chip boilers do not depend on it.
     installation_year: Optional[int] = None
     temperature_delta_in_celsius: float = 20.0
     #: The highest supply temperature the boiler delivers, °C. A charge whose return plus lift would exceed it is

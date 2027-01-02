@@ -172,7 +172,9 @@
             "hisim.components.fuel_meter.FuelMeter",
             "hisim.components.gas_meter.GasMeter",
             "hisim.components.generic_boiler.GenericBoiler",
+            "hisim.components.generic_boiler.boiler.GenericBoiler",
             "hisim.components.generic_boiler.GenericBoilerController",
+            "hisim.components.generic_boiler.boiler.GenericBoilerController",
             "hisim.components.generic_car.Car",
             "hisim.components.generic_chp.L1CHPController",
             "hisim.components.generic_chp.SimpleCHP",
@@ -3164,7 +3166,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.generic_boiler.GenericBoiler"
+                  "hisim.components.generic_boiler.GenericBoiler",
+                  "hisim.components.generic_boiler.boiler.GenericBoiler"
                 ]
               }
             },
@@ -3315,7 +3318,8 @@
             "properties": {
               "class": {
                 "enum": [
-                  "hisim.components.generic_boiler.GenericBoilerController"
+                  "hisim.components.generic_boiler.GenericBoilerController",
+                  "hisim.components.generic_boiler.boiler.GenericBoilerController"
                 ]
               }
             },

@@ -18,7 +18,7 @@ import pytest
 
 from hisim import loadtypes as lt
 from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig
-from hisim.components.generic_boiler_burner import BurnerTimes
+from hisim.components.generic_boiler.burner import BurnerTimes
 from hisim.components.solar_thermal_system import SolarThermalSystem
 from hisim.config import SizingContext
 from hisim.contracts.kpi_structure import KpiTagEnumClass

@@ -6,8 +6,9 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 import pytest
 
 from hisim import hydronics, loadtypes as lt, simulator as sim
-from hisim.components import generic_boiler, generic_boiler_burner
+from hisim.components import generic_boiler
 from hisim.components.generic_boiler import GenericBoilerController, GenericBoilerControllerConfig
+from hisim.components.generic_boiler.burner import BoilerEfficiencySources, BoilerFiring, BurnerModulation, BurnerState, BurnerTimes, CombustionEfficiencyCurve
 from hisim.config import ComponentID, DisplayConfig, SizingContext
 from hisim.contracts.energy_ports import LoopQuantity
 from hisim.loadtypes import HeatingMode
@@ -623,10 +624,10 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
     that over 30 K. Unthrottled the water carries all of it and the fuel is the commanded power; throttled to 80 °C
     the same flow carries a third, and the burner cycles at its commanded power, so it burns a third of its fuel.
     """
-    burner = generic_boiler.BurnerModulation(
+    burner = BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(
+        efficiency_curve=CombustionEfficiencyCurve(
             efficiency_at_full_load=0.877, efficiency_at_part_load=0.978, condensing_gain_per_kelvin=0.0030
         ),
     )
@@ -647,10 +648,8 @@ def test_a_fired_circuit_books_the_heat_its_pump_s_water_carries_and_the_fuel_fo
 @pytest.mark.base
 def test_the_boiler_s_per_call_results_are_named_tuples() -> None:
     """A per-call frozen dataclass would cost nearly twice a NamedTuple in every pass (coding_style.md, §2 rule 12)."""
-    state = generic_boiler.BurnerState(is_lit=False, seconds_in_state=float("inf")).after_step(
-        is_lit=True, seconds_per_timestep=60.0
-    )
-    firing = generic_boiler.BoilerFiring(
+    state = BurnerState(is_lit=False, seconds_in_state=float("inf")).after_step(is_lit=True, seconds_per_timestep=60.0)
+    firing = BoilerFiring(
         fuel_power_in_watt=0.0,
         stream=hydronics.FluidStream(mass_flow_kg_per_s=0.0, t_supply_c=0.0, power_w=0.0),
     )
@@ -938,7 +937,7 @@ def test_a_non_condensing_boiler_above_its_ceiling_is_refused_when_built(
         config.boiler_type = boiler_type
     config.maximal_thermal_power_in_watt = 12000.0
     config.minimal_thermal_power_in_watt = 1000.0
-    ceiling = generic_boiler.BoilerEfficiencySources.highest_seasonal_efficiency(
+    ceiling = BoilerEfficiencySources.highest_seasonal_efficiency(
         energy_carrier=config.energy_carrier,
         boiler_type=config.boiler_type,
         installation_year=None,
@@ -1184,7 +1183,7 @@ def test_a_held_burner_burns_its_whole_step_although_its_controller_commands_no_
 @pytest.mark.base
 def test_the_burner_start_state_is_built_in_place_not_by_a_trivial_wrapper() -> None:
     """A helper for the single constructor call would split off a start state the reader sees at a glance."""
-    assert not hasattr(generic_boiler.BurnerState, "at_start")
+    assert not hasattr(BurnerState, "at_start")
 
 
 @pytest.mark.base
@@ -1199,13 +1198,10 @@ def test_a_minimum_burner_time_rounds_down_to_whole_steps(
 
     So 30 minutes hold nothing from step to step at hourly steps.
     """
-    assert generic_boiler.BurnerTimes.whole_steps(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep) == int(
+    assert BurnerTimes.whole_steps(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep) == int(
         expected_seconds / seconds_per_timestep
     )
-    assert (
-        generic_boiler.BurnerTimes.whole_steps_in_seconds(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep)
-        == expected_seconds
-    )
+    assert BurnerTimes.whole_steps_in_seconds(duration_in_seconds=seconds, seconds_per_timestep=seconds_per_timestep) == expected_seconds
 
 
 @pytest.mark.base
@@ -1230,7 +1226,7 @@ def test_a_burner_names_the_minimum_times_shorter_than_one_step(
     Without the warning a pellet burner at hourly steps would light and go out as asked, with nothing to tell why
     its 30 minutes of minimum firing time do not hold it. They still set the estimated number of starts of a step.
     """
-    burner_times = generic_boiler.BurnerTimes.of_fuel(energy_carrier=energy_carrier)
+    burner_times = BurnerTimes.of_fuel(energy_carrier=energy_carrier)
     assert burner_times.times_shorter_than_a_step(seconds_per_timestep=seconds_per_timestep) == expected_names
 
 
@@ -1582,10 +1578,10 @@ def test_the_actual_control_signal_is_the_burner_power_it_ran_over_its_maximal_p
     commanded_signal: Optional[float], actual_ratio: float, expected_signal: float
 ) -> None:
     """A 2-20 kW burner reports the share of its maximal power it burnt at, 0 for a circuit that did not run."""
-    burner = generic_boiler.BurnerModulation(
+    burner = BurnerModulation(
         minimal_power_in_watt=2000.0,
         maximal_power_in_watt=20000.0,
-        efficiency_curve=generic_boiler_burner.CombustionEfficiencyCurve(
+        efficiency_curve=CombustionEfficiencyCurve(
             efficiency_at_full_load=0.877, efficiency_at_part_load=0.978, condensing_gain_per_kelvin=0.0030
         ),
     )

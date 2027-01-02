@@ -1,4 +1,4 @@
-"""The minimum firing time and minimum pause of gas, oil and hydrogen burners (:class:`hisim.components.generic_boiler_burner.BurnerTimes`).
+"""The minimum firing time and minimum pause of gas, oil and hydrogen burners (:class:`hisim.components.generic_boiler.burner.BurnerTimes`).
 
 The boiler keeps the times, its controller has none: the controller asks for heat as the stores need it. The times of
 the pellet and wood-chip burners are tested in ``test_generic_boiler.py``.
@@ -10,9 +10,9 @@ from typing import Any, Callable, Dict, List, Tuple
 
 import pytest
 
-from hisim import loadtypes as lt
-from hisim.components import generic_boiler
-from hisim.components.generic_boiler import BurnerState, BurnerTimes, GenericBoiler, GenericBoilerConfig, GenericBoilerController, GenericBoilerControllerConfig
+from hisim import loadtypes as lt, log
+from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig, GenericBoilerController, GenericBoilerControllerConfig
+from hisim.components.generic_boiler.burner import BurnerState, BurnerTimes
 from hisim.config import SizingContext
 from hisim.loadtypes import HeatingMode
 from hisim.simulationparameters import SimulationParameters
@@ -131,7 +131,7 @@ def test_the_boiler_logs_each_limit_of_its_burner_times_once(
 ) -> None:
     """Catches a time that does nothing at the run's step length, or a simplified pause, that no message tells of."""
     warnings: List[str] = []
-    monkeypatch.setattr(generic_boiler.log, "warning", warnings.append)
+    monkeypatch.setattr(log, "warning", warnings.append)
     config = preset("Boiler").resolve(SizingContext(heating_load_in_watt=12000.0, number_of_apartments=1))
     GenericBoiler(SimulationParameters.one_day_only(2021, seconds_per_timestep), config)
     found = [

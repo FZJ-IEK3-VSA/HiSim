@@ -13,7 +13,7 @@ import yaml
 pytestmark = pytest.mark.base
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
-PINNED_LINTER_VERSIONS = {"pylint": "4.2.0", "ruff": "0.17.8", "prospector": "1.21.0"}
+PINNED_LINTER_VERSIONS = {"pylint": "4.2.1", "ruff": "0.17.8", "prospector": "1.21.0"}
 UNPINNED_LINTERS = ("mypy",)
 _LINTERS_LOCK = "requirements-ci-linters.txt"
 _RUNTIME_REQS = "requirements.txt"
@@ -189,12 +189,12 @@ def test_test_image_unifies_runtime_and_linter_install_with_unpinned_mypy() -> N
 def test_test_image_parser_requires_install_instruction_and_handles_single_line() -> None:
     """Pins echoed in a RUN echo or wrapped on one line are judged as installs, not text."""
     echoed = _dockerfile_instructions(
-        "RUN echo \\\n    mypy \\\n    pylint==4.2.0 \\\n    ruff==0.17.8 \\\n    prospector==1.21.0\n"
+        "RUN echo \\\n    mypy \\\n    pylint==4.2.1 \\\n    ruff==0.17.8 \\\n    prospector==1.21.0\n"
     )
     assert not _uv_pip_install_args(echoed)
 
     single_line = _dockerfile_instructions(
-        "RUN uv pip install --system -r requirements.txt mypy pylint==4.2.0 ruff==0.17.8 prospector==1.21.0\n"
+        "RUN uv pip install --system -r requirements.txt mypy pylint==4.2.1 ruff==0.17.8 prospector==1.21.0\n"
     )
     installs = _uv_pip_install_args(single_line)
     assert len(installs) == 1

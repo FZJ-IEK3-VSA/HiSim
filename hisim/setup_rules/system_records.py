@@ -234,6 +234,11 @@ class SystemRecords:
             enforcement="E", checks="exactly one member pumps", lives="hisim/setup_rules/fluid_loops.py:OnePumpOwner",
         ),
         RuleRecord(
+            rule_id="fluid_loops.without_circuit_loop_connected", codes=("FL-09",), nature=RuleNature.LAW, target="fluid_loops", stage=RuleStage.BUILD,
+            when="build", enforcement="E", checks="a reader of a storage's end-temperature-without-circuit output reads a connected loop",
+            lives="hisim/setup_rules/fluid_loops.py:WithoutCircuitLoopConnected",
+        ),
+        RuleRecord(
             rule_id="results.finite", codes=("AR-01",), nature=RuleNature.LAW, target="results", stage=RuleStage.AFTER_RUN, when="after the run, first",
             enforcement="E", checks="no result column holds NaN or inf unless its output declares may_be_non_finite; one column per output",
             lives="hisim/setup_rules/results.py:Finite",

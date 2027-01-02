@@ -11,12 +11,7 @@ import yaml
 from hisim import component as cp, loadtypes as lt
 from hisim.components import weather
 from hisim.components.more_advanced_heat_pump.cycling import CompressorControl
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    MoreAdvancedHeatPumpHPLibState,
-    PositionHotWaterStorageInSystemSetup,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, MoreAdvancedHeatPumpHPLibState
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.config import ComponentID, SizingContext
 from hisim.contracts.compressor_running_time import HeatPumpMode
@@ -216,7 +211,6 @@ def test_heat_pump_new() -> None:
         minimum_running_time_in_seconds=600,
         compressor_control=CompressorControl.INVERTER,
         minimum_thermal_output_power_in_watt=1500,
-        position_hot_water_storage_in_system=PositionHotWaterStorageInSystemSetup.PARALLEL,
         with_domestic_hot_water_preparation=with_domestic_hot_water_preparation,
         passive_cooling_with_brine=False,
         electrical_input_power_brine_pump_in_watt=None,
@@ -655,7 +649,7 @@ def test_integration_setups_wire_the_hourly_outdoor_temperature(
 @pytest.mark.base
 def test_an_air_source_heat_pump_refuses_different_source_ambient_and_defrost_temperatures() -> None:
     """Catches an air-source machine silently running COP and defrost at different outdoor air temperatures."""
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+    heat_pump = SingleStep.heat_pump()
     values = {
         MoreAdvancedHeatPumpHPLib.OnOffSwitchSH: 1.0,
         MoreAdvancedHeatPumpHPLib.TemperatureInputPrimary: 2.0,

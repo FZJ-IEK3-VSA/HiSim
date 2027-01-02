@@ -17,7 +17,7 @@ import pytest
 from hisim import hydronics
 from hisim.components.more_advanced_heat_pump.carnot_cop import HeatSourceType
 from hisim.components.more_advanced_heat_pump.controller_dhw import HeatPumpDhwState, MoreAdvancedHeatPumpHPLibControllerDHW, MoreAdvancedHeatPumpHPLibControllerDHWConfig
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.components.more_advanced_heat_pump.seasonal_cop import ScopCalibration
 from hisim.contracts.compressor_running_time import HeatPumpMode
@@ -265,19 +265,16 @@ class HotWaterStep:
     }
 
     @staticmethod
-    def outputs(position: PositionHotWaterStorageInSystemSetup, **values: float) -> Dict[str, float]:
+    def outputs(**values: float) -> Dict[str, float]:
         """Every output of one hot-water step with the inputs above, overridden by field name, after a day of hot water."""
-        heat_pump = SingleStep.after_running(SingleStep.heat_pump(position), 2)
+        heat_pump = SingleStep.after_running(SingleStep.heat_pump(), 2)
         return SingleStep.step(heat_pump, {**HotWaterStep.HOT_WATER, **values})
 
 
-@pytest.mark.parametrize("position", list(PositionHotWaterStorageInSystemSetup))
-def test_the_heat_pump_runs_the_commanded_hot_water_ratio_at_the_full_load_outlet(
-    position: PositionHotWaterStorageInSystemSetup,
-) -> None:
+def test_the_heat_pump_runs_the_commanded_hot_water_ratio_at_the_full_load_outlet() -> None:
     """At 0.4 the flow, the heat and the electricity are 0.4 of the whole step's, at the same outlet; reported 0.4."""
-    whole = HotWaterStep.outputs(position, RequestedPartLoadRatioDhw=1.0)
-    part = HotWaterStep.outputs(position, RequestedPartLoadRatioDhw=0.4)
+    whole = HotWaterStep.outputs(RequestedPartLoadRatioDhw=1.0)
+    part = HotWaterStep.outputs(RequestedPartLoadRatioDhw=0.4)
     assert whole[MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioDhw] == 1.0
     assert part[MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioDhw] == 0.4
     assert whole[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW] > 0.0
@@ -295,7 +292,7 @@ def test_the_heat_pump_runs_the_commanded_hot_water_ratio_at_the_full_load_outle
 @pytest.mark.parametrize("ratio", [1.0, 0.4, 0.0])
 def test_the_part_loaded_charge_books_the_heat_its_averaged_flow_carries(ratio: float) -> None:
     """The booked hot-water heat is ``r m c (T_out - T_ret)`` from the heat pump's own outputs, at every ratio."""
-    outputs = HotWaterStep.outputs(PositionHotWaterStorageInSystemSetup.PARALLEL, RequestedPartLoadRatioDhw=ratio)
+    outputs = HotWaterStep.outputs(RequestedPartLoadRatioDhw=ratio)
     carried = flow_thermal_power_in_watt(
         outputs,
         MoreAdvancedHeatPumpHPLib.MassFlowOutputDHW,
@@ -310,12 +307,8 @@ def test_the_part_loaded_charge_books_the_heat_its_averaged_flow_carries(ratio: 
 
 def test_a_hot_water_charge_capped_at_its_set_temperature_keeps_the_cap_at_part_load() -> None:
     """A charge capped at 48 °C runs its averaged flow at 48 °C: the cap is the full-load outlet, not lowered by r."""
-    whole = HotWaterStep.outputs(
-        PositionHotWaterStorageInSystemSetup.PARALLEL, RequestedPartLoadRatioDhw=1.0, SupplyTemperatureSetForDHWInCelsius=48.0
-    )
-    part = HotWaterStep.outputs(
-        PositionHotWaterStorageInSystemSetup.PARALLEL, RequestedPartLoadRatioDhw=0.25, SupplyTemperatureSetForDHWInCelsius=48.0
-    )
+    whole = HotWaterStep.outputs(RequestedPartLoadRatioDhw=1.0, SupplyTemperatureSetForDHWInCelsius=48.0)
+    part = HotWaterStep.outputs(RequestedPartLoadRatioDhw=0.25, SupplyTemperatureSetForDHWInCelsius=48.0)
     assert whole[MoreAdvancedHeatPumpHPLib.TemperatureOutputDHW] == pytest.approx(48.0)
     assert part[MoreAdvancedHeatPumpHPLib.TemperatureOutputDHW] == pytest.approx(48.0)
     expected_heat_in_watt = (
@@ -329,7 +322,7 @@ def test_a_hot_water_charge_capped_at_its_set_temperature_keeps_the_cap_at_part_
 
 def test_a_hot_water_step_the_heat_pump_keeps_running_on_its_own_runs_whole() -> None:
     """Its minimum running time holds hot water after the controller stopped: the actual ratio is 1, not the request."""
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, cycling_mode=True)
+    heat_pump = SingleStep.heat_pump(cycling_mode=True)
     heat_pump.state.control = OperatingTrack(HeatPumpMode.DHW, heat_pump.state.control.elapsed_time_in_seconds)
     outputs = SingleStep.step(heat_pump, {**HotWaterStep.HOT_WATER, "OnOffSwitchDHW": 0, "RequestedPartLoadRatioDhw": 0.0})
     assert outputs[MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioDhw] == 1.0
@@ -338,9 +331,7 @@ def test_a_hot_water_step_the_heat_pump_keeps_running_on_its_own_runs_whole() ->
 
 def test_a_space_heating_step_reports_no_hot_water_ratio() -> None:
     """Outside hot water the actual hot-water ratio is 0, whatever the hot-water controller requests."""
-    outputs = HotWaterStep.outputs(
-        PositionHotWaterStorageInSystemSetup.PARALLEL, OnOffSwitchDHW=0, OnOffSwitchSH=1, RequestedPartLoadRatioDhw=1.0
-    )
+    outputs = HotWaterStep.outputs(OnOffSwitchDHW=0, OnOffSwitchSH=1, RequestedPartLoadRatioDhw=1.0)
     assert outputs[MoreAdvancedHeatPumpHPLib.ActualPartLoadRatioDhw] == 0.0
     assert outputs[MoreAdvancedHeatPumpHPLib.ThermalOutputPowerDHW] == 0.0
 
@@ -393,7 +384,7 @@ def test_the_cop_of_a_charge_follows_the_warming_tank(start: float, end: float, 
 @pytest.mark.parametrize(("seconds_per_timestep", "is_mandatory"), [(60, False), (600, False), (900, True)])
 def test_long_steps_need_both_of_the_tank_s_temperatures(seconds_per_timestep: int, is_mandatory: bool) -> None:
     """Without them the COP would silently be taken at one temperature, so the build must refuse it; short steps do not use them."""
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=seconds_per_timestep)
+    heat_pump = SingleStep.heat_pump(seconds_per_timestep=seconds_per_timestep)
     for channel in (heat_pump.t_in_secondary_dhw_start_channel, heat_pump.t_in_secondary_dhw_end_channel):
         assert channel.is_mandatory is is_mandatory
 
@@ -409,18 +400,18 @@ def test_above_600_s_hot_water_step_uses_temperature_averaged_cop_when_tank_rise
         MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 40.0,
         MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius: 58.0,
     }
-    coarse_rising = SingleStep.step(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=3600), inputs)
+    coarse_rising = SingleStep.step(SingleStep.heat_pump(seconds_per_timestep=3600), inputs)
     coarse_flat = SingleStep.step(
-        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=3600),
+        SingleStep.heat_pump(seconds_per_timestep=3600),
         {
             **inputs,
             MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 54.0,
             MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtEndOfStepInCelsius: 54.0,
         },
     )
-    fine_rising = SingleStep.step(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=60), inputs)
+    fine_rising = SingleStep.step(SingleStep.heat_pump(seconds_per_timestep=60), inputs)
     fine_flat = SingleStep.step(
-        SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=60),
+        SingleStep.heat_pump(seconds_per_timestep=60),
         {
             **inputs,
             MoreAdvancedHeatPumpHPLib.DHWStorageTemperatureAtStartOfStepInCelsius: 54.0,

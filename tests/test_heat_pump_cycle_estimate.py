@@ -21,12 +21,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import (
-    MoreAdvancedHeatPumpHPLib,
-    MoreAdvancedHeatPumpHPLibConfig,
-    MoreAdvancedHeatPumpHPLibState,
-    PositionHotWaterStorageInSystemSetup,
-)
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, MoreAdvancedHeatPumpHPLibState
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.components.simple_water_storage import HotWaterStorageSizingEnum, SimpleHotWaterStorageConfig
 from hisim.config import ComponentID, SizingContext, resolve_all
@@ -579,7 +574,7 @@ def test_a_hot_water_charge_after_a_cycling_step_counts_the_idle_share_as_a_star
     }
     hot_water = {**space_heating, MoreAdvancedHeatPumpHPLib.OnOffSwitchDHW: 2.0}
     no_charge = {**hot_water, MoreAdvancedHeatPumpHPLib.RequestedPartLoadRatioDhw: 0.0}
-    heat_pump = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=seconds_per_timestep)
+    heat_pump = SingleStep.heat_pump(seconds_per_timestep=seconds_per_timestep)
     first_charge = [space_heating, hot_water] + 8 * [space_heating] + [hot_water]
     second_charge = 9 * [space_heating] + [no_charge, space_heating] + 2 * [hot_water]
     starts_and_fraction: List[float] = []

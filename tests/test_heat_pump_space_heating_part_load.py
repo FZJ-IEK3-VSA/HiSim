@@ -20,7 +20,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import HeatPumpOperation, HeatPumpStepConditions
 from hisim.config import ComponentID, SizingContext
 from hisim.loadtypes import HeatDistributionSystemType
@@ -99,7 +99,7 @@ def test_a_whole_step_runs_the_full_flow_and_a_ratio_of_zero_books_nothing() -> 
 
 class HeatPumpStep:
 
-    """One step of the parallel-buffer heat pump of :class:`tests.test_heat_pump_flow_booking.SingleStep`."""
+    """One step of the 10 kW heat pump of :class:`tests.test_heat_pump_flow_booking.SingleStep`."""
 
     #: The inputs of a space-heating step: 2 °C outside, the buffer's return at 30.04 °C.
     SPACE_HEATING: ClassVar[Dict[str, float]] = {
@@ -114,7 +114,7 @@ class HeatPumpStep:
     def outputs(**values: float) -> Dict[str, float]:
         """Every output of one step with the space-heating inputs, overridden by field name, after a day of heating."""
         return SingleStep.step(
-            SingleStep.after_running(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), 1),
+            SingleStep.after_running(SingleStep.heat_pump(), 1),
             {**HeatPumpStep.SPACE_HEATING, **values},
         )
 
@@ -147,9 +147,7 @@ def test_a_ratio_of_zero_is_published_off_and_does_not_start_the_minimum_idle_ti
     KPI then reads. Had the ratio-0 step started the minimum idle time, the charge would have been held off for another
     2700 s and delivered nothing.
     """
-    heat_pump = SingleStep.heat_pump(
-        PositionHotWaterStorageInSystemSetup.PARALLEL, seconds_per_timestep=900, cycling_mode=True
-    )
+    heat_pump = SingleStep.heat_pump(seconds_per_timestep=900, cycling_mode=True)
     idle = SingleStep.step(heat_pump, {**HeatPumpStep.SPACE_HEATING, "RequestedPartLoadRatioSh": 0.0})
     assert idle[MoreAdvancedHeatPumpHPLib.HeatPumpOnOffState] == 0
     assert idle[MoreAdvancedHeatPumpHPLib.TimeOff] == 900

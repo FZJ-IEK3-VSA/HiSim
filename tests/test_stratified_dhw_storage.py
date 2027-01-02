@@ -42,7 +42,7 @@ import yaml
 from hisim import hydronics, loadtypes as lt
 from hisim.calculation_scope import CalculationScope
 from hisim.component import Component, ComponentInput, ComponentOutput
-from hisim.components.simple_water_storage import CoilWiredByHalfError, SimpleDHWStorage, SimpleDHWStorageConfig
+from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleDHWStorageConfig
 from hisim.components.solar_thermal_system import SolarThermalSystem, SolarThermalSystemConfig, SolarThermalSystemController, SolarThermalSystemControllerConfig
 from hisim.components.stratified_dhw_storage import (
     ConductionStabilityError,
@@ -543,13 +543,6 @@ def test_t13_build_time_refusals_and_preset_sizing() -> None:
     # Non-positive volume refused.
     with pytest.raises(hydronics.NonPositiveHeatCapacityError):
         build_layered_cylinder(volume_in_liter=0.0)
-
-    # Half-wired secondary coil refused in i_prepare_simulation.
-    half_wired = build_layered_cylinder()
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_object_name = "SolarThermalSystem"
-    half_wired.water_temperature_secondary_heat_generator_input_channel.src_field_name = "WaterTemperatureOutput"
-    with pytest.raises(CoilWiredByHalfError):
-        half_wired.i_prepare_simulation()
 
     # Temperature check (i_doublecheck) covers both coldest and hottest layers (§4.6).
     checked = build_layered_cylinder(number_of_layers=4)

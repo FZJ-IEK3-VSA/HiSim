@@ -18,7 +18,7 @@ from hisim.components.generic_boiler import GenericBoiler, GenericBoilerConfig
 from hisim.components.generic_district_heating import DistrictHeating, DistrictHeatingConfig
 from hisim.components.generic_electric_heating import ElectricHeating, ElectricHeatingConfig
 from hisim.components.generic_pv_system import PVLibModuleAndInverterEnum, PVSystem, PVSystemConfig
-from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump import MoreAdvancedHeatPumpHPLib
 from hisim.components.simple_water_storage import SimpleDHWStorage, SimpleHotWaterStorage
 from hisim.config import ComponentID
 from hisim.contracts.energy_ports import EnergyPort, StatisticTag
@@ -419,7 +419,7 @@ def test_a_car_battery_stores_what_it_charges_in_the_capacity_it_states(system_i
 @pytest.mark.base
 def test_the_heat_pump_tags_its_total_heat_and_its_start_counter() -> None:
     """The rating is the configured 10 kW of heat, and the outputs per circuit carry no tag, or their heat would count twice."""
-    assert TaggedRun.tags(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)) == {
+    assert TaggedRun.tags(SingleStep.heat_pump()) == {
         MoreAdvancedHeatPumpHPLib.CounterOnOff: StatisticTag(lt.StatisticRole.START_COUNTER),
         MoreAdvancedHeatPumpHPLib.ThermalOutputPowerTotal: StatisticTag(lt.StatisticRole.THERMAL_OUTPUT_POWER, rated_in_watt=10000.0),
     }

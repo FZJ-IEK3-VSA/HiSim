@@ -13,7 +13,8 @@ import dataclasses
 import math
 from dataclasses import dataclass
 from functools import partial
-from typing import Callable, ClassVar, List, Sequence, Tuple
+from types import MappingProxyType
+from typing import Callable, ClassVar, List, Mapping, Sequence, Tuple
 
 import pandas as pd
 from dataclasses_json import dataclass_json
@@ -201,6 +202,15 @@ class StratifiedDHWStorage(SimpleWaterStorage):
     WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius = (
         "WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius"
     )
+    WITHOUT_CIRCUIT_OUTPUTS_BY_LOOP: ClassVar[Mapping[str, Tuple[str, ...]]] = MappingProxyType(
+        {
+            "generator": (
+                WaterTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
+                ChargeControlTemperatureAtEndOfStepWithoutHeatGeneratorInCelsius,
+            ),
+            "secondary_generator": (WaterTemperatureAtEndOfStepWithoutSecondaryHeatGeneratorInCelsius,),
+        }
+    )
     StandbyTemperatureLoss = "StandbyTemperatureLoss"
     ThermalEnergyInStorage = "ThermalEnergyInStorage"
     ThermalEnergyFromHeatGenerator = "ThermalEnergyFromHeatGenerator"
@@ -279,7 +289,7 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             self.WaterTemperatureFromHeatGenerator,
             lt.LoadTypes.TEMPERATURE,
             lt.Units.CELSIUS,
-            True,
+            False,
             fluid_loop=self.generator_loop.temperature_in,
         )
         self.water_mass_flow_rate_heat_generator_input_channel: ComponentInput = self.add_input(
@@ -287,14 +297,9 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             self.WaterMassFlowRateFromHeatGenerator,
             lt.LoadTypes.WARM_WATER,
             lt.Units.KG_PER_SEC,
-            True,
+            False,
             fluid_loop=self.generator_loop.flow_in,
         )
-        for primary_coil_input in (
-            self.water_temperature_heat_generator_input_channel,
-            self.water_mass_flow_rate_heat_generator_input_channel,
-        ):
-            primary_coil_input.allow_unconnected_mandatory = True
 
         self.water_temperature_secondary_heat_generator_input_channel: ComponentInput = self.add_input(
             self.component_name,
@@ -696,20 +701,6 @@ class StratifiedDHWStorage(SimpleWaterStorage):
             The mean of the zone, in °C.
         """
         return StratifiedLayers.weighted_temperature(layer_temperatures_in_celsius, self.charge_control_weights)
-
-    def i_prepare_simulation(self) -> None:
-        """Refuse a charging coil that is wired by half, before the first step.
-
-        Raises:
-            CoilWiredByHalfError: If only one of a coil's two inputs is wired.
-        """
-        for mass_flow_input, temperature_input in (
-            (self.water_mass_flow_rate_heat_generator_input_channel, self.water_temperature_heat_generator_input_channel),
-            (self.water_mass_flow_rate_secondary_heat_generator_input_channel, self.water_temperature_secondary_heat_generator_input_channel),
-        ):
-            self.refuse_a_coil_wired_by_half(
-                component_name=self.component_name, mass_flow_input=mass_flow_input, temperature_input=temperature_input
-            )
 
     def write_to_report(self) -> List[str]:
         """Write a report."""

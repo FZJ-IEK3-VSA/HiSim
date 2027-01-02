@@ -7,7 +7,7 @@ the valve shut the circuit now moves no water and returns its standing pipe wate
 """
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Mapping, Optional, Tuple
+from typing import ClassVar, Dict, List, Mapping, Optional, Tuple, Type
 
 import pytest
 
@@ -15,10 +15,11 @@ from hisim import component as cp, loadtypes as lt
 from hisim.component_system import BuiltSystem
 from hisim.component_wrapper import ComponentWrapper
 from hisim.components import heat_distribution_system
-from hisim.components.heat_distribution_system import HeatDistribution, HeatDistributionConfig, NoHeatGeneratorConnectedError
+from hisim.components.heat_distribution_system import HeatDistribution, HeatDistributionConfig
 from hisim.config import ComponentID
 from hisim.contracts.energy_ports import EnergyPort, LoopQuantity
 from hisim.contracts.setup_kind import SetupKind
+from hisim.fluid_loops import LoopConnectedByHalfError, NoHeatGeneratorConnectedError
 from hisim.hydronics import Water
 from hisim.loadtypes import HeatDistributionSystemType
 from hisim.setup_rules.fluid_loops import FarEndTagged, FluidLoopWiringError, LoopCloses, LoopTaggedWhole
@@ -196,20 +197,21 @@ def test_a_circuit_that_pumps_its_own_design_flow_refuses_a_design_flow_of_zero(
 @pytest.mark.base
 @pytest.mark.parametrize("pumps", [True, False])
 @pytest.mark.parametrize(
-    ("connections", "message"),
+    ("connections", "error", "message"),
     [
-        ([], "is connected to no heat generator: WaterTemperatureInput and WaterMassFlowInput not connected"),
-        ([("WaterTemperatureInput", "Boiler")], "by half: WaterMassFlowInput not connected"),
-        ([("WaterMassFlowInput", "Boiler")], "by half: WaterTemperatureInput not connected"),
+        ([], NoHeatGeneratorConnectedError, "is connected to no heat generator. Connect WaterTemperatureInput and WaterMassFlowInput"),
+        ([("WaterTemperatureInput", "Boiler")], LoopConnectedByHalfError, "WaterMassFlowInput is not connected"),
+        ([("WaterMassFlowInput", "Boiler")], LoopConnectedByHalfError, "WaterTemperatureInput is not connected"),
         (
             [("WaterTemperatureInput", "Buffer"), ("WaterMassFlowInput", "Boiler")],
+            NoHeatGeneratorConnectedError,
             "two different sources: WaterTemperatureInput from 'Buffer' and WaterMassFlowInput from 'Boiler'",
         ),
-        ([("WaterTemperatureInput", "Boiler"), ("WaterMassFlowInput", "Boiler")], None),
+        ([("WaterTemperatureInput", "Boiler"), ("WaterMassFlowInput", "Boiler")], None, ""),
     ],
 )
 def test_a_circuit_without_a_whole_connection_to_its_heat_generator_is_refused(
-    pumps: bool, connections: List[Tuple[str, str]], message: Optional[str]
+    pumps: bool, connections: List[Tuple[str, str]], error: Optional[Type[ValueError]], message: str
 ) -> None:
     """Catches a circuit that runs on water of 0 °C because nobody, half a generator, or two different sources are connected.
 
@@ -237,13 +239,13 @@ def test_a_circuit_without_a_whole_connection_to_its_heat_generator_is_refused(
         outputs.append(cp.ComponentOutput(source_name, name, channel.loadtype, channel.unit, component_id=ComponentID(source_name)))
         hds.connect_input(name, source_name, name)
     wrapper = ComponentWrapper(hds, is_cachable=False, connect_automatically=False)
-    if message is None:
+    if error is None:
         wrapper.prepare_calculation()
         wrapper.connect_inputs(outputs)
         for name in ("WaterTemperatureInput", "WaterMassFlowInput"):
             assert inputs[name].source_output is not None
     else:
-        with pytest.raises(NoHeatGeneratorConnectedError, match=message):
+        with pytest.raises(error, match=message):
             wrapper.prepare_calculation()
 
 

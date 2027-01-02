@@ -33,7 +33,7 @@ from hisim.components.more_advanced_heat_pump.controller_space_heating import (
     MoreAdvancedHeatPumpHPLibControllerSpaceHeating,
     MoreAdvancedHeatPumpHPLibControllerSpaceHeatingConfig,
 )
-from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig, PositionHotWaterStorageInSystemSetup
+from hisim.components.more_advanced_heat_pump.heat_pump import MoreAdvancedHeatPumpHPLib, MoreAdvancedHeatPumpHPLibConfig
 from hisim.components.more_advanced_heat_pump.heat_pump_operation import OperatingTrack
 from hisim.config import SizingContext
 from hisim.contracts.compressor_running_time import HeatPumpMode
@@ -304,7 +304,7 @@ class TestControllerBackupRodReleaseSignal:
         """Unwired, either input would read 0 and the rod would silently never cover a capacity shortfall."""
         release = MoreAdvancedHeatPumpHPLib.BackupRodReleased
         with pytest.raises(SetupRuleViolation, match=f"{release} .*is not connected"):
-            WiredBuild.build(SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL), left_out=(release,))
+            WiredBuild.build(SingleStep.heat_pump(), left_out=(release,))
         ratio = MoreAdvancedHeatPumpHPLibControllerSpaceHeating.ActualPartLoadRatioSh
         with pytest.raises(SetupRuleViolation, match=f"{ratio} .*is not connected"):
             WiredBuild.build(ReleaseRig.unwired_controller(), left_out=(ratio,))
@@ -367,10 +367,10 @@ class TestBackupRodShortfallExecution:
             hp.TemperatureInputSecondaryDHW: 45.0,
             hp.RequestedPartLoadRatioSh: 1.0,
         }
-        hp_off = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+        hp_off = SingleStep.heat_pump()
         hp_off.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, 10**6)
         off_outputs = SingleStep.step(hp_off, {**base_inputs, hp.BackupRodReleased: 0.0})
-        hp_on = SingleStep.heat_pump(PositionHotWaterStorageInSystemSetup.PARALLEL)
+        hp_on = SingleStep.heat_pump()
         hp_on.state.control = OperatingTrack(HeatPumpMode.SPACE_HEATING, 10**6)
         on_outputs = SingleStep.step(hp_on, {**base_inputs, hp.BackupRodReleased: 1.0})
         assert off_outputs[hp.ElectricalInputPowerHeatingRod] == 0.0

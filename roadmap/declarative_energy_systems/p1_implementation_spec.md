@@ -4,7 +4,7 @@
 **Implements:** `roadmap/declarative_energy_systems/p1_sizing_kernel_requirements.md` (revision 2026-08-25; Q-P1.2–Q-P1.8 decided, Q-P1.9 open) under the epic `roadmap/declarative_energy_systems/epic.md` (E1–E8)
 **Author(s):** assistant (all items `[proposed]` unless tagged) · **Reviewers:** HiSim core team
 **Branch / PRs:** `config_presets` (rebased on PR #582 `config_base_move`); planned: PR-A kernel rework, PR-B typed presets, PR-C pilots + tests (see §10)
-**Base evidence:** branch `config_presets` as of 2026-08-25 — `hisim/config/{laws,context,sizing,presets,contributions,engine,report}.py` (294/114/308/109/77/470/197 lines), `tests/test_sizing.py` (330), `tests/test_sizing_engine.py` (456), pilots in `generic_boiler.py`, `heat_distribution_system.py`, `controller_l2_energy_management_system.py`
+**Base evidence:** branch `config_presets` as of 2026-08-25 — `hisim/config/{laws,context,sizing,presets,contributions,engine,report}.py` (294/114/308/109/77/470/197 lines), `tests/test_sizing.py` (330), `tests/test_sizing_engine.py` (456), pilots in `generic_boiler.py`, `heat_distribution_system.py`, `controller_l2_energy_management_system/energy_manager.py`
 
 **What a reviewer must decide here:**
 1. §3.2 / §5.1 — the binding rule as `resolve_all(configs, sources=…)` with providership from *declarations over the given set* (R4.3, Q-P1.3).

@@ -524,6 +524,19 @@ def test_a_month_without_heat_for_the_rooms_needs_no_factor_for_them(tmp_path: P
 
 
 @pytest.mark.base
+def test_a_month_that_cools_more_than_it_heats_needs_a_factor_for_the_rooms(tmp_path: Path) -> None:
+    """The cooling makes the heat of the rooms' circuit negative over January, but the rooms were heated too."""
+    house = CleanHouse.build()
+    house.monthly.loc[house.monthly.index[0], f"{House.HEAT_PUMP} - PerformanceFactorSpaceHeating [Any - -]"] = np.nan
+    cools = (house.results.index < "2021-02-01") & (house.results.index.hour >= 13)
+    house.results.loc[cools, f"{House.HEAT_PUMP} - ThermalOutputPowerSH [Any - -]"] = -6000.0
+    house.results.loc[cools, f"{House.HEAT_PUMP} - ThermalPowerDrawnForCooling [Any - -]"] = 6000.0
+    findings = audit(house, tmp_path / "house").findings
+    (finding,) = [finding for finding in findings if finding.check_id == Checks.COP_OF_MONTHLY_FILE.check_id]
+    assert "2021-01 PerformanceFactorSpaceHeating" in finding.detail
+
+
+@pytest.mark.base
 def test_there_is_a_fault_for_every_check() -> None:
     """Catches a new check without a test that shows it fail."""
     assert {fault.check for fault in Faults.all()} == set(Checks.all())

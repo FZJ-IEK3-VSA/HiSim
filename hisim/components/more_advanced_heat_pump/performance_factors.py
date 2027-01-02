@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, Dict
 
+import numpy as np
 import pandas as pd
 
 from hisim.contracts.compressor_running_time import HeatPumpMode
@@ -15,6 +16,24 @@ if TYPE_CHECKING:
 
 class PerformanceFactors:
     """Divides the heat pump's heat and electricity by what they are for, as its seasonal performance factor does."""
+
+    @staticmethod
+    def heat_for_rooms_in_watt[Powers: (np.ndarray, pd.Series)](circuit_heat_in_watt: Powers, drawn_for_cooling_in_watt: Powers) -> Powers:
+        """Return the heat of the rooms' circuit without its cooling, step by step: net of what a defrost takes back.
+
+        The circuit's heat is negative while it cools, so the heat drawn for cooling is added back. For example, 4000 W of
+        heating stay 4000 W, a step of 3000 W of cooling gives 0 W, and one that also loses 800 W to a defrost -800 W.
+        The monthly factors and the seasonal KPIs both take the heat from here.
+
+        Args:
+            circuit_heat_in_watt: The published ``ThermalOutputPowerSH``.
+            drawn_for_cooling_in_watt: The published ``ThermalPowerDrawnForCooling``, 0 or more.
+
+        Returns:
+            The heat for the rooms.
+        """
+        heat_in_watt: Powers = circuit_heat_in_watt + drawn_for_cooling_in_watt
+        return heat_in_watt
 
     @staticmethod
     def energy_ratios(heat_pump: "MoreAdvancedHeatPumpHPLib", column: Callable[[str], pd.Series]) -> Dict[EnergyRatioName, EnergyRatio]:
@@ -39,8 +58,7 @@ class PerformanceFactors:
         rod_in_watt = column(heat_pump.ElectricalInputPowerHeatingRod)
         ratios = {
             EnergyRatioName.SPACE_HEATING: EnergyRatio(
-                # the circuit's heat is negative while it cools; with the heat drawn for cooling added back, the heating is left
-                delivered_power_in_watt=column(heat_pump.ThermalOutputPowerSH) + drawn_for_cooling_in_watt,
+                delivered_power_in_watt=PerformanceFactors.heat_for_rooms_in_watt(column(heat_pump.ThermalOutputPowerSH), drawn_for_cooling_in_watt),
                 used_power_in_watt=column(heat_pump.ElectricalInputPowerSH) + rod_in_watt.where(~is_hot_water, 0.0),
             ),
             EnergyRatioName.COOLING: EnergyRatio(drawn_for_cooling_in_watt, column(heat_pump.ElectricalInputPowerForCooling)),
